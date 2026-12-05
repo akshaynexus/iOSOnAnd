@@ -336,6 +336,27 @@ function phoneMatcher(devices, extra) {
       }
     }
   }
+  // The names without their "(...)" part ("Galaxy S20 Ultra 5G (Snapdragon)" also as "S20 Ultra"),
+  // where that shorter name still points to one phone only ("Moto G Play" fits several years).
+  const loose = new Map(); // phrase -> Set(slug)
+  for (const d of devices) {
+    for (const part of String(d.name).split(/\s*\/\s*/)) {
+      const plain = part.replace(/\s*\([^)]*\)/g, '').trim();
+      if (plain === part.trim()) continue;
+      for (const v of [plain, plain.replace(/\s+5g$/i, ''), plain.replace(/^(samsung\s+galaxy|galaxy|google|xiaomi|samsung)\s+/i, ''), plain.replace(/^(samsung\s+galaxy|galaxy|google|xiaomi|samsung)\s+/i, '').replace(/\s+5g$/i, '')]) {
+        const k = lc(v).replace(/\s+/g, ' ').trim();
+        if (!loose.has(k)) loose.set(k, new Set());
+        loose.get(k).add(d.slug);
+      }
+    }
+  }
+  // Only a name with a number in it that is not the start of another phone's name ("Pixel" from "Pixel (1st gen)" is not).
+  const full = [...names.keys()];
+  for (const [phrase, slugs] of loose) {
+    if (slugs.size !== 1 || !/\d/.test(phrase)) continue;
+    if (full.some((f) => f.startsWith(`${phrase} `) && names.get(f) !== [...slugs][0])) continue;
+    add(phrase, [...slugs][0]);
+  }
   for (const [phrase, slug] of Object.entries(extra.aliases ?? {})) if (known.has(slug)) add(phrase, slug);
   const map = JSON.parse(fs.readFileSync(path.join(HERE, 'hakios-map.json'), 'utf8'));
   const code = new Map();
@@ -345,7 +366,9 @@ function phoneMatcher(devices, extra) {
   }
   const phrases = [...names.keys()].sort((a, b) => b.length - a.length);
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(?<![a-z0-9])(${phrases.map(esc).join('|')})(?![a-z0-9+])`, 'g');
+  // A name followed by a tier word is another phone: "S20 Ultra" is not the S20.
+  const TIER = '(?!\\s+(?:ultra|plus|pro|max|lite|fe|mini|neo)(?![a-z0-9]))';
+  const re = new RegExp(`(?<![a-z0-9])(${phrases.map(esc).join('|')})(?![a-z0-9+])${TIER}`, 'g');
   const codes = [...code.keys()].sort((a, b) => b.length - a.length);
   const codeRe = new RegExp(`(?<![a-z0-9])(${codes.map(esc).join('|')})(?![a-z0-9])`, 'g');
   const byName = (text) => {
@@ -548,6 +571,11 @@ for (const t of threads) {
     // A repo linked by someone else goes under the phone its name points to;
     // the porter's own under the thread's phone, else the one its name points to.
     const named = matchPhones.ofRepo(repo);
+    // A repo whose own name points to another phone than the thread (hackios-z3q, the S20 Ultra, in an S20 thread): a person decides.
+    if (!phone && t.phones.length === 1 && named.length === 1 && named[0] !== t.phones[0]) {
+      report.skipped.push({ thread: t.url, repo, why: `repo name points to ${named[0]}, the thread to ${t.phones[0]}: review by hand` });
+      continue;
+    }
     const slug = phone ?? (t.phones.length === 1 ? t.phones[0] : named.length === 1 ? named[0] : null);
     if (slug) await ensureDevice(slug, t);
     let fork = forkByRepo.get(lc(repo));

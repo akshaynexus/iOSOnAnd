@@ -60,6 +60,12 @@ points to exactly one phone, by a codename (`hakios-apollo`, `ios-guacamole`) or
 (`oneios-s25-ultra`); it is filed under that phone. A repo named like a main project
 (`ios-sweet`) points to no phone. Other repos are only listed in the report.
 
+A phone name followed by a tier word is another phone: "S20 Ultra" never matches the S20, and a
+name is also matched without its "(...)" part ("Galaxy S20 Ultra 5G (Snapdragon)" as "S20 Ultra")
+when that shorter name has a number and fits one phone. A porter's repo whose own name points to a
+different phone than the thread (`hackios-z3q`, the S20 Ultra, in an S20 thread) is not filed; the
+report lists it under `skipped` to review.
+
 Which thread is about which phone: a tracked phone named in the title, else in the body, else a
 codename in the name of a repo the porter linked (codenames such as `sweet` or `lisa` are plain
 words, so free text does not count). Names match in the forms people write them: "Note 8" for

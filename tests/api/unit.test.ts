@@ -282,4 +282,45 @@ describe('SKILL.md and agent prompts', () => {
       expect(p).toMatch(/ask.*images? (?:or|and) videos?|images? (?:or|and) videos?.*ask/i);
     }
   });
+
+  test('portPrompt and continuePrompt tell agents to import crates via Cargo instead of rewriting reference crate logic', () => {
+    const site = 'https://hackios.appaiproxy.com';
+    const prompts = [
+      portPrompt({ site, device: 's24-ultra', deviceName: 'Galaxy S24 Ultra' }),
+      continuePrompt({ site, device: 's24-ultra', deviceName: 'Galaxy S24 Ultra', repo: 'me/port' }),
+    ];
+    for (const p of prompts) {
+      expect(p).toContain('do not rewrite logic that already exists');
+      expect(p).toContain('git = "https://github.com/akshaynexus/OneiOS"');
+      expect(p).toContain('cargo install --git');
+      expect(p).toContain('akshaynexus/iOSPlus10');
+      expect(p).toMatch(/only write new Rust tools or code when what you need cannot be imported/i);
+      expect(p).not.toContain('Fork or vendor the crate you need');
+    }
+  });
+});
+
+describe('import scripts never make a phone look worse', () => {
+  // scripts/import-rules.mjs: the write rule sync-hakios and sync-hackiosx share.
+  const load = () => import('../../scripts/import-rules.mjs');
+  test('fills empty and unknown cells', async () => {
+    const { decide } = await load();
+    expect(decide(undefined, { state: 'broken', detail: 'HakiOS registry: x' }, 'HakiOS registry').write).toBe(true);
+    expect(decide({ state: 'unknown', detail: 'anything' }, { state: 'broken', detail: 'HakiOS registry: x' }, 'HakiOS registry').write).toBe(true);
+  });
+  test('never lowers a state, even on its own earlier row', async () => {
+    const { decide } = await load();
+    const r = decide({ state: 'works', detail: 'HakiOS registry: gpu yes (repo)' }, { state: 'in-progress', detail: 'HakiOS registry: gpu partial (repo)' }, 'HakiOS registry');
+    expect(r.write).toBe(false);
+    expect(r.why).toContain('not lowered');
+    expect(decide({ state: 'works', detail: 'reddit claim (2026-11-21): Metal' }, { state: 'broken', detail: 'hackiosx.dev: no Metal' }, 'hackiosx.dev').write).toBe(false);
+  });
+  test('raises an imported row, refreshes its own, never touches a person', async () => {
+    const { decide } = await load();
+    expect(decide({ state: 'in-progress', detail: 'reddit claim (2026-11-01): wip' }, { state: 'works', detail: 'HakiOS registry: wifi yes' }, 'HakiOS registry').write).toBe(true);
+    expect(decide({ state: 'works', detail: 'HakiOS registry: wifi yes (a)' }, { state: 'works', detail: 'HakiOS registry: wifi yes (b)' }, 'HakiOS registry').why).toBe('resync');
+    expect(decide({ state: 'works', detail: 'reddit claim: wifi' }, { state: 'works', detail: 'HakiOS registry: wifi yes' }, 'HakiOS registry').write).toBe(false);
+    expect(decide({ state: 'broken', detail: 'Measured 2026-11-28: glReadPixels each swipe' }, { state: 'works', detail: 'hackiosx.dev: GLES' }, 'hackiosx.dev').write).toBe(false);
+    expect(decide({ state: 'in-progress', detail: 'Wi-Fi joins (OneiOS maintainer, 2026-11-24)' }, { state: 'works', detail: 'HakiOS registry: wifi yes' }, 'HakiOS registry').write).toBe(false);
+  });
 });

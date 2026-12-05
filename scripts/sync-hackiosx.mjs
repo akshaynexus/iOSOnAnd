@@ -25,16 +25,17 @@
 //     fields and only gains the phone in its supported list
 //   - per-area states, source the page's section (badge "hackiosx.dev"). Of
 //     several sentences about one cell, the best state wins.
-// A state is written only when our cell is empty or unknown, when it came
-// from an earlier run of this sync, or when the site reports more progress
-// (works > in-progress > broken) than a row that is not the maintainer's. A
-// maintainer's row (its detail names the maintainer) is never changed. Every
+// A state is written by the rule in import-rules.mjs: into an empty or unknown
+// cell, or over an imported row (never a person's) only with more progress
+// (works > in-progress > broken). It never lowers a state: a site that now
+// reports less goes to the report. Every
 // decision goes to the report (default: hackiosx-sync-report.json).
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { RANK, decide } from './import-rules.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -79,7 +80,6 @@ async function api(method, p, body) {
 
 // ---------------------------------------------------------------- helpers
 
-const RANK = { works: 3, 'in-progress': 2, broken: 1, unknown: 0 };
 const lc = (s) => String(s || '').toLowerCase();
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: "'", lsquo: "'", rdquo: '"', ldquo: '"', ndash: '–', mdash: '—', hellip: '…' };
@@ -121,8 +121,6 @@ function listAfter(sectionHtml, title) {
   return [...m[1].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)].map((x) => text(x[1]));
 }
 
-const isMaintainerRow = (row) => /maintainer/i.test(row?.detail || '');
-const isOurRow = (row) => (row?.detail || '').startsWith(TAG);
 
 // ---------------------------------------------------------------- read
 
@@ -312,14 +310,10 @@ for (const [slug, cells] of claims) {
   const rows = new Map((devices.get(slug)?.statuses ?? []).map((r) => [r.area_slug, r]));
   for (const [area, cell] of cells) {
     const cur = rows.get(area);
-    let why;
-    if (!cur || cur.state === 'unknown') why = 'empty';
-    else if (isMaintainerRow(cur)) why = null;
-    else if (isOurRow(cur)) why = cur.state === cell.state && cur.detail === cell.detail ? null : 'resync';
-    else if (RANK[cell.state] > RANK[cur.state]) why = `more progress than ${cur.state}`;
+    const { write, why } = decide(cur, cell, TAG);
     const entry = { device: slug, area, state: cell.state, was: cur ? cur.state : null };
-    if (!why) {
-      if (cur && !(isOurRow(cur) && cur.state === cell.state)) report.skipped.push({ ...entry, why: isMaintainerRow(cur) ? 'maintainer row' : `kept ours (${cur.state}: ${cur.detail.slice(0, 80)})` });
+    if (!write) {
+      if (why) report.skipped.push({ ...entry, why });
       continue;
     }
     report.statuses.push({ ...entry, why, detail: cell.detail });

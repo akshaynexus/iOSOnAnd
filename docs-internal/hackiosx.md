@@ -66,13 +66,18 @@ Some readings the map makes on purpose:
 
 ## Which side wins
 
-A cell is written only when:
+A cell is written only when (the rule is in `scripts/import-rules.mjs`, shared by the syncs):
 
 1. ours is empty or unknown, or
-2. ours came from an earlier run of the sync (its detail starts with "hackiosx.dev"), or
-3. the site reports more progress (works, then in progress, then broken) than our row.
+2. ours is an imported row (its detail starts with `reddit claim`, `HakiOS registry`,
+   `hackiosx.dev` or `repo claim`) and the site reports more progress (works, then in progress, then
+   broken), or the same state with a new detail on a row this sync wrote ("hackiosx.dev").
 
-A maintainer's row is never changed. The site describes each project's upstream state, so a fork
+A row a person wrote (any other detail, or one that names the maintainer) is never changed. A
+state is never lowered: when the site now reports less than our row, the row stays and the report
+lists it under `skipped` ("source reports less ... check by hand"), so a person decides.
+
+The site describes each project's upstream state, so a fork
 with more progress keeps its own row: the Redmi Note 10 Pro keeps its Reddit-claimed Wi-Fi even
 though ios-sweet lists Wi-Fi as missing. Everything the sync wrote or left alone, with the
 reason, is in the report file.

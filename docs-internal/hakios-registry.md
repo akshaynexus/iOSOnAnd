@@ -58,11 +58,16 @@ cover one phone, the best state of each area wins.
 
 ## Which side wins
 
-A cell is written only when:
+A cell is written only when (the rule is in `scripts/import-rules.mjs`, shared by the syncs):
 
 1. ours is empty or unknown, or
-2. ours came from an earlier run of the sync (its detail starts with "HakiOS registry"), or
-3. the registry reports more progress (works, then in progress, then broken) than our row.
+2. ours is an imported row (its detail starts with `reddit claim`, `HakiOS registry`,
+   `hackiosx.dev` or `repo claim`) and the registry reports more progress (works, then in progress, then
+   broken), or the same state with a new detail on a row this sync wrote ("HakiOS registry").
 
-A maintainer's row is never changed. Everything the sync wrote or left alone, with the reason,
+A row a person wrote (any other detail, or one that names the maintainer) is never changed. A
+state is never lowered: when the registry now reports less than our row, the row stays and the report
+lists it under `skipped` ("source reports less ... check by hand"), so a person decides.
+
+Everything the sync wrote or left alone, with the reason,
 is in the report file.

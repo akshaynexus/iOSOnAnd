@@ -100,12 +100,18 @@ session), black widgets, blurs or lock screen (a Metal path that fails), and GPU
 with heavy wallpapers. Each is recorded on the `metal`, `gles`, `gpu` or `video-encode` area.
 
 The agent shows the plan (base repo and branch, then the order of bring-up and the repos to borrow
-from) before it changes anything. New code is Rust; C or C++ only where Rust can't go (XNU, IOKit's
-C++ interfaces, patches to existing C code, vendor ABIs); Python only for small dev scripts. It points the agent at
-the Rust tools that exist: `tools/op10tool` in akshaynexus/iOSPlus10 for ios-sweet, HackiOS and other
-UEFI or fastboot ports (sparse images, IPSW download, UEFI unpack and patch, im4p, boot logs), and
-akshaynexus/OneiOS's `tools/oneios-tool` (symbolizer, log analysis, kernel collection, image build,
-signing, adb staging) and `runtime/` crates. As soon as the port's repo exists on GitHub, before it boots, the
+from) before it changes anything. Rather than rewriting existing crate logic, it imports existing
+crates via Cargo first: popular crates.io libraries for standard formats, Cargo git dependencies
+into `akshaynexus/OneiOS` (`tools/oneios-tool/crates/*` for image/IPSW/APFS/AEA/IM4P, tweaks,
+codesign/TBDs, DSC and kernel symbolizers, session and unified logs, `arm64e`->`arm64` lowering,
+prelink and ADB staging; and `runtime/*` for `xh-core`, `xnuloader`, `onebridges`, `onecamera`,
+`oneencoder`, `oneios-display` and GPU bridges), and `cargo install --git` for CLI binaries
+(`op10tool` in `akshaynexus/iOSPlus10` for sparse images, HFS+ trimming, parallel IPSW range fetch,
+Qualcomm `uefi.img` unpack/patch porting, IM4P, USB control and boot logs; `oneios-tool` in
+`akshaynexus/OneiOS`). New Rust tools or code are written only when what is needed cannot be
+imported from popular libraries or `akshaynexus`'s existing crates and reference repos; C or C++
+only where Rust can't go (XNU, IOKit's C++ interfaces, patches to existing C code, vendor ABIs);
+Python only for small dev scripts. As soon as the port's repo exists on GitHub, before it boots, the
 agent puts it on the tracker:
 
 1. `login`, then `repo-add OWNER/REPO --device <slug>`, or `--new-device "<phone name>" --model
