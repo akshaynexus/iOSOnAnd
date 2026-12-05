@@ -320,6 +320,17 @@ describe('SKILL.md and agent prompts', () => {
     expect(p).toContain('no OEM unlocking');
     expect(p).toContain('phone log --follow');
     expect(p).toContain('oneios-hosted');
+    // raw GitHub content links for every named patch, script and README
+    expect(p).toContain('https://raw.githubusercontent.com/akshaynexus/iOSPlus10/main/patches/xnu/README-bootlog.md');
+    expect(p).toContain('https://raw.githubusercontent.com/akshaynexus/iOSPlus10/main/patches/xnu/0367-negroni-bootlog.patch');
+    expect(p).toContain('https://raw.githubusercontent.com/akshaynexus/iOSPlus10/main/scripts/debug/usblog.sh');
+    expect(p).toContain('https://raw.githubusercontent.com/akshaynexus/OneiOS/main/tools/oneios-tool/README.md');
+    expect(p).toContain('https://github.com/akshaynexus/iOSPlus10');
+    expect(p).toContain('https://github.com/akshaynexus/OneiOS');
+    // one central debug CLI wrapping both tools
+    expect(p).toMatch(/One central debug CLI for the port/);
+    expect(p).toMatch(/wraps both existing CLIs \(op10tool .* oneios-tool/);
+    expect(p).toContain('do not reimplement what they already do');
   });
 });
 

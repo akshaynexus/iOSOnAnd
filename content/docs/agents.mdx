@@ -92,7 +92,12 @@ image: iOSPlus10's kernel boot-log patch and USB logging (native boot — the co
 userdata across a lost USB link, panic-over-USB, the USB Ethernet gadget's live console log and
 `op10tool ctl`/`bootlog`), and OneiOS's adb logging (`oneios-tool phone log --follow`, `ioslog`,
 the session logs) for OneOS ports on Samsung phones past One UI 8 with no OEM unlocking, where
-XNU runs under Android and nothing is flashed. It uses `references`, which needs no login:
+XNU runs under Android and nothing is flashed. The prompt carries the raw GitHub links to every
+patch, script and README it names (`raw.githubusercontent.com/akshaynexus/...`), so the agent can
+fetch them with `curl` without cloning, and requires one central debug CLI in the new port's repo
+wrapping both `op10tool` and `oneios-tool` behind a single command (boot-log, panic, live log,
+ctl, phone staging), so development and debugging go through one entry point. It uses
+`references`, which needs no login:
 
 | Command | What it answers |
 |---|---|
