@@ -81,7 +81,18 @@ and the API description (`/api/openapi.json`; every read is public), and has it 
 device's specs (chip, GPU, storage, bootloader, a Mu-Silicium port), find the closest ports and what
 works or is broken on them, find GPU acceleration (`metal`, `gles`) and driver code that fits the
 specs, on the tracker and in other projects (Mesa and Linux drivers as the hardware reference), and
-pick the project to start from. It uses `references`, which needs no login:
+pick the project to start from. The search goes through the CLI and starts from the agent's own
+device (`references --device`, `status-get`); when the tracker has nothing for it, the agent works
+from the phone's specs to the phones with similar ones (same chip, chip family, then GPU) and
+searches those phones' repos, status, metal acceleration and other drivers. Before writing code it
+gathers the found port, repos and references in the working directory (clones or one `REFS` file
+with branch and commit) and starts the project from that combined set, reusing code instead of
+rewriting it per repo. The plan also wires the reference projects' boot-debugging into the first
+image: iOSPlus10's kernel boot-log patch and USB logging (native boot — the console kept on
+userdata across a lost USB link, panic-over-USB, the USB Ethernet gadget's live console log and
+`op10tool ctl`/`bootlog`), and OneiOS's adb logging (`oneios-tool phone log --follow`, `ioslog`,
+the session logs) for OneOS ports on Samsung phones past One UI 8 with no OEM unlocking, where
+XNU runs under Android and nothing is flashed. It uses `references`, which needs no login:
 
 | Command | What it answers |
 |---|---|

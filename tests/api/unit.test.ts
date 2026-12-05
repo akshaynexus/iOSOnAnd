@@ -298,6 +298,29 @@ describe('SKILL.md and agent prompts', () => {
       expect(p).not.toContain('Fork or vendor the crate you need');
     }
   });
+
+  test('portPrompt searches the CLI from the device out, falls back to similar specs, and combines the references in the directory', () => {
+    const p = portPrompt({ site: 'https://hackios.appaiproxy.com', device: 's24-ultra', deviceName: 'Galaxy S24 Ultra' });
+    // device first, then similar specs (chip, chip family, GPU) when the tracker has nothing
+    expect(p).toContain('references --device <slug>');
+    expect(p).toMatch(/Nothing for my device: .*similar specs/);
+    // the found repos and references are gathered in the working directory before code is written
+    expect(p).toMatch(/Gather the port, repos and references .* in this directory first/);
+    expect(p).toContain('start the project from that combined set');
+  });
+
+  test('portPrompt wires the reference projects boot-debugging into the plan', () => {
+    const p = portPrompt({ site: 'https://hackios.appaiproxy.com', device: 's24-ultra', deviceName: 'Galaxy S24 Ultra' });
+    expect(p).toContain('kernel debug patch and USB-based logging');
+    // native boot: iOSPlus10's bootlog patch and USB console log
+    expect(p).toContain('0367-negroni-bootlog.patch');
+    expect(p).toContain('usblog.sh');
+    expect(p).toContain('op10tool ctl');
+    // hosted boot: OneiOS over adb, for One UI 8+ Samsungs without OEM unlocking
+    expect(p).toContain('no OEM unlocking');
+    expect(p).toContain('phone log --follow');
+    expect(p).toContain('oneios-hosted');
+  });
 });
 
 describe('import scripts never make a phone look worse', () => {
