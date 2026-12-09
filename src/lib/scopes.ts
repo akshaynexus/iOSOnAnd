@@ -9,7 +9,7 @@
 // scope never adds rights: the owner's trust level (admin, maintainer) still
 // decides; the scope only narrows what the key may be used for.
 
-export const SCOPES = ['all', 'read', 'status:write', 'fork:write', 'post:write', 'media:write'] as const;
+export const SCOPES = ['all', 'read', 'status:write', 'fork:write', 'post:write', 'media:write', 'report:write'] as const;
 export type Scope = (typeof SCOPES)[number];
 
 export const SCOPE_TEXT: Record<Scope, string> = {
@@ -19,6 +19,7 @@ export const SCOPE_TEXT: Record<Scope, string> = {
   'fork:write': 'forks, repo claims and repo support rows (/api/forks..., /api/repos...)',
   'post:write': 'posts and the Reddit fetch (/api/posts..., /api/reddit/fetch)',
   'media:write': 'uploads and their deletion (/api/media...), and photo updates on a phone (/api/devices/{slug}/updates)',
+  'report:write': 'file an app report with a log bundle (POST /api/reports); report metadata reads are public and bundles are admin-only',
 };
 
 /** [method regex, path regex, scope]; the first match wins. Paths may hold {params}. */
@@ -33,6 +34,7 @@ const RULES: Array<[RegExp, RegExp, Scope]> = [
   [/.*/, /^\/api\/(posts(\/|$)|reddit\/)/, 'post:write'],
   [/.*/, /^\/api\/media(\/|$)/, 'media:write'],
   [/.*/, /^\/api\/devices\/[^/]+\/updates(\/|$)/, 'media:write'],
+  [/^POST$/, /^\/api\/reports$/, 'report:write'],
 ];
 
 /** The scope a token needs for `method path`; `all` when no rule matches. */
