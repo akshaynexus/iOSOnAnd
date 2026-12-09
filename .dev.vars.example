@@ -32,3 +32,14 @@ PUBLIC_URL=
 
 # off turns every rate limit off (local test runs only; never in production).
 RATE_LIMITS=
+
+# App reports (POST /api/reports): a fine-grained GitHub PAT with Issues read
+# and write on akshaynexus/OneiOS only. The tracker opens the report's issue
+# with it; the token never reaches the app. Empty: reports are stored but no
+# issue is created (the answer says so; issue_state stays "unknown").
+GITHUB_REPORTS_TOKEN=
+
+# Optional salt for the per-IP report rate limit (reports.ip_hash). The raw
+# IP is never stored; a fixed salt is fine locally, production:
+# `wrangler secret put REPORTS_IP_SALT` (e.g. `openssl rand -hex 16`).
+REPORTS_IP_SALT=

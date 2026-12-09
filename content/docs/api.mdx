@@ -39,7 +39,7 @@ are in the spec. [Permissions](/docs/permissions) has the trust model.
 - **Pagination**: every list takes `?limit=` and `?offset=` and answers
   `{"<items>": [...], "total": N, "limit": L, "offset": O, "next": O2}`. `next` is the offset of
   the next page, `null` on the last one. Defaults: devices, areas and forks 500 (max 500), posts
-  100, claims 200, repo claims and keys 100, media and changelog 50 (max 500 each), statuses 2000
+  100, claims 200, repo claims and keys 100, media, reports and changelog 50 (max 500 each), statuses 2000
   (max 5000).
 
 | Status | Meaning |
@@ -52,7 +52,7 @@ are in the spec. [Permissions](/docs/permissions) has the trust model.
 | 409 | the row exists (duplicate slug, repo, post URL or claim), the claim is not pending, the repo has another maintainer |
 | 410 | a gist challenge or a repo claim expired |
 | 411 / 413 / 415 | uploads: no Content-Length / too large / not multipart or a wrong file type |
-| 422 | a gist proof or a repo's `.iosonand-verify` does not prove the claim |
+| 422 | a gist proof or a repo's `.iosonand-verify` does not prove the claim, or an app bundle still holds identifiers after redaction (the answer names the categories) |
 | 502 | GitHub or Reddit did not answer |
 
 ## Devices
@@ -130,6 +130,37 @@ curl -H 'range: bytes=0-1023' "$BASE/media/s25/2026-11-23-abc.mp4" -o first-kb.b
 ```
 
 See [Uploads](/docs/uploads).
+
+## Reports
+
+The OneOS Android app files OneiOS problem reports with log bundles here; the tracker stores the
+bundle privately, opens a GitHub issue on `akshaynexus/OneiOS` with a server-held token and
+tracks it: `issue_state` goes `open` (reported) -> `completed` (the issue was closed as
+completed) — the reported -> fixed signal. Reading report metadata is public; the bundles are
+admin-downloadable only and are never linked anywhere.
+
+```sh
+curl "$BASE/api/reports?device=s24-ultra"                # metadata, newest first, no bundles
+curl "$BASE/api/reports/12"                              # one report, with its full texts
+curl -X POST "$BASE/api/reports" -H "authorization: Bearer $TOKEN" \
+  -F works="boot, touch" -F broken="Wi-Fi never associates" \
+  -F app_version=1.4 -F device_slug=s24-ultra \
+  -F settings='["wifi.on=true"]' -F redactions='{"serial": 12}' \
+  -F file=@bundle.tgz
+curl -H "authorization: Bearer $ADMIN_TOKEN" "$BASE/api/reports/12/bundle" -o bundle.gz   # admin only
+```
+
+`POST` is multipart with the text fields **before** the file part: `works`, `broken`, `changed`
+(2000 characters each), `app_version`, `runtime_version`, `device_model` (120 each),
+`device_slug` (must be a tracked phone), `settings` (a JSON array of switch lines, 64 x 120) and
+`redactions` (a JSON object of per-type counts of what the app removed), then `file`, the gzipped
+log bundle (gzip magic required, 32 MiB max). The server decompresses and scans the bundle for
+surviving identifiers — Luhn-valid 15/16-digit runs, `SerialNumber:`-style key/value lines with
+long values, 40-hex words — and answers 422 naming the categories when one is found (the value
+is never echoed): redact first. Rate limit: 10 reports per key per 24 h and 3 per IP per hour
+(429 with `Retry-After`). The answer is 201 with the report when the GitHub issue was created,
+202 with a `warning` when it was not (the report is stored with `issue_state: "unknown"` and a
+later sync attaches it).
 
 ## Posts
 
