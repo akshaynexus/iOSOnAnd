@@ -65,6 +65,24 @@ is refused by the public `/media/<key>` route; the only way in is `GET /api/repo
 as an admin (session) or with a key of an admin. `reports.ip_hash` is a salted SHA-256 of the
 caller IP, for the 3-per-IP-per-hour report limit only; the raw IP is never stored.
 
+## Session telemetry (`POST /api/telemetry`)
+
+Opt-in performance telemetry from the OneOS app ("Share performance telemetry" in its report
+settings, off by default). After each OneiOS session the app runs `oneios-tool serve
+report-attest` on the phone, which extracts the session's FPS, temperatures, battery discharge and
+fault counts from the redacted `xnuhost.log` and solves the challenge from
+`GET /api/reports/challenge` over the metrics' SHA-256; the app posts both with the same
+`report:write` key it files reports with. A row (table `telemetry`, migration 0025) holds only
+that summary, the versions, the phone and the switch lines: no free text, no bundle, no GitHub
+issue. `(device_fp, metrics_sha256)` is unique, so a re-send is a 200 `duplicate`. Quotas: 48
+sessions per device per 24 h, 30 per IP per hour.
+
+`GET /api/telemetry` (public) lists the newest sessions with their public aggregates and a
+`summary` per (phone, runtime version): average and minimum FPS, peak SoC and battery
+temperature, average discharge and fault totals. Admins also get the samples, the failed lines,
+the config and the settings. The /reports page shows the summary table and trend charts under
+"Performance telemetry".
+
 ## Rate limits
 
 The limits on `/docs/permissions` are Workers rate-limit bindings (`ratelimits` in

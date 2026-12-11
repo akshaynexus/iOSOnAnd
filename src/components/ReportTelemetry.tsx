@@ -201,7 +201,7 @@ export function TelemetryCard({ metrics, attested }: { metrics?: ReportMetrics |
 }
 
 /** Aggregate FPS, temperature, battery discharge, and fault trend charts across multiple reports. */
-export function TelemetryTrends({ reports }: { reports: ReadonlyArray<import("@/lib/client").Report> }) {
+export function TelemetryTrends({ reports, label = "reports" }: { reports: ReadonlyArray<{ metrics?: ReportMetrics | null }>; label?: string }) {
   // Oldest first along the x-axis.
   const ordered = [...reports].reverse();
   const fpsAvg: Array<{ t: number; v: number }> = [];
@@ -230,9 +230,9 @@ export function TelemetryTrends({ reports }: { reports: ReadonlyArray<import("@/
 
   return (
     <div className="grid gap-3 md:grid-cols-2">
-      <SparkChart title="FPS across reports (avg)" unit="fps" maxHint={60} series={[{ label: "Avg FPS", color: "#22c55e", points: fpsAvg }]} />
+      <SparkChart title={`FPS across ${label} (avg)`} unit="fps" maxHint={60} series={[{ label: "Avg FPS", color: "#22c55e", points: fpsAvg }]} />
       <SparkChart
-        title="Peak temperature across reports"
+        title={`Peak temperature across ${label}`}
         unit="°C"
         maxHint={50}
         series={[
@@ -240,8 +240,72 @@ export function TelemetryTrends({ reports }: { reports: ReadonlyArray<import("@/
           { label: "Battery max", color: "#eab308", points: batMax },
         ]}
       />
-      <SparkChart title="Battery discharge across reports" unit="mA" maxHint={1000} series={[{ label: "Avg mA", color: "#3b82f6", points: dischargeAvg }]} />
-      <SparkChart title="Kernel & host faults per report" unit="faults" maxHint={3} series={[{ label: "Faults", color: "#f43f5e", points: faults }]} />
+      <SparkChart title={`Battery discharge across ${label}`} unit="mA" maxHint={1000} series={[{ label: "Avg mA", color: "#3b82f6", points: dischargeAvg }]} />
+      <SparkChart title={`Kernel & host faults per ${label.replace(/s$/, "")}`} unit="faults" maxHint={3} series={[{ label: "Faults", color: "#f43f5e", points: faults }]} />
     </div>
+  );
+}
+
+/**
+ * The developer view of opt-in session telemetry: per (phone, runtime version)
+ * aggregates, then the trend charts over the newest sessions. Nothing when no
+ * session was sent.
+ */
+export function SessionTelemetry({
+  sessions,
+  summary,
+  total,
+}: {
+  sessions: ReadonlyArray<import("@/lib/client").TelemetrySession>;
+  summary: ReadonlyArray<import("@/lib/client").TelemetrySummary>;
+  total: number;
+}) {
+  if (!total) return null;
+  const cell = (v: number | null, unit = "") => (v == null ? "—" : `${v}${unit}`);
+  return (
+    <section aria-labelledby="telemetry-heading" className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <h2 id="telemetry-heading" className="text-base font-semibold">
+          Performance telemetry
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          {total} session{total === 1 ? "" : "s"} shared by users who turned on performance telemetry in the OneOS app.
+        </p>
+      </div>
+      <div className="overflow-x-auto rounded-lg border">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+            <tr>
+              <th className="px-3 py-2 font-medium">Phone</th>
+              <th className="px-3 py-2 font-medium">Runtime</th>
+              <th className="px-3 py-2 text-right font-medium">Sessions</th>
+              <th className="px-3 py-2 text-right font-medium">Avg FPS</th>
+              <th className="px-3 py-2 text-right font-medium">Min FPS</th>
+              <th className="px-3 py-2 text-right font-medium">SoC max</th>
+              <th className="px-3 py-2 text-right font-medium">Discharge</th>
+              <th className="px-3 py-2 text-right font-medium">Faults</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {summary.map((g) => (
+              <tr key={`${g.device_slug ?? "?"}-${g.runtime_version}`}>
+                <td className="px-3 py-2">{g.device_slug ?? "unknown"}</td>
+                <td className="px-3 py-2 font-mono text-xs">{g.runtime_version || "—"}</td>
+                <td className="px-3 py-2 text-right tabular-nums">
+                  {g.sessions}
+                  {g.devices > 1 ? <span className="text-muted-foreground"> / {g.devices} phones</span> : null}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">{cell(g.fps_avg)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{cell(g.fps_min)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{cell(g.soc_max_c, "°C")}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{cell(g.discharge_avg_ma, " mA")}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{g.panics + g.kernel_faults + g.host_faults}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <TelemetryTrends reports={sessions} label="sessions" />
+    </section>
   );
 }

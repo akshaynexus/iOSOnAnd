@@ -1201,6 +1201,53 @@ export const loadReportsPage = createServerFn({ method: "GET" })
     return { ...res.data, ...(data.device ? { device: data.device } : {}) };
   });
 
+/* Opt-in session performance telemetry (POST /api/telemetry from the app). */
+
+export interface TelemetrySession {
+  id: number;
+  device_slug: string | null;
+  device_model: string;
+  app_version: string;
+  runtime_version: string;
+  metrics?: ReportMetrics | null;
+  created_at: string;
+}
+
+export interface TelemetrySummary {
+  device_slug: string | null;
+  runtime_version: string;
+  sessions: number;
+  devices: number;
+  fps_avg: number | null;
+  fps_min: number | null;
+  soc_max_c: number | null;
+  battery_max_c: number | null;
+  discharge_avg_ma: number | null;
+  panics: number;
+  kernel_faults: number;
+  host_faults: number;
+  jetsam: number;
+  crashes: number;
+  duration_s: number;
+  last_at: string;
+}
+
+/** The newest telemetry sessions and per-(phone, runtime) aggregates for the /reports page (SSR loader). */
+export const loadTelemetryPage = createServerFn({ method: "GET" })
+  .validator((input: unknown) => {
+    const v = (input ?? {}) as { device?: unknown };
+    return { device: typeof v.device === "string" && v.device ? v.device : undefined };
+  })
+  .handler(async ({ data }): Promise<{ sessions: TelemetrySession[]; summary: TelemetrySummary[]; total: number }> => {
+    const sep = data.device ? `?device=${encodeURIComponent(data.device)}&` : "?";
+    const res = await serverGet<{ sessions: TelemetrySession[]; summary: TelemetrySummary[]; total: number }>(
+      import("@/routes/api/telemetry"),
+      `/api/telemetry${sep}limit=100`,
+    );
+    if (!res.ok) return { sessions: [], summary: [], total: 0 };
+    return res.data;
+  });
+
 /** One app report for /reports/$id (SSR loader; no bundle). */
 export const loadReportPage = createServerFn({ method: "GET" })
   .validator((input: unknown) => {

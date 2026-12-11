@@ -26,7 +26,7 @@ const SCOPE_HINTS: Record<string, string> = {
   "fork:write": "Add and edit repos",
   "post:write": "Add Reddit posts",
   "media:write": "Upload photos and clips",
-  "report:write": "File OneiOS app reports with log bundles",
+  "report:write": "File OneiOS app reports with log bundles and send opt-in session telemetry",
 };
 
 const EXPIRY: [string, number | null][] = [

@@ -77,6 +77,7 @@ accounts, and its changelog rows in the local D1). Seed data is only read.
 | `tests/api/v2.test.ts` | the not-applicable rule, pagination, API keys (scopes, expiry, last_used, rotate, revoke), repo claims (owner, proof file, admin approve and reject, stepping down), support rows, lineage and device families, uploads (types, limits, Range, cookie uploads and CSRF, delete), post thumbnails, `/cli.mjs` |
 | `tests/api/password.test.ts` | password change, password reset (a planted reset row, local only) and the per-email sign-in limit |
 | `tests/api/unit.test.ts` | no tracker needed: the multipart parser, the file-type check, the proof-file check with a stubbed fetch, and the rate-limit buckets against `wrangler.jsonc` |
+| `tests/api/telemetry.test.ts` | opt-in session telemetry: the report:write scope, 401/403/400, a wrong proof, an attested session (the PoW solved as `oneios-tool serve report-attest` does), the duplicate re-send, a reused challenge, and the public versus admin list and summary |
 | `tests/api/openapi.test.ts` | every route under `src/routes/api/` is in the OpenAPI document (`src/lib/openapi.ts`), each operation's `x-scope` is the enforced one, and the served documents match |
 
 A few v2 cases write to the local D1 directly (a test GitHub login for the owner check, a past key

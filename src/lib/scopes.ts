@@ -19,7 +19,7 @@ export const SCOPE_TEXT: Record<Scope, string> = {
   'fork:write': 'forks, repo claims and repo support rows (/api/forks..., /api/repos...)',
   'post:write': 'posts and the Reddit fetch (/api/posts..., /api/reddit/fetch)',
   'media:write': 'uploads and their deletion (/api/media...), and photo updates on a phone (/api/devices/{slug}/updates)',
-  'report:write': 'file an app report with a log bundle (POST /api/reports); report metadata reads are public and bundles are admin-only',
+  'report:write': 'file an app report with a log bundle (POST /api/reports) and send opt-in session telemetry (POST /api/telemetry); report and telemetry reads are public, bundles admin-only',
 };
 
 /** [method regex, path regex, scope]; the first match wins. Paths may hold {params}. */
@@ -34,7 +34,7 @@ const RULES: Array<[RegExp, RegExp, Scope]> = [
   [/.*/, /^\/api\/(posts(\/|$)|reddit\/)/, 'post:write'],
   [/.*/, /^\/api\/media(\/|$)/, 'media:write'],
   [/.*/, /^\/api\/devices\/[^/]+\/updates(\/|$)/, 'media:write'],
-  [/^POST$/, /^\/api\/reports$/, 'report:write'],
+  [/^POST$/, /^\/api\/(reports|telemetry)$/, 'report:write'],
 ];
 
 /** The scope a token needs for `method path`; `all` when no rule matches. */

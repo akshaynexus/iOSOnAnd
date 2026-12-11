@@ -1,13 +1,14 @@
 // /reports — the app reports: what the OneOS app filed about OneiOS, newest
 // first, filterable by phone. Each row links to its GitHub issue and shows
 // the state: Reported (open) -> Fixed (the issue was closed as completed).
-// Read-only; the log bundles are admin-downloadable only and are never
+// Below them, the opt-in performance telemetry: per (phone, runtime) aggregates
+// and trends of the sessions the app shared. Read-only; the log bundles are admin-downloadable only and are never
 // linked here.
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { RouteError, RoutePending } from "@/components/Page";
 import { ReportItem } from "@/components/Reports";
-import { TelemetryTrends } from "@/components/ReportTelemetry";
-import { loadReportsPage } from "@/lib/client";
+import { SessionTelemetry, TelemetryTrends } from "@/components/ReportTelemetry";
+import { loadReportsPage, loadTelemetryPage } from "@/lib/client";
 import { seo } from "@/lib/seo";
 
 export const Route = createFileRoute("/reports")({
@@ -15,7 +16,13 @@ export const Route = createFileRoute("/reports")({
     device: typeof s.device === "string" && s.device ? s.device : undefined,
   }),
   loaderDeps: ({ search }) => ({ device: search.device }),
-  loader: ({ deps }) => loadReportsPage({ data: { device: deps.device } }),
+  loader: async ({ deps }) => {
+    const [page, telemetry] = await Promise.all([
+      loadReportsPage({ data: { device: deps.device } }),
+      loadTelemetryPage({ data: { device: deps.device } }),
+    ]);
+    return { ...page, telemetry };
+  },
   head: () =>
     seo({
       title: "Reports: iOSOnAnd",
@@ -28,7 +35,7 @@ export const Route = createFileRoute("/reports")({
 });
 
 function ReportsPage() {
-  const { reports, total, device } = Route.useLoaderData();
+  const { reports, total, device, telemetry } = Route.useLoaderData();
   const navigate = useNavigate();
   return (
     <div className="flex flex-col gap-6">
@@ -70,6 +77,7 @@ function ReportsPage() {
       ) : (
         <p className="text-muted-foreground">No reports{device ? ` for ${device}` : " yet"}.</p>
       )}
+      <SessionTelemetry sessions={telemetry.sessions} summary={telemetry.summary} total={telemetry.total} />
       {device ? (
         <Link to="/reports" className="w-fit text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
           All phones
