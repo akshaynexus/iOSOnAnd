@@ -290,9 +290,17 @@ export function RepoNetwork({ device, editable }: { device: Device; editable: bo
       if (!parent.children.includes(child)) parent.children.push(child);
     }
     const weigh = (n: Node): number => (n.weight = (n.here ? 1 : 0) + n.children.reduce((s, c) => s + weigh(c), 0));
-    // The family with the phone's own repo (main, then its own fork) comes first; repos ported in from elsewhere after.
-    const RANK: Record<string, number> = { primary: 0, claimed: 1, merged: 2, ported: 3 };
-    const best = (n: Node): number => Math.min(n.here ? (RANK[n.here.support] ?? 4) : 9, ...n.children.map(best));
+    // Device's main repo first, then primary/merged/ported/claimed; emulator repos sort after native repos.
+    const mainKey = device.main_repo ? key(device.main_repo) : null;
+    const RANK: Record<string, number> = { primary: 0, merged: 1, ported: 2, claimed: 3 };
+    const nodeRank = (n: Node): number => {
+      if (!n.here) return 9;
+      if (n.here.is_main || (mainKey !== null && key(n.repo) === mainKey)) return -1;
+      const base = RANK[n.here.support] ?? 4;
+      const mode = n.here.mode || n.fork?.mode || "native";
+      return mode !== "native" ? base + 5 : base;
+    };
+    const best = (n: Node): number => Math.min(nodeRank(n), ...n.children.map(best));
     const order = (list: Node[]) => {
       list.sort((a, b) => best(a) - best(b) || b.weight - a.weight || a.repo.localeCompare(b.repo));
       for (const n of list) order(n.children);
@@ -301,7 +309,7 @@ export function RepoNetwork({ device, editable }: { device: Device; editable: bo
     const top = [...nodes.values()].filter((n) => !parentKey.has(key(n.repo)));
     top.forEach(weigh);
     return order(top);
-  }, [supporters, forks, device.forks, lineage]);
+  }, [supporters, forks, device.forks, device.main_repo, lineage]);
 
   // Porting records of repos that are not in the tree (e.g. a framework's in-tree board).
   const loose = (device.porting ?? []).filter((p) => !p.repo || !supporters.some((s) => key(s.repo) === key(p.repo)));
@@ -323,7 +331,7 @@ export function RepoNetwork({ device, editable }: { device: Device; editable: bo
         </div>
         <span className="flex flex-wrap items-center gap-2 sm:ml-auto">
           {count ? (
-            <ContinuePortButton device={device.slug} deviceName={device.name} repo={(supporters.find((s) => s.support === "primary") ?? supporters[0])?.repo} soc={device.soc} gpu={device.gpu} />
+            <ContinuePortButton device={device.slug} deviceName={device.name} repo={device.main_repo ?? (supporters.find((s) => s.support === "primary") ?? supporters[0])?.repo} soc={device.soc} gpu={device.gpu} />
           ) : null}
           <AddRepoToPhone device={{ slug: device.slug, name: device.name }} />
           {editable ? <ForkDialog deviceSlug={device.slug} /> : null}
