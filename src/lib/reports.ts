@@ -4,16 +4,19 @@
 // the issue-state mapping) live in src/lib/reportscan.ts.
 
 import { queryFirst, exec } from '@/lib/db';
-import { HttpError, env, nowIso, sha256Hex } from '@/lib/auth';
+import { HttpError, env, nowIso, randomTokenString, sha256Hex } from '@/lib/auth';
 import { clientIp, rateLimitsOff } from '@/lib/ratelimit';
-import { mapIssueState, type BundleFormat, type IssueState } from '@/lib/reportscan';
+import { leadingZeroBits, mapIssueState, type BundleFormat, type IssueState, type ReportAttestation } from '@/lib/reportscan';
 
 /** The repo app reports are filed against. */
 export const REPORTS_REPO = 'akshaynexus/OneiOS';
-/** Re-file limits: per key 200/24 h (shared app key), per caller IP 3/h
- * (D1 counters on the reports table itself; no new table, no dependency). */
+/** Re-file limits: per key 200/24 h (shared app key), per device_fp 5/24 h,
+ * per caller IP 3/h (D1 counters on the reports table itself). */
 export const REPORTS_PER_KEY_PER_DAY = 200;
+export const REPORTS_PER_DEVICE_PER_DAY = 5;
 export const REPORTS_PER_IP_PER_HOUR = 3;
+export const REPORT_POW_DIFFICULTY = 16;
+export const REPORT_CHALLENGE_TTL_MS = 10 * 60 * 1000;
 
 export interface ReportRow {
   id: number;
@@ -36,13 +39,16 @@ export interface ReportRow {
   key_id: number | null;
   key_prefix: string;
   ip_hash: string;
+  metrics?: string;
+  device_fp?: string;
+  attested?: number;
   created_at: string;
   updated_at: string;
 }
 
 export const REPORTS_SELECT = 'SELECT * FROM reports';
 
-/** The public shape (never the bundle key, the ip_hash or the key id). */
+/** The public shape (never the bundle key, the ip_hash, device_fp or the key id). */
 export interface Report {
   id: number;
   device_slug: string | null;
@@ -51,6 +57,8 @@ export interface Report {
   runtime_version: string;
   broken_excerpt: string;
   has_bundle: boolean;
+  attested: boolean;
+  metrics: Record<string, unknown> | null;
   issue_state: IssueState;
   issue_url: string;
   issue_number: number | null;
@@ -71,6 +79,19 @@ function storedIssueState(s: string): IssueState {
   return s === 'open' || s === 'closed' || s === 'completed' ? s : 'unknown';
 }
 
+function parseStoredMetrics(raw: string | undefined): Record<string, unknown> | null {
+  if (!raw || raw === '{}') return null;
+  try {
+    const v = JSON.parse(raw);
+    if (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length > 0) {
+      return v as Record<string, unknown>;
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
 export function mapReport(r: ReportRow, excerptOf: (t: string) => string): Report {
   return {
     id: r.id,
@@ -80,6 +101,8 @@ export function mapReport(r: ReportRow, excerptOf: (t: string) => string): Repor
     runtime_version: r.runtime_version,
     broken_excerpt: excerptOf(r.broken),
     has_bundle: Boolean(r.bundle_key),
+    attested: Boolean(r.attested),
+    metrics: parseStoredMetrics(r.metrics),
     issue_state: storedIssueState(r.issue_state),
     issue_url: r.issue_url,
     issue_number: r.issue_number,
@@ -142,7 +165,7 @@ function keyPerDayLimit(): number {
  * Counted from the reports rows themselves (indexed), so no new table and no
  * binding are needed.
  */
-export async function checkReportRate(keyId: number | null, ipHash: string): Promise<void> {
+export async function checkReportRate(keyId: number | null, ipHash: string, deviceFp = ''): Promise<void> {
   if (rateLimitsOff()) return; // local test runs (RATE_LIMITS=off), like the other limits
   const now = Date.now();
   if (keyId != null) {
@@ -156,11 +179,76 @@ export async function checkReportRate(keyId: number | null, ipHash: string): Pro
       );
     }
   }
+  if (deviceFp) {
+    const since = new Date(now - 24 * 3600 * 1000).toISOString();
+    const n = await queryFirst<{ n: number }>('SELECT COUNT(*) AS n FROM reports WHERE device_fp = ? AND created_at > ?', [deviceFp, since]);
+    if (Number(n?.n ?? 0) >= REPORTS_PER_DEVICE_PER_DAY) {
+      throw tooMany(`up to ${REPORTS_PER_DEVICE_PER_DAY} reports per device per 24 h; retry tomorrow`, 24 * 3600);
+    }
+  }
   const since = new Date(now - 3600 * 1000).toISOString();
   const n = await queryFirst<{ n: number }>('SELECT COUNT(*) AS n FROM reports WHERE ip_hash = ? AND created_at > ?', [ipHash, since]);
   if (Number(n?.n ?? 0) >= REPORTS_PER_IP_PER_HOUR) {
     throw tooMany(`up to ${REPORTS_PER_IP_PER_HOUR} reports per IP per hour; retry in an hour`, 3600);
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Cryptographic anti-spam challenge & SHA-256 PoW verification        */
+/* ------------------------------------------------------------------ */
+
+function challengeSecret(): string {
+  return env('REPORTS_IP_SALT') || env('PASSWORD_PEPPER') || 'iosonand-reports';
+}
+
+async function hmacHex(secret: string, message: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(message));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function issueReportChallenge(): Promise<{ nonce: string; difficulty: number; expires_at: string; sig: string }> {
+  const nonce = randomTokenString(16);
+  const rawDiff = env('REPORTS_POW_DIFFICULTY');
+  const parsed = rawDiff ? Number.parseInt(rawDiff, 10) : NaN;
+  const difficulty = Number.isFinite(parsed) && parsed >= 8 && parsed <= 24 ? parsed : REPORT_POW_DIFFICULTY;
+  const expires_at = new Date(Date.now() + REPORT_CHALLENGE_TTL_MS).toISOString();
+  const sig = await hmacHex(challengeSecret(), `oneios-challenge-v1:${nonce}:${difficulty}:${expires_at}`);
+  return { nonce, difficulty, expires_at, sig };
+}
+
+/**
+ * Verify a signed challenge + single-use nonce + SHA-256 Hashcash PoW bound to
+ * `(device_fp, bundleSha256, metricsSha256)`. Records the nonce in D1 so it
+ * cannot be replayed.
+ */
+export async function verifyReportAttestation(
+  att: ReportAttestation,
+  bundleSha256: string,
+  metricsSha256: string,
+): Promise<void> {
+  const expectedSig = await hmacHex(challengeSecret(), `oneios-challenge-v1:${att.nonce}:${att.difficulty}:${att.expires_at}`);
+  if (expectedSig !== att.sig) {
+    throw new HttpError(403, 'invalid challenge signature', 'request a fresh challenge from GET /api/reports/challenge');
+  }
+  if (Date.parse(att.expires_at) < Date.now()) {
+    throw new HttpError(400, 'challenge expired', 'request a fresh challenge from GET /api/reports/challenge');
+  }
+  const preimage = `oneios-report-v1:${att.nonce}:${att.device_fp}:${bundleSha256}:${metricsSha256}:${att.counter}`;
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(preimage)));
+  if (leadingZeroBits(digest) < att.difficulty) {
+    throw new HttpError(403, 'invalid proof-of-work', 'solve the challenge with oneios-tool against the exact bundle and metrics');
+  }
+  // Single-use nonce enforcement (atomic primary key insert).
+  try {
+    await exec('INSERT INTO report_nonces (nonce, used_at) VALUES (?, ?)', [att.nonce, nowIso()]);
+  } catch {
+    throw new HttpError(409, 'challenge already used', 'request a fresh challenge from GET /api/reports/challenge');
+  }
+  // Opportunistic cleanup of nonces older than 24 h.
+  const cutoff = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  await exec('DELETE FROM report_nonces WHERE used_at < ?', [cutoff]);
 }
 
 /* ------------------------------------------------------------------ */
@@ -202,6 +290,8 @@ export interface IssueBodyInput {
   changed: string;
   settings: string[];
   redactions: Record<string, number>;
+  metrics?: Record<string, unknown>;
+  attested?: boolean;
   hasBundle: boolean;
   reportUrl: string;
 }
@@ -213,7 +303,38 @@ export function issueTitle(input: { deviceModel: string; broken: string }): stri
   return `[app-report] ${who}: ${what}`;
 }
 
-/** The issue body: the three sections, the environment, the redaction counts
+function telemetryMarkdown(metrics: Record<string, unknown> | undefined): string {
+  if (!metrics || Object.keys(metrics).length === 0) return '';
+  const m = metrics as Record<string, any>;
+  const lines: string[] = [];
+  if (m.duration_s != null) lines.push(`- Session duration: ${m.duration_s} s`);
+  if (m.fps?.avg != null) {
+    const range = m.fps.min != null && m.fps.max != null ? ` (min ${m.fps.min}, max ${m.fps.max})` : '';
+    lines.push(`- FPS: ${m.fps.avg} avg${range}`);
+  }
+  if (m.temp?.soc_max_c != null || m.temp?.battery_max_c != null || m.temp?.case_max_c != null) {
+    const parts = [
+      m.temp.soc_max_c != null ? `SoC max ${m.temp.soc_max_c} C` : '',
+      m.temp.case_max_c != null ? `case max ${m.temp.case_max_c} C` : '',
+      m.temp.battery_max_c != null ? `battery max ${m.temp.battery_max_c} C` : '',
+      m.temp.peak_level ? `peak level ${m.temp.peak_level}` : '',
+    ].filter(Boolean);
+    lines.push(`- Thermal: ${parts.join(', ')}`);
+  }
+  if (m.battery?.discharge_avg_ma != null) {
+    const peak = m.battery.discharge_peak_ma != null ? `, peak ${m.battery.discharge_peak_ma} mA` : '';
+    lines.push(`- Battery discharge: ${m.battery.discharge_avg_ma} mA avg${peak}`);
+  }
+  if (m.faults) {
+    lines.push(
+      `- Faults: ${m.faults.panics ?? 0} panic(s), ${m.faults.kernel_faults ?? 0} kernel fault(s), ${m.faults.host_faults ?? 0} host fault(s), ${m.faults.jetsam ?? 0} jetsam, ${m.faults.crashes ?? 0} task death(s)`,
+    );
+    if (m.faults.exit_reason) lines.push(`- Session end: ${m.faults.exit_reason}`);
+  }
+  return lines.length ? `## Telemetry\n\n${lines.join('\n')}\n` : '';
+}
+
+/** The issue body: the three sections, the environment, telemetry, redaction counts
  * and the note that logs live on the tracker (admin-downloadable). */
 export function issueBody(input: IssueBodyInput): string {
   const section = (heading: string, text: string): string => `## ${heading}\n\n${text.trim() || '_not stated_'}\n`;
@@ -222,6 +343,7 @@ export function issueBody(input: IssueBodyInput): string {
     `- Device on the tracker: ${input.deviceSlug ? `[${input.deviceSlug}](${input.reportUrl.replace(/\/reports\/.*$/, `/device/${input.deviceSlug}`)})` : 'not stated'}`,
     `- App version: ${input.appVersion || 'not stated'}`,
     `- Runtime version: ${input.runtimeVersion || 'not stated'}`,
+    `- Attestation: ${input.attested ? 'verified (oneios-tool PoW)' : 'none'}`,
   ];
   if (input.settings.length) env.push('- Settings:', ...input.settings.map((s) => `  - ${s.replace(/^[\s-]+/, '')}`));
   const redacted = Object.entries(input.redactions);
@@ -231,11 +353,13 @@ export function issueBody(input: IssueBodyInput): string {
   const bundleNote = input.hasBundle
     ? `Redactions applied by the app before upload (${redactionLine}). The log bundle is stored on the tracker and is downloadable only by a tracker admin; it is never public.\n`
     : 'No log bundle was attached to this report.\n';
+  const telem = telemetryMarkdown(input.metrics);
   return [
     section('Broken', input.broken),
     section('Works', input.works),
     section('Changed', input.changed),
     `## Environment\n\n${env.join('\n')}\n`,
+    ...(telem ? [telem] : []),
     bundleNote,
     `Report: ${input.reportUrl}`,
   ].join('\n');

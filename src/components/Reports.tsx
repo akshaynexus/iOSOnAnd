@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { TelemetryPills } from "@/components/ReportTelemetry";
 import { listReports, type Report, type ReportIssueState } from "@/lib/client";
 import { relativeTime } from "@/lib/utils";
 
@@ -60,6 +61,7 @@ export function ReportItem({ report }: { report: Report }) {
           {reportTitle(report)}
         </Link>
         <ReportState state={report.issue_state} />
+        <TelemetryPills metrics={report.metrics} attested={report.attested} />
         {issue ? <span className="text-sm text-muted-foreground">{issue}</span> : null}
         <time dateTime={report.created_at} className="shrink-0 text-xs text-muted-foreground" suppressHydrationWarning>
           {relativeTime(report.created_at)}

@@ -1116,6 +1116,33 @@ export function deleteMedia(id: number, opts?: CallOptions): Promise<unknown> {
 
 export type ReportIssueState = "open" | "closed" | "completed" | "unknown";
 
+export interface ReportMetrics {
+  duration_s?: number;
+  fps?: { avg?: number | null; min?: number | null; max?: number | null; samples?: Array<{ t: number; v: number }> };
+  temp?: {
+    soc_avg_c?: number | null;
+    soc_max_c?: number | null;
+    case_max_c?: number | null;
+    battery_max_c?: number | null;
+    peak_level?: string | null;
+    samples?: Array<{ t: number; soc?: number; case?: number; bat?: number }>;
+  };
+  battery?: {
+    discharge_avg_ma?: number | null;
+    discharge_peak_ma?: number | null;
+    samples?: Array<{ t: number; ma?: number | null; state?: string }>;
+  };
+  faults?: {
+    panics?: number;
+    kernel_faults?: number;
+    host_faults?: number;
+    jetsam?: number;
+    crashes?: number;
+    exit_reason?: string | null;
+    first_panic?: string | null;
+  };
+}
+
 export interface Report {
   id: number;
   device_slug: string | null;
@@ -1124,6 +1151,8 @@ export interface Report {
   runtime_version: string;
   broken_excerpt: string;
   has_bundle: boolean;
+  attested?: boolean;
+  metrics?: ReportMetrics | null;
   issue_state: ReportIssueState;
   issue_url: string;
   issue_number: number | null;

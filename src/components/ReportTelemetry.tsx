@@ -1,0 +1,165 @@
+import type { ReportMetrics } from "@/lib/client";
+
+function SparkChart({
+  title,
+  unit,
+  series,
+  maxHint,
+}: {
+  title: string;
+  unit: string;
+  series: Array<{ label: string; color: string; points: Array<{ t: number; v: number }> }>;
+  maxHint?: number;
+}) {
+  const nonEmpty = series.filter((s) => s.points.length > 0);
+  if (nonEmpty.length === 0) return null;
+
+  const allT = nonEmpty.flatMap((s) => s.points.map((p) => p.t));
+  const allV = nonEmpty.flatMap((s) => s.points.map((p) => p.v));
+  const minT = Math.min(...allT);
+  const maxT = Math.max(...allT, minT + 1);
+  const minV = Math.min(0, ...allV);
+  const maxV = Math.max(maxHint ?? 1, ...allV);
+  const spanV = Math.max(1, maxV - minV);
+  const w = 420;
+  const h = 110;
+  const pad = 10;
+
+  const toX = (t: number) => pad + ((t - minT) / (maxT - minT)) * (w - pad * 2);
+  const toY = (v: number) => h - pad - ((v - minV) / spanV) * (h - pad * 2);
+
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border bg-background p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="font-medium">{title}</span>
+        <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
+          {nonEmpty.map((s) => (
+            <span key={s.label} className="inline-flex items-center gap-1">
+              <span className="inline-block size-2 rounded-full" style={{ backgroundColor: s.color }} />
+              {s.label}
+            </span>
+          ))}
+          <span className="tabular-nums">
+            max {Math.round(maxV * 10) / 10} {unit}
+          </span>
+        </div>
+      </div>
+      <svg viewBox={`0 0 ${w} ${h}`} className="h-28 w-full overflow-visible" role="img" aria-label={title}>
+        <line x1={pad} y1={h - pad} x2={w - pad} y2={h - pad} stroke="currentColor" strokeOpacity="0.15" />
+        <line x1={pad} y1={pad} x2={w - pad} y2={pad} stroke="currentColor" strokeOpacity="0.1" strokeDasharray="3 3" />
+        {nonEmpty.map((s) => {
+          const d = s.points.map((p, i) => `${i === 0 ? "M" : "L"}${toX(p.t).toFixed(1)},${toY(p.v).toFixed(1)}`).join(" ");
+          return <path key={s.label} d={d} fill="none" stroke={s.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />;
+        })}
+      </svg>
+      <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums">
+        <span>{minT}s</span>
+        <span>{maxT}s</span>
+      </div>
+    </div>
+  );
+}
+
+/** Compact one-line metrics pills for report lists. */
+export function TelemetryPills({ metrics, attested }: { metrics?: ReportMetrics | null; attested?: boolean }) {
+  const pills: Array<{ text: string; tone?: string }> = [];
+  if (attested) pills.push({ text: "Attested", tone: "border-works/40 bg-works-soft text-works-fg" });
+  if (metrics?.fps?.avg != null) pills.push({ text: `${metrics.fps.avg} fps` });
+  if (metrics?.temp?.soc_max_c != null) pills.push({ text: `SoC ${metrics.temp.soc_max_c}°C` });
+  else if (metrics?.temp?.battery_max_c != null) pills.push({ text: `Bat ${metrics.temp.battery_max_c}°C` });
+  if (metrics?.battery?.discharge_avg_ma != null) pills.push({ text: `${metrics.battery.discharge_avg_ma} mA` });
+  const faultTotal = (metrics?.faults?.panics ?? 0) + (metrics?.faults?.kernel_faults ?? 0) + (metrics?.faults?.host_faults ?? 0);
+  if (faultTotal > 0) pills.push({ text: `${faultTotal} fault${faultTotal === 1 ? "" : "s"}`, tone: "border-broken/40 bg-broken-soft text-broken-fg" });
+  if (!pills.length) return null;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      {pills.map((p) => (
+        <span
+          key={p.text}
+          className={`inline-flex h-5 items-center rounded-full border px-2 text-[11px] font-medium tabular-nums ${p.tone ?? "border-border bg-muted text-muted-foreground"}`}
+        >
+          {p.text}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** Full telemetry card with FPS, temperature, battery discharge charts and fault summary for /reports/$id. */
+export function TelemetryCard({ metrics, attested }: { metrics?: ReportMetrics | null; attested?: boolean }) {
+  if (!metrics || Object.keys(metrics).length === 0) return null;
+  const fpsPts = (metrics.fps?.samples ?? []).map((p) => ({ t: p.t, v: p.v }));
+  const socPts = (metrics.temp?.samples ?? []).filter((p) => p.soc != null).map((p) => ({ t: p.t, v: p.soc! }));
+  const casePts = (metrics.temp?.samples ?? []).filter((p) => p.case != null).map((p) => ({ t: p.t, v: p.case! }));
+  const batTempPts = (metrics.temp?.samples ?? []).filter((p) => p.bat != null).map((p) => ({ t: p.t, v: p.bat! }));
+  const batMaPts = (metrics.battery?.samples ?? []).filter((p) => p.ma != null).map((p) => ({ t: p.t, v: Math.abs(p.ma!) }));
+
+  return (
+    <section className="flex flex-col gap-4 rounded-lg border bg-card p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">Session telemetry</h2>
+        <TelemetryPills metrics={metrics} attested={attested} />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+        <div className="rounded-md border bg-background p-2.5">
+          <div className="text-xs text-muted-foreground">FPS (avg / min–max)</div>
+          <div className="font-mono font-medium tabular-nums">
+            {metrics.fps?.avg != null ? `${metrics.fps.avg}` : "—"}
+            {metrics.fps?.min != null && metrics.fps?.max != null ? ` (${metrics.fps.min}–${metrics.fps.max})` : ""}
+          </div>
+        </div>
+        <div className="rounded-md border bg-background p-2.5">
+          <div className="text-xs text-muted-foreground">Peak temperature</div>
+          <div className="font-mono font-medium tabular-nums">
+            {metrics.temp?.soc_max_c != null ? `SoC ${metrics.temp.soc_max_c}°C` : "—"}
+            {metrics.temp?.battery_max_c != null ? ` · Bat ${metrics.temp.battery_max_c}°C` : ""}
+          </div>
+          {metrics.temp?.peak_level ? <div className="text-xs text-muted-foreground">Thermal: {metrics.temp.peak_level}</div> : null}
+        </div>
+        <div className="rounded-md border bg-background p-2.5">
+          <div className="text-xs text-muted-foreground">Battery discharge</div>
+          <div className="font-mono font-medium tabular-nums">
+            {metrics.battery?.discharge_avg_ma != null ? `${metrics.battery.discharge_avg_ma} mA avg` : "—"}
+          </div>
+          {metrics.battery?.discharge_peak_ma != null ? (
+            <div className="text-xs text-muted-foreground tabular-nums">Peak {metrics.battery.discharge_peak_ma} mA</div>
+          ) : null}
+        </div>
+        <div className="rounded-md border bg-background p-2.5">
+          <div className="text-xs text-muted-foreground">Kernel &amp; host faults</div>
+          <div className="font-mono font-medium tabular-nums">
+            {metrics.faults?.panics ?? 0} panic · {metrics.faults?.kernel_faults ?? 0} kfault · {metrics.faults?.host_faults ?? 0} host
+          </div>
+          <div className="text-xs text-muted-foreground tabular-nums">
+            {metrics.faults?.jetsam ?? 0} jetsam · {metrics.faults?.crashes ?? 0} task deaths
+          </div>
+        </div>
+      </div>
+
+      {metrics.faults?.exit_reason ? (
+        <p className="text-xs text-muted-foreground">
+          Session end: <span className="text-foreground">{metrics.faults.exit_reason}</span>
+        </p>
+      ) : null}
+      {metrics.faults?.first_panic ? (
+        <pre className="overflow-x-auto rounded-md border bg-muted/40 p-2 font-mono text-xs">{metrics.faults.first_panic}</pre>
+      ) : null}
+
+      <div className="grid gap-3 md:grid-cols-2">
+        <SparkChart title="FPS history" unit="fps" maxHint={60} series={[{ label: "FPS", color: "#22c55e", points: fpsPts }]} />
+        <SparkChart
+          title="Temperature history"
+          unit="°C"
+          maxHint={50}
+          series={[
+            { label: "SoC", color: "#ef4444", points: socPts },
+            { label: "Case", color: "#f97316", points: casePts },
+            { label: "Battery", color: "#eab308", points: batTempPts },
+          ]}
+        />
+        <SparkChart title="Battery discharge" unit="mA" maxHint={1000} series={[{ label: "Discharge", color: "#3b82f6", points: batMaPts }]} />
+      </div>
+    </section>
+  );
+}

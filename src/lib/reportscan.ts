@@ -160,6 +160,98 @@ export function parseSettings(raw: string): Parsed<string[]> {
 
 export const REDACTIONS_MAX_KEYS = 32;
 export const REDACTIONS_KEY_MAX = 40;
+export const METRICS_MAX_BYTES = 32 * 1024;
+
+export interface ReportAttestation {
+  nonce: string;
+  sig: string;
+  expires_at: string;
+  difficulty: number;
+  device_fp: string;
+  counter: number;
+}
+
+/** Count leading zero bits in a SHA-256 digest (for Hashcash PoW verification). */
+export function leadingZeroBits(digest: Uint8Array): number {
+  let bits = 0;
+  for (const b of digest) {
+    if (b === 0) {
+      bits += 8;
+    } else {
+      bits += Math.clz32(b) - 24;
+      break;
+    }
+  }
+  return bits;
+}
+
+/** Validate and cap structured telemetry JSON extracted by `oneios-tool`. */
+export function parseMetrics(raw: string): Parsed<Record<string, unknown>> {
+  if (!raw.trim()) return { ok: true, value: {} };
+  if (raw.length > METRICS_MAX_BYTES) {
+    return { ok: false, error: 'metrics too large', hint: `metrics are limited to ${METRICS_MAX_BYTES} bytes` };
+  }
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: 'bad metrics', hint: 'metrics must be a JSON object' };
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) {
+    return { ok: false, error: 'bad metrics', hint: 'metrics must be a JSON object' };
+  }
+  const src = v as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const k of ['duration_s', 'fps', 'temp', 'battery', 'faults']) {
+    if (src[k] !== undefined) out[k] = src[k];
+  }
+  return { ok: true, value: out };
+}
+
+/** Parse cryptographic anti-spam attestation JSON produced by `oneios-tool`. */
+export function parseAttestation(raw: string): Parsed<ReportAttestation | null> {
+  if (!raw.trim()) return { ok: true, value: null };
+  if (raw.length > 4096) return { ok: false, error: 'bad attestation', hint: 'attestation object is too large' };
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: 'bad attestation', hint: 'attestation must be a JSON object' };
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) {
+    return { ok: false, error: 'bad attestation', hint: 'attestation must be a JSON object' };
+  }
+  const o = v as Record<string, unknown>;
+  if (typeof o.nonce !== 'string' || !/^[A-Za-z0-9_-]{12,64}$/.test(o.nonce)) {
+    return { ok: false, error: 'bad attestation', hint: 'attestation.nonce is invalid' };
+  }
+  if (typeof o.sig !== 'string' || !/^[0-9a-f]{64}$/.test(o.sig)) {
+    return { ok: false, error: 'bad attestation', hint: 'attestation.sig must be 64-hex HMAC-SHA256' };
+  }
+  if (typeof o.expires_at !== 'string' || !Number.isFinite(Date.parse(o.expires_at))) {
+    return { ok: false, error: 'bad attestation', hint: 'attestation.expires_at must be an ISO timestamp' };
+  }
+  if (typeof o.difficulty !== 'number' || !Number.isInteger(o.difficulty) || o.difficulty < 8 || o.difficulty > 24) {
+    return { ok: false, error: 'bad attestation', hint: 'attestation.difficulty must be an integer 8..24' };
+  }
+  if (typeof o.device_fp !== 'string' || !/^[0-9a-f]{16,64}$/.test(o.device_fp)) {
+    return { ok: false, error: 'bad attestation', hint: 'attestation.device_fp must be hex' };
+  }
+  if (typeof o.counter !== 'number' || !Number.isInteger(o.counter) || o.counter < 0) {
+    return { ok: false, error: 'bad attestation', hint: 'attestation.counter must be a non-negative integer' };
+  }
+  return {
+    ok: true,
+    value: {
+      nonce: o.nonce,
+      sig: o.sig,
+      expires_at: o.expires_at,
+      difficulty: o.difficulty,
+      device_fp: o.device_fp,
+      counter: o.counter,
+    },
+  };
+}
 
 /** redactions: a JSON object of per-type counts (non-negative integers). */
 export function parseRedactions(raw: string): Parsed<Record<string, number>> {

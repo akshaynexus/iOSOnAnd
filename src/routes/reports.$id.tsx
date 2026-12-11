@@ -3,6 +3,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { RouteError, RoutePending } from "@/components/Page";
 import { ReportState } from "@/components/Reports";
+import { TelemetryCard } from "@/components/ReportTelemetry";
 import { loadReportPage } from "@/lib/client";
 import { seo } from "@/lib/seo";
 import { relativeTime } from "@/lib/utils";
@@ -67,6 +68,8 @@ function ReportDetailPage() {
           <span>{report.has_bundle ? "Private log bundle stored" : "No log bundle attached"}</span>
         </div>
       </div>
+
+      <TelemetryCard metrics={report.metrics} attested={report.attested} />
 
       <section className="flex flex-col gap-2 rounded-lg border bg-card p-4">
         <h2 className="text-base font-semibold">Broken</h2>

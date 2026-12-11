@@ -40,10 +40,13 @@ import {
   detectBundleFormat,
   excerpt,
   matchDeviceSlug,
+  parseAttestation,
+  parseMetrics,
   parseRedactions,
   parseSettings,
   scanBundleArchive,
   type BundleFormat,
+  type ReportAttestation,
 } from '@/lib/reportscan';
 import {
   bundleContentType,
@@ -53,6 +56,7 @@ import {
   mapReport,
   mapReportDetail,
   reportIpHash,
+  verifyReportAttestation,
   type ReportRow,
 } from '@/lib/reports';
 
@@ -86,6 +90,9 @@ interface ParsedReport {
   device_slug: string | null;
   settings: string[];
   redactions: Record<string, number>;
+  metrics: Record<string, unknown>;
+  metricsRaw: string;
+  attestation: ReportAttestation | null;
 }
 
 /** Parse and check the text fields (they must come before the file part in multipart). */
@@ -114,7 +121,25 @@ async function checkFields(fields: Record<string, string>): Promise<ParsedReport
   if (!s.ok) throw new HttpError(400, s.error, s.hint);
   const r = parseRedactions(fields.redactions ?? '');
   if (!r.ok) throw new HttpError(400, r.error, r.hint);
-  return { works, broken, changed, app_version, runtime_version, device_model, device_slug, settings: s.value, redactions: r.value };
+  const metricsRaw = (fields.metrics ?? '').trim();
+  const m = parseMetrics(metricsRaw);
+  if (!m.ok) throw new HttpError(400, m.error, m.hint);
+  const att = parseAttestation(fields.attestation ?? '');
+  if (!att.ok) throw new HttpError(400, att.error, att.hint);
+  return {
+    works,
+    broken,
+    changed,
+    app_version,
+    runtime_version,
+    device_model,
+    device_slug,
+    settings: s.value,
+    redactions: r.value,
+    metrics: m.value,
+    metricsRaw,
+    attestation: att.value,
+  };
 }
 
 /** Normalize a JSON report body into the same string field map as multipart. */
@@ -131,6 +156,12 @@ function jsonBodyToFields(raw: Record<string, unknown>): Record<string, string> 
   }
   if (raw.redactions !== undefined && raw.redactions !== null) {
     out.redactions = typeof raw.redactions === 'string' ? raw.redactions.trim() : JSON.stringify(raw.redactions);
+  }
+  if (raw.metrics !== undefined && raw.metrics !== null) {
+    out.metrics = typeof raw.metrics === 'string' ? raw.metrics.trim() : JSON.stringify(raw.metrics);
+  }
+  if (raw.attestation !== undefined && raw.attestation !== null) {
+    out.attestation = typeof raw.attestation === 'string' ? raw.attestation.trim() : JSON.stringify(raw.attestation);
   }
   return out;
 }
@@ -275,12 +306,24 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
   }
 
   const p = parsed as ParsedReport;
+  const deviceFp = p.attestation?.device_fp ?? '';
+  let attested = 0;
+
+  if (p.attestation) {
+    // Re-check per-device quota before storing.
+    await checkReportRate(a.tokenId, ipHash, deviceFp);
+    const metricsSha = p.metricsRaw ? await sha256HexOf(new TextEncoder().encode(p.metricsRaw)) : '';
+    await verifyReportAttestation(p.attestation, sha256, metricsSha);
+    attested = 1;
+  }
+
   let row: (ReportRow & { id: number }) | null = null;
   try {
     row = await queryFirst<ReportRow & { id: number }>(
       `INSERT INTO reports (device_slug, app_version, runtime_version, device_model, works, broken, changed,
-                            settings, bundle_key, bundle_bytes, bundle_sha256, redactions, key_id, key_prefix, ip_hash)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+                            settings, bundle_key, bundle_bytes, bundle_sha256, redactions, key_id, key_prefix, ip_hash,
+                            metrics, device_fp, attested)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
       [
         p.device_slug,
         p.app_version,
@@ -297,6 +340,9 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
         a.tokenId,
         await keyPrefix(a.tokenId),
         ipHash,
+        JSON.stringify(p.metrics),
+        deviceFp,
+        attested,
       ],
     );
   } catch (e) {
@@ -320,6 +366,8 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
     changed: p.changed,
     settings: p.settings,
     redactions: p.redactions,
+    metrics: p.metrics,
+    attested: Boolean(attested),
     hasBundle: Boolean(key),
     reportUrl,
   });
