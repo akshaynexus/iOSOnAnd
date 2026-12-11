@@ -1141,6 +1141,9 @@ export interface ReportMetrics {
     exit_reason?: string | null;
     first_panic?: string | null;
   };
+  worked?: string[];
+  failed?: Array<{ part: string; detail: string }>;
+  config?: string[];
 }
 
 export interface Report {

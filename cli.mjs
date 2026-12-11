@@ -15,6 +15,7 @@
  * Run `node ./cli.mjs --help` for the command list.
  */
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -486,6 +487,13 @@ Devices (admin):
                             --main-repo (admin only; "" clears it): set the main repo for the phone
                             --gpu (a maintainer may set it too): the GPU when the
                             chip table gets it wrong, e.g. --gpu "Adreno 619"
+
+Reports (triage, telemetry and admin log bundles):
+  reports [--device SLUG] [--state open|completed|closed|unknown] [--limit N]
+                            list OneiOS app reports with FPS/temp/faults and GitHub issue links
+  report-get <id>           full report details: works/broken/changed, settings, telemetry, worked/failed, config
+  report-bundle <id> [--out FILE]
+                            admin only: download the private log bundle and verify X-Bundle-SHA256
 
 Offline:
   queue <write command> [args]  append the command to ./TRACKER_QUEUE.md
@@ -1577,6 +1585,49 @@ async function main() {
       if (b.base && !["oneios", "other"].includes(b.base)) throw invalid("--base must be oneios or other");
       if (!Object.keys(b).length) throw usage("device-set: give at least one field, e.g. --main-repo akshaynexus/OneiOS");
       out(await api(`/api/devices/${encodeURIComponent(slug)}`, { method: "PATCH", auth: true, body: b }));
+      return;
+    }
+    case "reports": {
+      const q = new URLSearchParams();
+      if (str(flags, "device")) q.set("device", flags.device);
+      if (str(flags, "limit")) q.set("limit", flags.limit);
+      if (str(flags, "offset")) q.set("offset", flags.offset);
+      const data = await api(`/api/reports${q.toString() ? `?${q}` : ""}`);
+      const wantState = str(flags, "state");
+      const reports = wantState ? (data.reports || []).filter((r) => r.issue_state === wantState) : (data.reports || []);
+      out({ ...data, reports });
+      return;
+    }
+    case "report-get": {
+      const id = positionals[0];
+      if (!id || !/^\d+$/.test(id)) throw usage("usage: report-get <id>");
+      out(await api(`/api/reports/${id}`));
+      return;
+    }
+    case "report-bundle": {
+      const id = positionals[0];
+      if (!id || !/^\d+$/.test(id)) throw usage("usage: report-bundle <id> [--out FILE]  (admin only)");
+      const token = readToken();
+      if (!token) throw new CliError("not logged in: run `node cli.mjs login` or pass TRACKER_TOKEN=<admin key>");
+      const res = await fetch(`${TRACKER_URL}/api/reports/${id}/bundle`, {
+        headers: { authorization: `Bearer ${token}` },
+        redirect: "manual",
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new CliError(`HTTP ${res.status}: ${text}`);
+      }
+      const bytes = Buffer.from(await res.arrayBuffer());
+      const wantSha = (res.headers.get("x-bundle-sha256") || "").trim().toLowerCase();
+      const gotSha = crypto.createHash("sha256").update(bytes).digest("hex");
+      if (wantSha && wantSha !== gotSha) {
+        throw new CliError(`bundle SHA-256 mismatch: expected ${wantSha}, got ${gotSha}`);
+      }
+      const ct = res.headers.get("content-type") || "";
+      const ext = ct.includes("zip") ? "zip" : "gz";
+      const outPath = str(flags, "out") || `report-${id}.${ext}`;
+      fs.writeFileSync(outPath, bytes);
+      out({ ok: true, id: Number(id), file: outPath, bytes: bytes.length, sha256: gotSha, content_type: ct });
       return;
     }
     case "check":

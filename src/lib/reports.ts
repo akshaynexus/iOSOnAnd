@@ -331,6 +331,14 @@ function telemetryMarkdown(metrics: Record<string, unknown> | undefined): string
     );
     if (m.faults.exit_reason) lines.push(`- Session end: ${m.faults.exit_reason}`);
   }
+  if (Array.isArray(m.worked) && m.worked.length) {
+    lines.push(`- Worked (log): ${m.worked.join(', ')}`);
+  }
+  if (Array.isArray(m.failed) && m.failed.length) {
+    lines.push(
+      `- Failed (log): ${m.failed.slice(0, 6).map((f: any) => `${f.part} (${String(f.detail || '').slice(0, 80)})`).join('; ')}`,
+    );
+  }
   return lines.length ? `## Telemetry\n\n${lines.join('\n')}\n` : '';
 }
 

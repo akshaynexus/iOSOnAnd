@@ -146,6 +146,42 @@ export function TelemetryCard({ metrics, attested }: { metrics?: ReportMetrics |
         <pre className="overflow-x-auto rounded-md border bg-muted/40 p-2 font-mono text-xs">{metrics.faults.first_panic}</pre>
       ) : null}
 
+      {(metrics.worked?.length || metrics.failed?.length) ? (
+        <div className="grid gap-3 text-xs sm:grid-cols-2">
+          {metrics.worked?.length ? (
+            <div className="rounded-md border bg-background p-2.5">
+              <div className="mb-1 font-medium text-works-fg">Worked (from log)</div>
+              <div className="flex flex-wrap gap-1">
+                {metrics.worked.map((w) => (
+                  <span key={w} className="rounded border border-works/30 bg-works-soft px-1.5 py-0.5 font-mono text-[11px] text-works-fg">
+                    {w}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {metrics.failed?.length ? (
+            <div className="rounded-md border bg-background p-2.5">
+              <div className="mb-1 font-medium text-broken-fg">Failed / errors (from log)</div>
+              <ul className="flex flex-col gap-1">
+                {metrics.failed.map((f) => (
+                  <li key={`${f.part}:${f.detail}`} className="font-mono text-[11px] break-words">
+                    <span className="font-semibold text-broken-fg">{f.part}:</span> {f.detail}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {metrics.config?.length ? (
+        <div className="rounded-md border bg-background p-2.5">
+          <div className="mb-1 text-xs font-medium">Redacted xnuhost.conf</div>
+          <pre className="overflow-x-auto font-mono text-[11px] text-muted-foreground">{metrics.config.join("\n")}</pre>
+        </div>
+      ) : null}
+
       <div className="grid gap-3 md:grid-cols-2">
         <SparkChart title="FPS history" unit="fps" maxHint={60} series={[{ label: "FPS", color: "#22c55e", points: fpsPts }]} />
         <SparkChart

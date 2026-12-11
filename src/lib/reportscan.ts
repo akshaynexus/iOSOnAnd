@@ -202,7 +202,7 @@ export function parseMetrics(raw: string): Parsed<Record<string, unknown>> {
   }
   const src = v as Record<string, unknown>;
   const out: Record<string, unknown> = {};
-  for (const k of ['duration_s', 'fps', 'temp', 'battery', 'faults']) {
+  for (const k of ['duration_s', 'fps', 'temp', 'battery', 'faults', 'worked', 'failed', 'config']) {
     if (src[k] !== undefined) out[k] = src[k];
   }
   return { ok: true, value: out };
