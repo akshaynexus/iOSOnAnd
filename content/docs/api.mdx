@@ -167,6 +167,29 @@ key per 24 h and 3 per IP per hour (429 with `Retry-After`). The answer is 201 w
 the GitHub issue was created, 202 with a `warning` when it was not (the report is stored with
 `issue_state: "unknown"` and a later sync attaches it).
 
+The list takes filters next to `device` (a tracked slug, or the device model the app sent for a
+phone the tracker does not know), `limit` and `offset`: `state` (`open`, `closed`, `completed`,
+`unknown`, or a comma list; `fixed` means `completed`), `q` (report text, versions, `#id` or the
+issue number), `bundle=1|0`, `attested=1|0` and `sort=newest|oldest|fps|faults`. `settings` on a
+single report is `[]` unless you are an admin.
+
+```sh
+curl "$BASE/api/reports?state=open&sort=faults&limit=20"
+curl "$BASE/api/telemetry/stats?days=90"                 # the /reports dashboards
+curl "$BASE/api/telemetry/stats?device=s24-ultra"        # one phone
+```
+
+`GET /api/telemetry/stats` (`days` 7, 30 or 90; optional `device`) returns the aggregates the
+/reports page charts: `totals` (installs = distinct anonymous devices that sent a session or an
+attested report, sessions, average FPS, reports by state, release downloads), `phones[]`
+(installs, sessions, reports, FPS and fault counts per phone), `runtimes[]` and `apps[]` (devices
+per version), `daily[]` (sessions, new installs and reports per state per day) and `downloads`
+(the `akshaynexus/OneiOS` release download counts per release and per asset kind: APK, runtime
+package, `oneios-tool`; checksum files are not counted). Download counts are read from GitHub at
+most once an hour; when GitHub cannot be reached the last counts (or none) come with a `note`.
+Counts and averages only: no fingerprint, failed line, setting or sample. Admins also get
+`top_failed`, the most common failed parts.
+
 ## Posts
 
 ```sh

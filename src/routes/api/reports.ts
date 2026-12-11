@@ -1,6 +1,10 @@
 // /api/reports — app reports: a OneiOS problem with an optional log bundle,
 // filed by the OneOS Android app.
-// GET ?device= ?limit= (default 50, max 500) ?offset= (public, no bundle):
+// GET ?device= (slug, or the device model of an untracked phone) ?state=
+//   (open | closed | completed | unknown, comma list; fixed = completed) ?q=
+//   (text, version, #id or issue number) ?bundle=1|0 ?attested=1|0
+//   ?sort=newest|oldest|fps|faults ?limit= (default 50, max 500) ?offset=
+//   (public, no bundle):
 //   -> {reports: [Report], total, limit, offset, next}, newest first. A
 //   Report is id, device_slug, device_model, app_version, runtime_version,
 //   broken_excerpt, has_bundle, issue_state (open | closed | completed |
@@ -27,7 +31,8 @@
 
 import { createFileRoute } from '@tanstack/react-router';
 import { queryAll, queryFirst } from '@/lib/db';
-import { HttpError, authInfo, json, nowIso, paged, pageParams, randomTokenString, readJson, requireUser } from '@/lib/auth';
+import { HttpError, authInfo, json, nowIso, oneOf, paged, pageParams, randomTokenString, readJson, requireUser } from '@/lib/auth';
+import { DEVICE_MATCH } from '@/lib/telemetry';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { MultipartError, boundaryOf, parseMultipart } from '@/lib/multipart';
 import { mediaBucket } from '@/lib/media';
@@ -60,6 +65,15 @@ import {
   type ReportRow,
 } from '@/lib/reports';
 
+const REPORT_STATES = ['open', 'closed', 'completed', 'unknown'] as const;
+const REPORT_SORTS: Record<string, string> = {
+  newest: 'id DESC',
+  oldest: 'id ASC',
+  fps: "json_extract(metrics, '$.fps.avg') IS NULL, json_extract(metrics, '$.fps.avg') DESC, id DESC",
+  faults: `(COALESCE(json_extract(metrics, '$.faults.panics'), 0) + COALESCE(json_extract(metrics, '$.faults.kernel_faults'), 0)
+    + COALESCE(json_extract(metrics, '$.faults.host_faults'), 0)) DESC, id DESC`,
+};
+
 async function handleGet({ request }: ApiCtx): Promise<Response> {
   const sp = new URL(request.url).searchParams;
   const page = pageParams(sp, 50, 500);
@@ -67,12 +81,39 @@ async function handleGet({ request }: ApiCtx): Promise<Response> {
   const vals: unknown[] = [];
   const device = sp.get('device')?.trim();
   if (device) {
-    where.push('device_slug = ?');
-    vals.push(device);
+    // A tracked slug, or the device model the app sent when the phone is not tracked.
+    where.push(DEVICE_MATCH);
+    vals.push(device, device);
   }
+  const state = sp.get('state')?.trim();
+  if (state) {
+    const list = state === 'fixed' ? ['completed'] : state.split(',').map((x) => x.trim());
+    for (const st of list) oneOf(REPORT_STATES, st, 'state');
+    where.push(`issue_state IN (${list.map(() => '?').join(', ')})`);
+    vals.push(...list);
+  }
+  const q = sp.get('q')?.trim().slice(0, 100);
+  if (q) {
+    const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    where.push(
+      "(broken LIKE ? ESCAPE '\\' OR works LIKE ? ESCAPE '\\' OR changed LIKE ? ESCAPE '\\' OR device_model LIKE ? ESCAPE '\\' OR device_slug LIKE ? ESCAPE '\\' OR app_version LIKE ? ESCAPE '\\' OR runtime_version LIKE ? ESCAPE '\\' OR CAST(issue_number AS TEXT) = ? OR CAST(id AS TEXT) = ?)",
+    );
+    vals.push(like, like, like, like, like, like, like, q.replace(/^#/, ''), q.replace(/^#/, ''));
+  }
+  const flag = (name: string, sql: string) => {
+    const v = sp.get(name);
+    if (v === null || v === '') return;
+    if (v !== '0' && v !== '1') throw new HttpError(400, `bad ${name}`, `${name} must be 1 or 0`);
+    where.push(v === '1' ? sql : `NOT (${sql})`);
+  };
+  flag('bundle', "bundle_key != ''");
+  flag('attested', 'attested = 1');
+  const sortKey = sp.get('sort')?.trim() || 'newest';
+  const order = REPORT_SORTS[sortKey];
+  if (!order) throw new HttpError(400, 'bad sort', `sort must be one of: ${Object.keys(REPORT_SORTS).join(' | ')}`);
   const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const { rows, page: info } = await paged<ReportRow>(
-    `SELECT * FROM reports ${w} ORDER BY id DESC`,
+    `SELECT * FROM reports ${w} ORDER BY ${order}`,
     `SELECT COUNT(*) AS n FROM reports ${w}`,
     vals,
     page,

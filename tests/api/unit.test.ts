@@ -7,6 +7,8 @@
 //                         (the success path needs no GitHub push here)
 //   src/lib/ratebuckets.ts which rate-limit bucket a request counts against,
 //                         and that its limits match wrangler.jsonc
+//   src/lib/releaseCounts.ts the release download counts per asset kind
+//                         (checksums left out) and the cached summary read back
 
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -17,6 +19,7 @@ import { checkProofFile } from '../../src/lib/repoproof';
 import { BUCKETS, bucketFor } from '../../src/lib/ratebuckets';
 import { gpuFamily, gpuInfo, gpuMatches, gpuOfSoc } from '../../src/lib/gpu';
 import { newerVersion } from '../../src/lib/version';
+import { assetKind, parseCachedReleases, summarizeReleases } from '../../src/lib/releaseCounts';
 import { agentPrompt, continuePrompt, portPrompt, trackerSupportPrompt } from '../../src/lib/agentPrompt';
 
 describe('GPU from the chip', () => {
@@ -356,5 +359,32 @@ describe('import scripts never make a phone look worse', () => {
     expect(decide({ state: 'works', detail: 'reddit claim: wifi' }, { state: 'works', detail: 'HakiOS registry: wifi yes' }, 'HakiOS registry').write).toBe(false);
     expect(decide({ state: 'broken', detail: 'Measured 2026-11-28: glReadPixels each swipe' }, { state: 'works', detail: 'hackiosx.dev: GLES' }, 'hackiosx.dev').write).toBe(false);
     expect(decide({ state: 'in-progress', detail: 'Wi-Fi joins (OneiOS maintainer, 2026-11-24)' }, { state: 'works', detail: 'HakiOS registry: wifi yes' }, 'HakiOS registry').write).toBe(false);
+  });
+});
+
+describe('release download counts', () => {
+  test('asset kinds: APK, runtime package, oneios-tool, other; checksums are not downloads', () => {
+    expect(assetKind('OneOS-oneios-0.5.163-debug.apk')).toBe('apk');
+    expect(assetKind('oneios-runtime-0.1.80-arm64.tar.zst')).toBe('runtime');
+    expect(assetKind('oneios-tool-0.1.80-android-arm64')).toBe('tool');
+    expect(assetKind('sapd-kit.tar.gz')).toBe('other');
+    expect(assetKind('OneOS-oneios-0.5.163-debug.apk.sha256')).toBeNull();
+    expect(assetKind('oneios-runtime-0.1.80-arm64.tar.zst.SHA256')).toBeNull();
+  });
+
+  test('releases are summed per kind, drafts dropped, newest first, and the summary reads back unchanged', () => {
+    const list = [
+      { tag_name: 'v1', name: 'One', html_url: 'https://github.com/a/b/releases/tag/v1', published_at: '2026-01-01T00:00:00Z', assets: [{ name: 'x.apk', download_count: 5 }, { name: 'x.apk.sha256', download_count: 9 }] },
+      { tag_name: 'v2', html_url: 'javascript:alert(1)', published_at: '2026-02-01T00:00:00Z', assets: [{ name: 'oneios-runtime-2.tar.zst', download_count: 3 }, { name: 'oneios-tool-2', download_count: 2 }, { name: 'notes.txt', download_count: 1 }] },
+      { tag_name: 'draft', draft: true, assets: [{ name: 'x.apk', download_count: 100 }] },
+    ];
+    const out = summarizeReleases(list);
+    expect(out.map((r) => r.tag)).toEqual(['v2', 'v1']);
+    expect(out[0]).toMatchObject({ name: 'v2', url: '', apk: 0, runtime: 3, tool: 2, other: 1, total: 6 });
+    expect(out[1]).toMatchObject({ name: 'One', apk: 5, total: 5 });
+    expect(parseCachedReleases(JSON.parse(JSON.stringify(out)))).toEqual(out);
+    expect(parseCachedReleases({})).toEqual([]);
+    expect(parseCachedReleases([null, { tag: 1 }])).toEqual([]);
+    expect(summarizeReleases({ message: 'API rate limit exceeded' })).toEqual([]);
   });
 });

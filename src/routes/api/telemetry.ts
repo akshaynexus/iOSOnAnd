@@ -1,5 +1,5 @@
 // /api/telemetry — opt-in session performance telemetry from the OneOS app.
-// GET ?device= ?limit= (default 50, max 500) ?offset= (public):
+// GET ?device= (slug, or the model of an untracked phone) ?limit= (default 50, max 500) ?offset= (public):
 //   -> {sessions: [TelemetrySession], summary: [TelemetrySummary], total,
 //   limit, offset, next}, newest first. A session's metrics are the public
 //   aggregates (fps avg/min/max, peak temperatures, discharge, fault counts,
@@ -24,14 +24,14 @@ import { HttpError, authInfo, isAdmin, json, paged, pageParams, readJson, requir
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { REPORT_FIELD_MAX, matchDeviceSlug, parseAttestation, parseMetrics, parseSettings } from '@/lib/reportscan';
 import { reportIpHash, verifyReportAttestation } from '@/lib/reports';
-import { checkTelemetryRate, mapTelemetry, telemetrySummary, type TelemetryRow } from '@/lib/telemetry';
+import { DEVICE_MATCH, checkTelemetryRate, mapTelemetry, telemetrySummary, type TelemetryRow } from '@/lib/telemetry';
 
 async function handleGet({ request }: ApiCtx): Promise<Response> {
   const sp = new URL(request.url).searchParams;
   const page = pageParams(sp, 50, 500);
   const device = sp.get('device')?.trim() || null;
-  const where = device ? 'WHERE device_slug = ?' : '';
-  const vals: unknown[] = device ? [device] : [];
+  const where = device ? `WHERE ${DEVICE_MATCH}` : '';
+  const vals: unknown[] = device ? [device, device] : [];
   const { user } = await authInfo(request);
   const admin = !!user && isAdmin(user);
   const [{ rows, page: info }, summary] = await Promise.all([

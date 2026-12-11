@@ -9,6 +9,13 @@ import { HttpError } from '@/lib/auth';
 import { rateLimitsOff } from '@/lib/ratelimit';
 import { publicMetrics } from '@/lib/reports';
 
+/**
+ * The ?device= filter of the report and telemetry lists: a tracked slug, or the
+ * device model the app sent when the phone is not tracked (two placeholders,
+ * both the value). Uses the device_slug indexes for the common slug case.
+ */
+export const DEVICE_MATCH = "(device_slug = ? OR (device_slug IS NULL AND COALESCE(NULLIF(TRIM(device_model), ''), 'unknown') = ?))";
+
 /** Quotas: a phone runs a handful of sessions a day; anything past these is a loop or abuse. */
 export const TELEMETRY_PER_DEVICE_PER_DAY = 48;
 export const TELEMETRY_PER_IP_PER_HOUR = 30;
@@ -126,8 +133,8 @@ function round1(v: number | null): number | null {
  * D1 with json_extract so no row is shipped to the Worker. Newest groups first.
  */
 export async function telemetrySummary(device: string | null, limit = 50): Promise<TelemetrySummary[]> {
-  const where = device ? 'WHERE device_slug = ?' : '';
-  const vals: unknown[] = device ? [device, limit] : [limit];
+  const where = device ? `WHERE ${DEVICE_MATCH}` : '';
+  const vals: unknown[] = device ? [device, device, limit] : [limit];
   const rows = await queryAll<Record<string, unknown>>(
     `SELECT device_slug, runtime_version,
             COUNT(*) AS sessions,

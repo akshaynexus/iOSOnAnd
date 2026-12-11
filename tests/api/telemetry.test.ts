@@ -7,8 +7,11 @@
 // wrong proof, 201 an attested session (the PoW solved here exactly as
 // `oneios-tool serve report-attest` does), 200 duplicate on a re-send, 409 a
 // reused challenge, and the public list / per-runtime summary without the
-// admin-only samples and settings. Rows this run made are removed from the
-// local D1 afterwards.
+// admin-only samples and settings; GET /api/telemetry/stats (public counts
+// and averages, never a fingerprint, failed line or setting; admins also get
+// top_failed; days and device filters; the downloads block present even when
+// GitHub is unreachable) and the GET /api/reports filters. Rows this run made
+// are removed from the local D1 afterwards.
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
@@ -25,6 +28,7 @@ describe('telemetry scope', () => {
   test('report:write covers POST /api/telemetry; reads are public', () => {
     expect(scopeFor('POST', '/api/telemetry')).toBe('report:write');
     expect(scopeFor('GET', '/api/telemetry')).toBe('read');
+    expect(scopeFor('GET', '/api/telemetry/stats')).toBe('read');
     expect(scopeFor('POST', '/api/telemetryx')).toBe('all');
     expect(scopeAllows(['report:write'], scopeFor('POST', '/api/telemetry'))).toBe(true);
     expect(scopeAllows(['media:write'], scopeFor('POST', '/api/telemetry'))).toBe(false);
@@ -212,5 +216,78 @@ describe('session telemetry (tracker)', () => {
     const full = adm.body.sessions.find((s: any) => s.runtime_version === 'v0.1.80-test');
     expect(full.metrics.fps.samples.length).toBe(1);
     expect(full.settings).toEqual(['gpu=metal2vulkan-rt']);
+  });
+
+  test('stats: public counts and averages only; admins also get top_failed', async () => {
+    const pub = await call('GET', '/api/telemetry/stats');
+    expect(pub.status).toBe(200);
+    const st = pub.body.stats;
+    expect(st.days).toBe(30);
+    expect(st.daily.length).toBe(30);
+    expect(st.totals.installs).toBeGreaterThanOrEqual(1);
+    expect(st.totals.sessions).toBeGreaterThanOrEqual(1);
+    const rt = st.runtimes.find((r: any) => r.runtime_version === 'v0.1.80-test');
+    expect(rt.devices).toBeGreaterThanOrEqual(1);
+    expect(rt.sessions).toBeGreaterThanOrEqual(1);
+    expect(rt.fps_avg).toBe(58.4);
+    expect(st.apps.find((a: any) => a.app_version === '0.9-test').devices).toBeGreaterThanOrEqual(1);
+    const phone = st.phones.find((p: any) => p.sessions >= 1 && (p.device_slug === 's24-ultra' || p.device_model === 'SM-S928B'));
+    expect(phone).toBeTruthy();
+    expect(phone.installs).toBeGreaterThanOrEqual(1);
+    expect(phone.kernel_faults).toBeGreaterThanOrEqual(1);
+    expect(phone.jetsam).toBeGreaterThanOrEqual(2);
+    const today = st.daily[st.daily.length - 1];
+    expect(today.sessions + st.daily[st.daily.length - 2].sessions).toBeGreaterThanOrEqual(1);
+    // The downloads block is always there: counts, or an empty list with a note when GitHub is unreachable.
+    expect(Array.isArray(st.downloads.releases)).toBe(true);
+    expect(typeof st.downloads.total).toBe('number');
+    if (!st.downloads.releases.length) expect(typeof st.downloads.note).toBe('string');
+    // Never a fingerprint, a failed line, a setting or an admin field in public.
+    expect(st.top_failed).toBeUndefined();
+    const text = JSON.stringify(pub.body);
+    expect(text).not.toContain(FP);
+    expect(text).not.toContain('assoc failed');
+    expect(text).not.toContain('gpu=metal2vulkan-rt');
+    expect(text).not.toContain('device_fp');
+    expect(text).not.toContain('ip_hash');
+
+    const adm = await call('GET', '/api/telemetry/stats', { who: admin });
+    expect(adm.status).toBe(200);
+    const wifi = adm.body.stats.top_failed.find((x: any) => x.part === 'wifi');
+    expect(wifi.count).toBeGreaterThanOrEqual(1);
+    expect(wifi.devices).toBeGreaterThanOrEqual(1);
+    expect(wifi.phones).toContain(phone.key);
+    expect(JSON.stringify(adm.body)).not.toContain(FP);
+  });
+
+  test('stats: days and device filters', async () => {
+    const week = await call('GET', '/api/telemetry/stats?days=7');
+    expect(week.body.stats.days).toBe(7);
+    expect(week.body.stats.daily.length).toBe(7);
+    expect((await call('GET', '/api/telemetry/stats?days=12')).body.stats.days).toBe(30);
+    const all = (await call('GET', '/api/telemetry/stats')).body.stats;
+    const key = all.phones.find((p: any) => p.sessions >= 1).key;
+    const one = await call('GET', `/api/telemetry/stats?device=${encodeURIComponent(key)}`);
+    expect(one.status).toBe(200);
+    expect(one.body.stats.device).toBe(key);
+    expect(one.body.stats.phones.map((p: any) => p.key)).toEqual([key]);
+    const none = await call('GET', '/api/telemetry/stats?device=no-such-phone-' + RUN);
+    expect(none.body.stats.totals.sessions).toBe(0);
+    expect(none.body.stats.phones).toEqual([]);
+  });
+
+  test('report list filters: state, q, bundle, attested, sort; bad values are 400', async () => {
+    for (const q of ['state=open', 'state=fixed', 'state=open,completed', 'bundle=1', 'attested=0', 'sort=fps', 'sort=faults', 'sort=oldest', 'q=%25_x', 'device=s24-ultra']) {
+      const r = await call('GET', `/api/reports?${q}&limit=5`);
+      expect(r.status).toBe(200);
+      expect(Array.isArray(r.body.reports)).toBe(true);
+    }
+    const fixed = await call('GET', '/api/reports?state=completed&limit=50');
+    for (const r of fixed.body.reports) expect(r.issue_state).toBe('completed');
+    const bundled = await call('GET', '/api/reports?bundle=0&limit=50');
+    for (const r of bundled.body.reports) expect(r.has_bundle).toBe(false);
+    expect((await call('GET', '/api/reports?state=bogus')).status).toBe(400);
+    expect((await call('GET', '/api/reports?sort=bogus')).status).toBe(400);
+    expect((await call('GET', '/api/reports?bundle=yes')).status).toBe(400);
   });
 });

@@ -283,6 +283,21 @@ admin session or an admin's key. `key_id` and `key_prefix` name the API key that
 (closed otherwise) or `unknown` (no issue yet, or the last sync failed); `issue_synced_at` is
 the last refresh (at most every 10 minutes, on `GET /api/reports/{id}`).
 
+## telemetry
+
+One finished OneiOS session's performance summary, sent only when the user turned on performance
+telemetry in the OneOS app (migration 0025): `device_slug`, `device_model`, `app_version`,
+`runtime_version`, `metrics` (FPS, temperatures, battery discharge, fault counts, worked and failed
+parts, samples), `settings`, and the anonymous attestation fingerprint `device_fp`. No free text,
+no bundle, no GitHub issue. Public reads get the aggregates only; the dashboards on /reports count
+installs as distinct `device_fp` values without ever showing one.
+
+## github_cache
+
+Release download counts of `akshaynexus/OneiOS` read from GitHub (migration 0026): `key`, the
+summarized counts in `body`, `fetched_at`, `checked_at` and the last `error`. Refreshed at most once
+an hour, so viewing /reports never calls GitHub directly.
+
 ## device_updates
 
 A maintainer's post on a phone: `device_slug`, `user_id`, `body` (up to 2000 characters),

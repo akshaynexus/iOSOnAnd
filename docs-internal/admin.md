@@ -80,8 +80,67 @@ sessions per device per 24 h, 30 per IP per hour.
 `GET /api/telemetry` (public) lists the newest sessions with their public aggregates and a
 `summary` per (phone, runtime version): average and minimum FPS, peak SoC and battery
 temperature, average discharge and fault totals. Admins also get the samples, the failed lines,
-the config and the settings. The /reports page shows the summary table and trend charts under
-"Performance telemetry".
+the config and the settings. `?device=` on both lists takes a tracked slug or, for a phone the
+tracker does not know, the device model the app sent.
+
+## Reports dashboards (`GET /api/telemetry/stats`)
+
+`GET /api/telemetry/stats?days=7|30|90&device=KEY` (public; default 30 days) feeds /reports and
+the admin panel. Everything is computed in D1 (GROUP BY, `json_extract`, `json_each`); no
+telemetry or report row goes to the Worker. It returns:
+
+- `totals`: installs (distinct anonymous `device_fp` across telemetry rows and attested reports),
+  sessions, phones, average FPS, faults, reports by state, release downloads.
+- `phones[]`: per phone group (`key` = the tracked slug, else the device model the app sent, else
+  `unknown`; the same value works as `?device=` here and on the report and telemetry lists):
+  installs, sessions, reports (open, fixed), FPS average and minimum, panics, kernel faults, host
+  faults, jetsam, crashes.
+- `runtimes[]` and `apps[]`: distinct devices per runtime and app version (adoption), sessions,
+  reports, and FPS and faults per runtime.
+- `daily[]` over the range: sessions, new installs (devices first seen that day) and reports per
+  issue state.
+- `downloads`: the `akshaynexus/OneiOS` release download counts per release and per asset kind
+  (APK, runtime package `oneios-runtime-*`, `oneios-tool-*`, other; `.sha256` and other checksum
+  files are not counted).
+- `top_failed[]` (admins only): the most common `metrics.failed[].part` across sessions and
+  reports, with how many devices and which phones.
+
+Public output is counts and averages only: never a fingerprint, an IP hash, a key, a bundle key,
+settings, failed lines or samples. `GET /api/reports/{id}` returns `settings: []` to non-admins
+(the reporter still gets them back from `POST /api/reports`).
+
+### GitHub download cache (table `github_cache`, migration 0026)
+
+The download counts come from `GET https://api.github.com/repos/akshaynexus/OneiOS/releases` (up to
+3 pages of 100), sent with `GITHUB_REPORTS_TOKEN` when it is set and unauthenticated otherwise, with
+a 4 s timeout. The summarized counts (not GitHub's reply) are stored in D1 under the key
+`releases:akshaynexus/OneiOS` with `fetched_at`, `checked_at` and the last `error`. A request asks
+GitHub only when the last check is over 1 hour old (10 minutes after a failed check), so page views
+never hammer GitHub. When GitHub is unreachable the last counts are served with a `note`; with no
+counts yet the list is empty and the note says why. Without migration 0026 the endpoint still
+answers, with an empty list and a note to apply it. To force a refresh, delete the row:
+
+    wrangler d1 execute oneios-tracker --remote --command "DELETE FROM github_cache WHERE key = 'releases:akshaynexus/OneiOS'"
+
+### Pages
+
+- /reports: KPI tiles (installs, sessions, average FPS, open and fixed reports, downloads), a
+  phone picker and the 7/30/90-day range, then the tabs Overview (sessions, new installs and
+  reports per day, installs per phone, downloads per release), Reports (search, phone, state and
+  sort filters, 25 per page) and Performance (FPS and faults per phone, FPS per runtime, version
+  adoption, the per-phone table and the per-(phone, runtime) summary). The route file is
+  `src/routes/reports.index.tsx` so that /reports/{id} is its own page, not a child of the list.
+- /reports/{id}: a header card (state, attestation, issue link, phone, versions), the session
+  telemetry charts, then the texts; admins also see the settings and a bundle download.
+- Admin panel (/profile, Admin tab), "App reports and telemetry": the same KPI tiles and range,
+  tabs Overview (the most common failed parts, then the charts), Reports (filters for phone, state,
+  bundle, attestation and text; sortable by date, FPS and faults; 20 per page; one-click bundle
+  download and issue link), Sessions (telemetry sessions with length, FPS, faults, sample counts,
+  failed parts and settings; 20 per page) and Performance.
+
+`GET /api/reports` takes `state` (open, closed, completed, unknown, a comma list; `fixed` =
+completed), `q` (text, versions, `#id` or issue number), `bundle=1|0`, `attested=1|0` and
+`sort=newest|oldest|fps|faults` next to `device`, `limit` and `offset`.
 
 ## Rate limits
 
