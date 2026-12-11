@@ -14,6 +14,7 @@ import { NotableFeatures } from "@/components/NotableFeatures";
 import { GpuAccelSection } from "@/components/GpuAccel";
 import { RepoNetwork } from "@/components/RepoNetwork";
 import { MediaGallery, UploadButton } from "@/components/Media";
+import { RecentReports } from "@/components/Reports";
 import { devicePhoto } from "@/components/DeviceCard";
 import { PhoneOutline } from "@/components/common";
 import { familiesOfDevice } from "@/components/repoInfo";
@@ -296,6 +297,8 @@ function DevicePage() {
       <NotableFeatures deviceSlug={device.slug} features={device.features ?? []} editable={editable} />
 
       <DeviceUpdates deviceSlug={device.slug} editable={editable} onPosted={() => setUploads((n) => n + 1)} />
+
+      <RecentReports deviceSlug={device.slug} />
 
       <MediaGallery deviceSlug={device.slug} areaNames={areaNames} reloadKey={uploads} />
 

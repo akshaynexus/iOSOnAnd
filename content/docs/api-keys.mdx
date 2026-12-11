@@ -17,6 +17,7 @@ you, but only for what its scopes allow, and it can expire. Send it as
 | `fork:write` | repos: `/api/forks...` (sync, support rows, lineage, maintainer) and `/api/repos...` (claims) |
 | `post:write` | `/api/posts...` and `/api/reddit/fetch` |
 | `media:write` | `/api/media...`: uploads and their deletion |
+| `report:write` | file an app report with a log bundle: `POST /api/reports` (the OneOS app's key) |
 
 Every scope includes reading. Anything not listed (keys, device claims, users, device create and
 delete, areas) needs `all`.

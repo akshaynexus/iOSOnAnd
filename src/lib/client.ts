@@ -1092,6 +1092,82 @@ export function deleteMedia(id: number, opts?: CallOptions): Promise<unknown> {
   return req(`/api/media/${id}`, { method: "DELETE" }, opts);
 }
 
+/* App reports (the OneOS app's OneiOS problem reports). Metadata is public;
+ * the log bundles are admin-downloadable only and are never linked here. */
+
+export type ReportIssueState = "open" | "closed" | "completed" | "unknown";
+
+export interface Report {
+  id: number;
+  device_slug: string | null;
+  device_model: string;
+  app_version: string;
+  runtime_version: string;
+  broken_excerpt: string;
+  has_bundle: boolean;
+  issue_state: ReportIssueState;
+  issue_url: string;
+  issue_number: number | null;
+  created_at: string;
+}
+
+export interface ReportDetail extends Report {
+  works: string;
+  broken: string;
+  changed: string;
+  settings: string[];
+  redactions: Record<string, number>;
+}
+
+export function listReports(
+  filters: { device?: string; limit?: number; offset?: number },
+  opts?: CallOptions,
+): Promise<{ reports: Report[]; total?: number; next?: number | null }> {
+  const q = new URLSearchParams();
+  if (filters.device) q.set("device", filters.device);
+  if (filters.limit) q.set("limit", String(filters.limit));
+  if (filters.offset) q.set("offset", String(filters.offset));
+  const s = q.toString();
+  return req(`/api/reports${s ? `?${s}` : ""}`, undefined, opts);
+}
+
+/** One page of app reports for the /reports page (SSR loader). */
+export const loadReportsPage = createServerFn({ method: "GET" })
+  .validator((input: unknown) => {
+    const v = (input ?? {}) as { device?: unknown; offset?: unknown };
+    return {
+      device: typeof v.device === "string" && v.device ? v.device : undefined,
+      offset: typeof v.offset === "number" && Number.isInteger(v.offset) && v.offset > 0 ? v.offset : 0,
+    };
+  })
+  .handler(async ({ data }): Promise<{ reports: Report[]; total: number; next: number | null; device?: string }> => {
+    const sep = data.device ? `?device=${encodeURIComponent(data.device)}&` : "?";
+    const res = await serverGet<{ reports: Report[]; total: number; next: number | null }>(
+      import("@/routes/api/reports"),
+      `/api/reports${sep}limit=50&offset=${data.offset}`,
+    );
+    if (!res.ok) return { reports: [], total: 0, next: null };
+    return { ...res.data, ...(data.device ? { device: data.device } : {}) };
+  });
+
+/** One app report for /reports/$id (SSR loader; no bundle). */
+export const loadReportPage = createServerFn({ method: "GET" })
+  .validator((input: unknown) => {
+    const v = (input ?? {}) as { id?: unknown };
+    return { id: typeof v.id === "string" ? v.id : "" };
+  })
+  .handler(async ({ data }): Promise<{ report: ReportDetail | null }> => {
+    if (!/^\d{1,15}$/.test(data.id)) return { report: null };
+    const res = await serverGet<{ report: ReportDetail }>(
+      import("@/routes/api/reports.$id"),
+      `/api/reports/${data.id}`,
+      { id: data.id },
+    );
+    if (!res.ok) return { report: null };
+    return { report: res.data.report };
+  });
+
+
 /**
  * Upload one file with progress (XMLHttpRequest, since fetch has no upload
  * progress). Multipart: file, device, fork_id?, area?, caption?.

@@ -267,6 +267,22 @@ status change it is evidence for) and `feature_id` (the notable feature it shows
 `content_type` (from the file bytes), `bytes`, `width`, `height`, `caption`, `created` and
 `deleted` (a soft delete; the R2 object is removed). See [Uploads](/docs/uploads).
 
+## reports
+
+A problem report the OneOS Android app filed about OneiOS (migration 0022): the three report
+texts (`works`, `broken`, `changed`, 2000 characters each), `app_version`, `runtime_version`,
+`device_model`, optional `device_slug` (the tracked phone, when the report names one), `settings`
+(a JSON array of the app's allow-listed switch lines) and `redactions` (a JSON object of
+per-type counts of what the app removed from the bundle before upload). The log bundle is
+stored on R2 under `reports/` (`bundle_key`, `bundle_bytes`, `bundle_sha256`) — private: the
+public `/media/<key>` route refuses the prefix, and `GET /api/reports/{id}/bundle` needs an
+admin session or an admin's key. `key_id` and `key_prefix` name the API key that filed it;
+`ip_hash` is a salted hash of the caller IP for the rate limit (the raw IP is never stored).
+`issue_number`, `issue_url` and `issue_state` track the GitHub issue on
+`akshaynexus/OneiOS`: `open` (reported), `completed` (closed as completed: fixed), `closed`
+(closed otherwise) or `unknown` (no issue yet, or the last sync failed); `issue_synced_at` is
+the last refresh (at most every 10 minutes, on `GET /api/reports/{id}`).
+
 ## device_updates
 
 A maintainer's post on a phone: `device_slug`, `user_id`, `body` (up to 2000 characters),
