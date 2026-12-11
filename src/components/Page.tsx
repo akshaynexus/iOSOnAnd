@@ -21,6 +21,7 @@ const NAV_ITEMS: PillNavItem[] = [
   { label: "Compatibility", href: "/?tab=compatibility" },
   { label: "Repos", href: "/?tab=repos" },
   { label: "Updates", href: "/?tab=updates" },
+  { label: "Reports", href: "/reports" },
   { label: "Changelog", href: "/?tab=changelog" },
   { label: "Statistics", href: "/stats" },
   { label: "Docs", href: "/docs" },
@@ -62,6 +63,7 @@ function useActiveHref(): string {
         return typeof tab === "string" ? `/?tab=${tab}` : "/";
       }
       if (p === "/docs" || p.startsWith("/docs/")) return "/docs";
+      if (p === "/reports" || p.startsWith("/reports/")) return "/reports";
       if (p.startsWith("/api-reference")) return "/api-reference";
       return p;
     },

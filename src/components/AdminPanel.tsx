@@ -399,7 +399,59 @@ export function AdminPanel() {
         )}
       </Panel>
 
+      <AdminReportsPanel />
+
       <Accounts users={users} phoneName={phoneName} />
     </div>
+  );
+}
+
+function AdminReportsPanel() {
+  const [reports, setReports] = useState<Array<import("@/lib/client").Report> | null>(null);
+  useEffect(() => {
+    let live = true;
+    import("@/lib/client")
+      .then((m) => m.listReports({ limit: 20 }))
+      .then((r) => live && setReports(r.reports))
+      .catch(() => live && setReports([]));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return (
+    <Panel title="App reports" description="Recent OneiOS reports filed from the OneOS app. Click a report for full telemetry charts or download its private bundle.">
+      {reports === null ? (
+        <Skeleton className="h-20" label="Loading app reports" />
+      ) : reports.length === 0 ? (
+        <Empty>No app reports yet.</Empty>
+      ) : (
+        <ul className="-mx-4 flex flex-col divide-y border-y sm:mx-0 sm:rounded-lg sm:border">
+          {reports.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
+              <Link to="/reports/$id" params={{ id: String(r.id) }} className="font-mono font-medium underline-offset-4 hover:underline">
+                #{r.id}
+              </Link>
+              <span className="text-muted-foreground">{r.device_slug || r.device_model || "unknown"}</span>
+              <Link to="/reports/$id" params={{ id: String(r.id) }} className="min-w-0 flex-1 truncate underline-offset-4 hover:underline">
+                {r.broken_excerpt || "General report"}
+              </Link>
+              {r.issue_url ? (
+                <a href={r.issue_url} target="_blank" rel="noopener noreferrer" className="text-xs text-muted-foreground underline-offset-4 hover:underline">
+                  {r.issue_number ? `Issue #${r.issue_number}` : "Issue"}
+                </a>
+              ) : null}
+              {r.has_bundle ? (
+                <a href={`/api/reports/${r.id}/bundle`} className="rounded border px-2 py-0.5 text-xs hover:bg-muted">
+                  Download bundle
+                </a>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      <Link to="/reports" className="w-fit text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+        View all reports
+      </Link>
+    </Panel>
   );
 }

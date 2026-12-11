@@ -70,6 +70,14 @@ function ReportDetailPage() {
               {report.issue_number ? `Issue #${report.issue_number}` : "GitHub issue"}
             </a>
           ) : null}
+          {user?.is_admin && report.has_bundle ? (
+            <a
+              href={`/api/reports/${report.id}/bundle`}
+              className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted"
+            >
+              Download log bundle
+            </a>
+          ) : null}
           <time dateTime={report.created_at} className="text-xs text-muted-foreground" suppressHydrationWarning>
             {relativeTime(report.created_at)}
           </time>
