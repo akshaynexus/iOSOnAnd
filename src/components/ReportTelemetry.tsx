@@ -1,15 +1,32 @@
 import type { ReportMetrics } from "@/lib/client";
 
+/** Seconds as the x label of a session chart: 90 -> "1:30", 4000 -> "1:06:40". */
+function clock(t: number): string {
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const sec = Math.floor(t % 60);
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+}
+
+/**
+ * A small line chart (one y axis, 2 px lines, recessive grid): the legend when
+ * there is more than one series, labelled y range and x ends, a dot with a
+ * hover title on each point when there are few, and a screen-reader summary.
+ * x is seconds into the session (xLabel "time") or the n-th report/session
+ * (xLabel any other noun).
+ */
 function SparkChart({
   title,
   unit,
   series,
   maxHint,
+  xLabel = "time",
 }: {
   title: string;
   unit: string;
   series: Array<{ label: string; color: string; points: Array<{ t: number; v: number }> }>;
   maxHint?: number;
+  xLabel?: string;
 }) {
   const nonEmpty = series.filter((s) => s.points.length > 0);
   if (nonEmpty.length === 0) return null;
@@ -23,38 +40,56 @@ function SparkChart({
   const spanV = Math.max(1, maxV - minV);
   const w = 420;
   const h = 110;
-  const pad = 10;
+  const pad = 8;
+  const fmtT = (t: number) => (xLabel === "time" ? clock(t) : `#${t}`);
+  const round = (v: number) => Math.round(v * 10) / 10;
 
   const toX = (t: number) => pad + ((t - minT) / (maxT - minT)) * (w - pad * 2);
   const toY = (v: number) => h - pad - ((v - minV) / spanV) * (h - pad * 2);
+  const dots = nonEmpty.every((s) => s.points.length <= 40);
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-md border bg-background p-3">
+    <div className="flex min-w-0 flex-col gap-1.5 rounded-lg border bg-background p-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="font-medium">{title}</span>
-        <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
-          {nonEmpty.map((s) => (
-            <span key={s.label} className="inline-flex items-center gap-1">
-              <span className="inline-block size-2 rounded-full" style={{ backgroundColor: s.color }} />
-              {s.label}
-            </span>
-          ))}
-          <span className="tabular-nums">
-            max {Math.round(maxV * 10) / 10} {unit}
-          </span>
-        </div>
+        {nonEmpty.length > 1 ? (
+          <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
+            {nonEmpty.map((s) => (
+              <span key={s.label} className="inline-flex items-center gap-1">
+                <span aria-hidden className="inline-block size-2 rounded-full" style={{ backgroundColor: s.color }} />
+                {s.label}
+              </span>
+            ))}
+          </div>
+        ) : null}
       </div>
-      <svg viewBox={`0 0 ${w} ${h}`} className="h-28 w-full overflow-visible" role="img" aria-label={title}>
-        <line x1={pad} y1={h - pad} x2={w - pad} y2={h - pad} stroke="currentColor" strokeOpacity="0.15" />
-        <line x1={pad} y1={pad} x2={w - pad} y2={pad} stroke="currentColor" strokeOpacity="0.1" strokeDasharray="3 3" />
-        {nonEmpty.map((s) => {
-          const d = s.points.map((p, i) => `${i === 0 ? "M" : "L"}${toX(p.t).toFixed(1)},${toY(p.v).toFixed(1)}`).join(" ");
-          return <path key={s.label} d={d} fill="none" stroke={s.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />;
-        })}
-      </svg>
-      <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums">
-        <span>{minT}s</span>
-        <span>{maxT}s</span>
+      <div className="flex gap-1.5">
+        <div className="flex h-28 flex-col justify-between py-1 text-[11px] leading-none text-muted-foreground tabular-nums" aria-hidden>
+          <span>{round(maxV)}</span>
+          <span>{round(minV)}</span>
+        </div>
+        <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="h-28 min-w-0 flex-1 overflow-visible" role="img" aria-label={`${title}: ${nonEmpty.map((s) => `${s.label} from ${round(Math.min(...s.points.map((p) => p.v)))} to ${round(Math.max(...s.points.map((p) => p.v)))} ${unit}`).join("; ")}`}>
+          <line x1={pad} y1={h - pad} x2={w - pad} y2={h - pad} stroke="currentColor" strokeOpacity="0.15" vectorEffect="non-scaling-stroke" />
+          <line x1={pad} y1={pad} x2={w - pad} y2={pad} stroke="currentColor" strokeOpacity="0.1" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+          {nonEmpty.map((s) => {
+            const d = s.points.map((p, i) => `${i === 0 ? "M" : "L"}${toX(p.t).toFixed(1)},${toY(p.v).toFixed(1)}`).join(" ");
+            return <path key={s.label} d={d} fill="none" stroke={s.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />;
+          })}
+          {dots
+            ? nonEmpty.flatMap((s) =>
+                s.points.map((p, i) => (
+                  <circle key={`${s.label}-${i}`} cx={toX(p.t)} cy={toY(p.v)} r="6" fill="transparent" className="group">
+                    <title>{`${s.label} at ${fmtT(p.t)}: ${round(p.v)} ${unit}`}</title>
+                  </circle>
+                )),
+              )
+            : null}
+        </svg>
+      </div>
+      <div className="flex justify-between pl-6 text-[11px] text-muted-foreground tabular-nums">
+        <span>{fmtT(minT)}</span>
+        <span>{xLabel === "time" ? "session time" : xLabel} · {unit}</span>
+        <span>{fmtT(maxT)}</span>
       </div>
     </div>
   );
@@ -183,18 +218,18 @@ export function TelemetryCard({ metrics, attested }: { metrics?: ReportMetrics |
       ) : null}
 
       <div className="grid gap-3 md:grid-cols-2">
-        <SparkChart title="FPS history" unit="fps" maxHint={60} series={[{ label: "FPS", color: "#22c55e", points: fpsPts }]} />
+        <SparkChart title="FPS history" unit="fps" maxHint={60} series={[{ label: "FPS", color: "var(--viz-1)", points: fpsPts }]} />
         <SparkChart
           title="Temperature history"
           unit="°C"
           maxHint={50}
           series={[
-            { label: "SoC", color: "#ef4444", points: socPts },
-            { label: "Case", color: "#f97316", points: casePts },
-            { label: "Battery", color: "#eab308", points: batTempPts },
+            { label: "SoC", color: "var(--viz-1)", points: socPts },
+            { label: "Case", color: "var(--viz-2)", points: casePts },
+            { label: "Battery", color: "var(--viz-3)", points: batTempPts },
           ]}
         />
-        <SparkChart title="Battery discharge" unit="mA" maxHint={1000} series={[{ label: "Discharge", color: "#3b82f6", points: batMaPts }]} />
+        <SparkChart title="Battery discharge" unit="mA" maxHint={1000} series={[{ label: "Discharge", color: "var(--viz-1)", points: batMaPts }]} />
       </div>
     </section>
   );
@@ -230,82 +265,19 @@ export function TelemetryTrends({ reports, label = "reports" }: { reports: Reado
 
   return (
     <div className="grid gap-3 md:grid-cols-2">
-      <SparkChart title={`FPS across ${label} (avg)`} unit="fps" maxHint={60} series={[{ label: "Avg FPS", color: "#22c55e", points: fpsAvg }]} />
+      <SparkChart xLabel={label} title={`FPS across ${label} (avg)`} unit="fps" maxHint={60} series={[{ label: "Avg FPS", color: "var(--viz-1)", points: fpsAvg }]} />
       <SparkChart
+        xLabel={label}
         title={`Peak temperature across ${label}`}
         unit="°C"
         maxHint={50}
         series={[
-          { label: "SoC max", color: "#ef4444", points: socMax },
-          { label: "Battery max", color: "#eab308", points: batMax },
+          { label: "SoC max", color: "var(--viz-1)", points: socMax },
+          { label: "Battery max", color: "var(--viz-2)", points: batMax },
         ]}
       />
-      <SparkChart title={`Battery discharge across ${label}`} unit="mA" maxHint={1000} series={[{ label: "Avg mA", color: "#3b82f6", points: dischargeAvg }]} />
-      <SparkChart title={`Kernel & host faults per ${label.replace(/s$/, "")}`} unit="faults" maxHint={3} series={[{ label: "Faults", color: "#f43f5e", points: faults }]} />
+      <SparkChart xLabel={label} title={`Battery discharge across ${label}`} unit="mA" maxHint={1000} series={[{ label: "Avg mA", color: "var(--viz-1)", points: dischargeAvg }]} />
+      <SparkChart xLabel={label} title={`Kernel & host faults per ${label.replace(/s$/, "")}`} unit="faults" maxHint={3} series={[{ label: "Faults", color: "var(--viz-1)", points: faults }]} />
     </div>
-  );
-}
-
-/**
- * The developer view of opt-in session telemetry: per (phone, runtime version)
- * aggregates, then the trend charts over the newest sessions. Nothing when no
- * session was sent.
- */
-export function SessionTelemetry({
-  sessions,
-  summary,
-  total,
-}: {
-  sessions: ReadonlyArray<import("@/lib/client").TelemetrySession>;
-  summary: ReadonlyArray<import("@/lib/client").TelemetrySummary>;
-  total: number;
-}) {
-  if (!total) return null;
-  const cell = (v: number | null, unit = "") => (v == null ? "—" : `${v}${unit}`);
-  return (
-    <section aria-labelledby="telemetry-heading" className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <h2 id="telemetry-heading" className="text-base font-semibold">
-          Performance telemetry
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          {total} session{total === 1 ? "" : "s"} shared by users who turned on performance telemetry in the OneOS app.
-        </p>
-      </div>
-      <div className="overflow-x-auto rounded-lg border">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
-            <tr>
-              <th className="px-3 py-2 font-medium">Phone</th>
-              <th className="px-3 py-2 font-medium">Runtime</th>
-              <th className="px-3 py-2 text-right font-medium">Sessions</th>
-              <th className="px-3 py-2 text-right font-medium">Avg FPS</th>
-              <th className="px-3 py-2 text-right font-medium">Min FPS</th>
-              <th className="px-3 py-2 text-right font-medium">SoC max</th>
-              <th className="px-3 py-2 text-right font-medium">Discharge</th>
-              <th className="px-3 py-2 text-right font-medium">Faults</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {summary.map((g) => (
-              <tr key={`${g.device_slug ?? "?"}-${g.runtime_version}`}>
-                <td className="px-3 py-2">{g.device_slug ?? "unknown"}</td>
-                <td className="px-3 py-2 font-mono text-xs">{g.runtime_version || "—"}</td>
-                <td className="px-3 py-2 text-right tabular-nums">
-                  {g.sessions}
-                  {g.devices > 1 ? <span className="text-muted-foreground"> / {g.devices} phones</span> : null}
-                </td>
-                <td className="px-3 py-2 text-right tabular-nums">{cell(g.fps_avg)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{cell(g.fps_min)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{cell(g.soc_max_c, "°C")}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{cell(g.discharge_avg_ma, " mA")}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{g.panics + g.kernel_faults + g.host_faults}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <TelemetryTrends reports={sessions} label="sessions" />
-    </section>
   );
 }

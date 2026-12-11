@@ -1170,35 +1170,72 @@ export interface ReportDetail extends Report {
   redactions: Record<string, number>;
 }
 
-export function listReports(
-  filters: { device?: string; limit?: number; offset?: number },
-  opts?: CallOptions,
-): Promise<{ reports: Report[]; total?: number; next?: number | null }> {
+export type ReportSort = "newest" | "oldest" | "fps" | "faults";
+
+/** The filters GET /api/reports takes (all optional). */
+export interface ReportFilters {
+  device?: string;
+  state?: ReportIssueState;
+  q?: string;
+  bundle?: "0" | "1";
+  attested?: "0" | "1";
+  sort?: ReportSort;
+  limit?: number;
+  offset?: number;
+}
+
+function reportQuery(f: ReportFilters): string {
   const q = new URLSearchParams();
-  if (filters.device) q.set("device", filters.device);
-  if (filters.limit) q.set("limit", String(filters.limit));
-  if (filters.offset) q.set("offset", String(filters.offset));
-  const s = q.toString();
+  if (f.device) q.set("device", f.device);
+  if (f.state) q.set("state", f.state);
+  if (f.q) q.set("q", f.q);
+  if (f.bundle) q.set("bundle", f.bundle);
+  if (f.attested) q.set("attested", f.attested);
+  if (f.sort && f.sort !== "newest") q.set("sort", f.sort);
+  if (f.limit) q.set("limit", String(f.limit));
+  if (f.offset) q.set("offset", String(f.offset));
+  return q.toString();
+}
+
+export function listReports(filters: ReportFilters, opts?: CallOptions): Promise<{ reports: Report[]; total?: number; next?: number | null }> {
+  const s = reportQuery(filters);
   return req(`/api/reports${s ? `?${s}` : ""}`, undefined, opts);
 }
 
+const REPORT_STATE_VALUES: ReadonlyArray<ReportIssueState> = ["open", "closed", "completed", "unknown"];
+const REPORT_SORT_VALUES: ReadonlyArray<ReportSort> = ["newest", "oldest", "fps", "faults"];
+
+/** Parse report filters from untrusted input (route search params, server fn input). */
+export function parseReportFilters(input: unknown): ReportFilters {
+  const v = (input ?? {}) as Record<string, unknown>;
+  const s = (k: string, max = 120) => (typeof v[k] === "string" && (v[k] as string).trim() ? (v[k] as string).trim().slice(0, max) : undefined);
+  const state = s("state") as ReportIssueState | undefined;
+  const sort = s("sort") as ReportSort | undefined;
+  const flag = (k: string) => (v[k] === "0" || v[k] === "1" ? (v[k] as "0" | "1") : undefined);
+  const off = typeof v.offset === "number" ? v.offset : typeof v.offset === "string" ? Number(v.offset) : 0;
+  return {
+    device: s("device"),
+    state: state && REPORT_STATE_VALUES.includes(state) ? state : undefined,
+    q: s("q", 100),
+    bundle: flag("bundle"),
+    attested: flag("attested"),
+    sort: sort && REPORT_SORT_VALUES.includes(sort) ? sort : undefined,
+    offset: Number.isInteger(off) && off > 0 ? off : undefined,
+  };
+}
+
 /** One page of app reports for the /reports page (SSR loader). */
+export const REPORTS_PAGE = 25;
+
 export const loadReportsPage = createServerFn({ method: "GET" })
-  .validator((input: unknown) => {
-    const v = (input ?? {}) as { device?: unknown; offset?: unknown };
-    return {
-      device: typeof v.device === "string" && v.device ? v.device : undefined,
-      offset: typeof v.offset === "number" && Number.isInteger(v.offset) && v.offset > 0 ? v.offset : 0,
-    };
-  })
-  .handler(async ({ data }): Promise<{ reports: Report[]; total: number; next: number | null; device?: string }> => {
-    const sep = data.device ? `?device=${encodeURIComponent(data.device)}&` : "?";
+  .validator((input: unknown) => parseReportFilters(input))
+  .handler(async ({ data }): Promise<{ reports: Report[]; total: number; next: number | null; offset: number; device?: string }> => {
     const res = await serverGet<{ reports: Report[]; total: number; next: number | null }>(
       import("@/routes/api/reports"),
-      `/api/reports${sep}limit=50&offset=${data.offset}`,
+      `/api/reports?${reportQuery({ ...data, limit: REPORTS_PAGE })}`,
     );
-    if (!res.ok) return { reports: [], total: 0, next: null };
-    return { ...res.data, ...(data.device ? { device: data.device } : {}) };
+    if (!res.ok) return { reports: [], total: 0, next: null, offset: 0 };
+    return { ...res.data, offset: data.offset ?? 0, ...(data.device ? { device: data.device } : {}) };
   });
 
 /* Opt-in session performance telemetry (POST /api/telemetry from the app). */
@@ -1210,6 +1247,8 @@ export interface TelemetrySession {
   app_version: string;
   runtime_version: string;
   metrics?: ReportMetrics | null;
+  /** Admins only. */
+  settings?: string[];
   created_at: string;
 }
 
@@ -1246,6 +1285,105 @@ export const loadTelemetryPage = createServerFn({ method: "GET" })
     );
     if (!res.ok) return { sessions: [], summary: [], total: 0 };
     return res.data;
+  });
+
+/** One page of telemetry sessions (admins get samples and settings with their session cookie). */
+export function listTelemetry(
+  filters: { device?: string; limit?: number; offset?: number },
+  opts?: CallOptions,
+): Promise<{ sessions: TelemetrySession[]; summary: TelemetrySummary[]; total: number; next: number | null }> {
+  const q = new URLSearchParams();
+  if (filters.device) q.set("device", filters.device);
+  if (filters.limit) q.set("limit", String(filters.limit));
+  if (filters.offset) q.set("offset", String(filters.offset));
+  return req(`/api/telemetry?${q}`, undefined, opts);
+}
+
+export type StatsDays = 7 | 30 | 90;
+
+export interface PhoneStats {
+  key: string;
+  device_slug: string | null;
+  device_model: string;
+  label: string;
+  installs: number;
+  sessions: number;
+  reports: number;
+  reports_open: number;
+  reports_fixed: number;
+  fps_avg: number | null;
+  fps_min: number | null;
+  panics: number;
+  kernel_faults: number;
+  host_faults: number;
+  jetsam: number;
+  crashes: number;
+  duration_s: number;
+  last_at: string;
+}
+
+export interface ReleaseDownloads {
+  tag: string;
+  name: string;
+  url: string;
+  published_at: string;
+  prerelease: boolean;
+  apk: number;
+  runtime: number;
+  tool: number;
+  other: number;
+  total: number;
+}
+
+/** GET /api/telemetry/stats: the reports dashboards (counts and averages; top_failed for admins). */
+export interface TelemetryStats {
+  days: StatsDays;
+  since: string;
+  device: string | null;
+  totals: {
+    installs: number;
+    sessions: number;
+    phones: number;
+    fps_avg: number | null;
+    faults: number;
+    reports: number;
+    reports_open: number;
+    reports_fixed: number;
+    reports_closed: number;
+    reports_pending: number;
+    downloads: number;
+  };
+  phones: PhoneStats[];
+  runtimes: Array<{ runtime_version: string; devices: number; sessions: number; reports: number; fps_avg: number | null; fps_min: number | null; faults: number; last_at: string }>;
+  apps: Array<{ app_version: string; devices: number; sessions: number; reports: number; last_at: string }>;
+  daily: Array<{ day: string; sessions: number; new_installs: number; reports_open: number; reports_fixed: number; reports_closed: number; reports_pending: number }>;
+  downloads: { repo: string; releases: ReleaseDownloads[]; total: number; apk: number; runtime: number; tool: number; fetched_at: string; note?: string };
+  top_failed?: Array<{ part: string; count: number; devices: number; phones: string[] }>;
+}
+
+function statsQuery(f: { days?: StatsDays; device?: string }): string {
+  const q = new URLSearchParams();
+  if (f.days && f.days !== 30) q.set("days", String(f.days));
+  if (f.device) q.set("device", f.device);
+  const s = q.toString();
+  return `/api/telemetry/stats${s ? `?${s}` : ""}`;
+}
+
+/** The dashboards from the browser (an admin session also gets top_failed). */
+export function getTelemetryStats(f: { days?: StatsDays; device?: string }, opts?: CallOptions): Promise<{ stats: TelemetryStats }> {
+  return req(statsQuery(f), undefined, opts);
+}
+
+/** The public dashboards for /reports (SSR loader). */
+export const loadTelemetryStats = createServerFn({ method: "GET" })
+  .validator((input: unknown) => {
+    const v = (input ?? {}) as { days?: unknown; device?: unknown };
+    const days: StatsDays = v.days === 7 || v.days === 90 ? v.days : 30;
+    return { days, device: typeof v.device === "string" && v.device ? v.device.slice(0, 120) : undefined };
+  })
+  .handler(async ({ data }): Promise<TelemetryStats | null> => {
+    const res = await serverGet<{ stats: TelemetryStats }>(import("@/routes/api/telemetry.stats"), statsQuery(data));
+    return res.ok ? res.data.stats : null;
   });
 
 /** One app report for /reports/$id (SSR loader; no bundle). */

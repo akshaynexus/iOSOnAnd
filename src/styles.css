@@ -49,6 +49,9 @@
     --color-foreground: var(--foreground);
     --color-background: var(--background);
     --color-brand: var(--brand);
+    --color-viz-1: var(--viz-1);
+    --color-viz-2: var(--viz-2);
+    --color-viz-3: var(--viz-3);
     --color-works: var(--works);
     --color-works-soft: var(--works-soft);
     --color-works-fg: var(--works-fg);
@@ -89,6 +92,11 @@
     --input: oklch(0.885 0 0);
     --ring: oklch(0.546 0.215 262.9 / 0.6);
     --brand: oklch(0.546 0.215 262.9);
+    /* Data-viz series (charts on /reports and the admin panel): fixed order, validated
+       for colour-vision deficiency with the dataviz palette checker; dark steps below. */
+    --viz-1: #257de0;
+    --viz-2: #f47230;
+    --viz-3: #00b894;
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
@@ -137,6 +145,9 @@
     --input: oklch(1 0 0 / 15%);
     --ring: oklch(0.707 0.165 254.6 / 0.6);
     --brand: oklch(0.707 0.165 254.6);
+    --viz-1: #338ced;
+    --viz-2: #e76624;
+    --viz-3: #00a888;
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);

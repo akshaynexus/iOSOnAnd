@@ -1,5 +1,6 @@
 // The admin tab of /profile: pending device claims and repo claims with
-// Approve and Reject, and every account. Admins only (the API checks too).
+// Approve and Reject, the app reports and telemetry dashboard
+// (AdminReportsPanel), and every account. Admins only (the API checks too).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -8,12 +9,17 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/components/auth";
-import { TelemetryTrends } from "@/components/ReportTelemetry";
+import { DataTable, TD, TDN, TH } from "@/components/charts";
+import { DaysTabs, FailedPartsChart, OverviewCharts, Pager, PerformanceSection, ReportFiltersBar, ReportsKpis, ReportsTable } from "@/components/ReportsDashboard";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PrimaryAction } from "@/components/common";
 import { CountUp, Skeleton } from "@/components/motion";
 import { Panel } from "@/components/ProfileParts";
 import { useAction } from "@/components/useAction";
 import {
+  getTelemetryStats,
+  listReports,
+  listTelemetry,
   listClaims,
   listDeviceNames,
   listRepoClaims,
@@ -23,6 +29,12 @@ import {
   type AdminUser,
   type Claim,
   type RepoClaim,
+  type Report,
+  type ReportFilters,
+  type StatsDays,
+  type TelemetrySession,
+  type TelemetryStats,
+  type TelemetrySummary,
 } from "@/lib/client";
 import { cn, formatDate, relativeTime } from "@/lib/utils";
 
@@ -407,55 +419,215 @@ export function AdminPanel() {
   );
 }
 
+const ADMIN_REPORTS_PAGE = 20;
+const ADMIN_SESSIONS_PAGE = 20;
+
+/**
+ * App reports and telemetry for admins: KPI tiles and charts (with the most
+ * common failed parts, admin only), a filterable, sortable and paged report
+ * table with one-click bundle downloads and issue links, the telemetry
+ * sessions with their samples and settings, and the performance tables.
+ */
 function AdminReportsPanel() {
-  const [reports, setReports] = useState<Array<import("@/lib/client").Report> | null>(null);
+  const [tab, setTab] = useState<"overview" | "reports" | "sessions" | "performance">("overview");
+  const [days, setDays] = useState<StatsDays>(30);
+  const [filters, setFilters] = useState<ReportFilters>({});
+  const [stats, setStats] = useState<TelemetryStats | null | undefined>(undefined);
+  const [reports, setReports] = useState<{ reports: Report[]; total: number } | null>(null);
+  const [sessions, setSessions] = useState<{ sessions: TelemetrySession[]; summary: TelemetrySummary[]; total: number } | null>(null);
+  const [sessionOffset, setSessionOffset] = useState(0);
+
   useEffect(() => {
     let live = true;
-    import("@/lib/client")
-      .then((m) => m.listReports({ limit: 20 }))
-      .then((r) => live && setReports(r.reports))
-      .catch(() => live && setReports([]));
+    getTelemetryStats({ days, device: filters.device })
+      .then((r) => live && setStats(r.stats))
+      .catch(() => live && setStats(null));
     return () => {
       live = false;
     };
-  }, []);
+  }, [days, filters.device]);
+  useEffect(() => {
+    let live = true;
+    setReports(null);
+    listReports({ ...filters, limit: ADMIN_REPORTS_PAGE })
+      .then((r) => live && setReports({ reports: r.reports, total: r.total ?? r.reports.length }))
+      .catch(() => live && setReports({ reports: [], total: 0 }));
+    return () => {
+      live = false;
+    };
+  }, [filters]);
+  useEffect(() => {
+    let live = true;
+    listTelemetry({ device: filters.device, limit: ADMIN_SESSIONS_PAGE, offset: sessionOffset })
+      .then((r) => live && setSessions(r))
+      .catch(() => live && setSessions({ sessions: [], summary: [], total: 0 }));
+    return () => {
+      live = false;
+    };
+  }, [filters.device, sessionOffset]);
+
+  const phones = stats?.phones.map((p) => ({ key: p.key, label: p.label })) ?? [];
+  const setDevice = (device: string | undefined) => {
+    setFilters((f) => ({ ...f, device, offset: undefined }));
+    setSessionOffset(0);
+  };
+
   return (
-    <Panel title="App reports" description="Recent OneiOS reports filed from the OneOS app. Click a report for full telemetry charts or download its private bundle.">
-      {reports === null ? (
-        <Skeleton className="h-20" label="Loading app reports" />
-      ) : reports.length === 0 ? (
-        <Empty>No app reports yet.</Empty>
-      ) : (
-        <div className="flex flex-col gap-3">
-          <TelemetryTrends reports={reports} />
-          <ul className="-mx-4 flex flex-col divide-y border-y sm:mx-0 sm:rounded-lg sm:border">
-          {reports.map((r) => (
-            <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
-              <Link to="/reports/$id" params={{ id: String(r.id) }} className="font-mono font-medium underline-offset-4 hover:underline">
-                #{r.id}
-              </Link>
-              <span className="text-muted-foreground">{r.device_slug || r.device_model || "unknown"}</span>
-              <Link to="/reports/$id" params={{ id: String(r.id) }} className="min-w-0 flex-1 truncate underline-offset-4 hover:underline">
-                {r.broken_excerpt || "General report"}
-              </Link>
-              {r.issue_url ? (
-                <a href={r.issue_url} target="_blank" rel="noopener noreferrer" className="text-xs text-muted-foreground underline-offset-4 hover:underline">
-                  {r.issue_number ? `Issue #${r.issue_number}` : "Issue"}
-                </a>
-              ) : null}
-              {r.has_bundle ? (
-                <a href={`/api/reports/${r.id}/bundle`} className="rounded border px-2 py-0.5 text-xs hover:bg-muted">
-                  Download bundle
-                </a>
-              ) : null}
-            </li>
-          ))}
-        </ul>
+    <Panel
+      title="App reports and telemetry"
+      description="What the OneOS app filed and the sessions users shared. Charts include the admin-only failed parts; bundles download in one click."
+      actions={<DaysTabs days={days} onChange={setDays} />}
+    >
+      {stats === undefined ? <Skeleton className="h-24" label="Loading statistics" /> : stats ? <ReportsKpis stats={stats} /> : <Empty>Statistics are not available.</Empty>}
+      <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TabsList aria-label="Reports admin views" className="max-w-full overflow-x-auto">
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="reports">
+              Reports <span className="text-xs text-muted-foreground tabular-nums">{reports?.total ?? ""}</span>
+            </TabsTrigger>
+            <TabsTrigger value="sessions">
+              Sessions <span className="text-xs text-muted-foreground tabular-nums">{sessions?.total ?? ""}</span>
+            </TabsTrigger>
+            <TabsTrigger value="performance">Performance</TabsTrigger>
+          </TabsList>
+          {filters.device ? (
+            <button type="button" onClick={() => setDevice(undefined)} className={CHIP}>
+              {phones.find((p) => p.key === filters.device)?.label ?? filters.device} <span aria-hidden className="ml-1.5">×</span>
+              <span className="sr-only">Show all phones</span>
+            </button>
+          ) : null}
         </div>
-      )}
+
+        <TabsContent value="overview" className="flex flex-col gap-4">
+          {stats ? (
+            <>
+              <FailedPartsChart stats={stats} />
+              <OverviewCharts stats={stats} />
+            </>
+          ) : null}
+        </TabsContent>
+
+        <TabsContent value="reports" className="flex flex-col gap-3">
+          <ReportFiltersBar value={filters} phones={phones} admin onChange={setFilters} />
+          {reports === null ? (
+            <Skeleton className="h-40" label="Loading app reports" />
+          ) : reports.reports.length === 0 ? (
+            <Empty>No report matches these filters.</Empty>
+          ) : (
+            <ReportsTable reports={reports.reports} sort={filters.sort ?? "newest"} onSort={(sort) => setFilters((f) => ({ ...f, sort, offset: undefined }))} />
+          )}
+          {reports ? (
+            <Pager offset={filters.offset ?? 0} total={reports.total} limit={ADMIN_REPORTS_PAGE} what="reports" onOffset={(o) => setFilters((f) => ({ ...f, offset: o || undefined }))} />
+          ) : null}
+        </TabsContent>
+
+        <TabsContent value="sessions" className="flex flex-col gap-3">
+          <select
+            aria-label="Phone"
+            className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm sm:w-64"
+            value={filters.device ?? ""}
+            onChange={(e) => setDevice(e.target.value || undefined)}
+          >
+            <option value="">All phones</option>
+            {phones.map((p) => (
+              <option key={p.key} value={p.key}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          {sessions === null ? (
+            <Skeleton className="h-40" label="Loading sessions" />
+          ) : sessions.sessions.length === 0 ? (
+            <Empty>No telemetry session yet.</Empty>
+          ) : (
+            <SessionsTable sessions={sessions.sessions} />
+          )}
+          {sessions ? <Pager offset={sessionOffset} total={sessions.total} limit={ADMIN_SESSIONS_PAGE} what="sessions" onOffset={setSessionOffset} /> : null}
+        </TabsContent>
+
+        <TabsContent value="performance">
+          {stats ? <PerformanceSection stats={stats} summary={sessions?.summary ?? []} onPhone={(k) => setDevice(k)} /> : null}
+        </TabsContent>
+      </Tabs>
       <Link to="/reports" className="w-fit text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-        View all reports
+        Public reports page
       </Link>
     </Panel>
+  );
+}
+
+/** Admin view of telemetry sessions: the aggregates plus how many samples came, the failed parts and the settings. */
+function SessionsTable({ sessions }: { sessions: TelemetrySession[] }) {
+  const samples = (m: TelemetrySession["metrics"]) => (m?.fps?.samples?.length ?? 0) + (m?.temp?.samples?.length ?? 0) + (m?.battery?.samples?.length ?? 0);
+  return (
+    <DataTable
+      caption="Telemetry sessions"
+      head={
+        <tr>
+          <th className={TH}>Sent</th>
+          <th className={TH}>Phone</th>
+          <th className={TH}>Versions</th>
+          <th className={cn(TH, "text-right")}>Length</th>
+          <th className={cn(TH, "text-right")}>FPS avg / min</th>
+          <th className={cn(TH, "text-right")}>SoC max</th>
+          <th className={cn(TH, "text-right")}>Faults</th>
+          <th className={cn(TH, "text-right")}>Samples</th>
+          <th className={TH}>Failed / settings</th>
+        </tr>
+      }
+    >
+      {sessions.map((s) => {
+        const m = s.metrics;
+        const f = m?.faults;
+        const faults = (f?.panics ?? 0) + (f?.kernel_faults ?? 0) + (f?.host_faults ?? 0) + (f?.jetsam ?? 0) + (f?.crashes ?? 0);
+        return (
+          <tr key={s.id} className="align-top hover:bg-muted/40">
+            <td className={cn(TD, "text-xs whitespace-nowrap text-muted-foreground")}>
+              <span className="font-mono">#{s.id}</span> <When iso={s.created_at} />
+            </td>
+            <td className={TD}>
+              {s.device_slug ? (
+                <Link to="/device/$slug" params={{ slug: s.device_slug }} className="hover:underline">
+                  {s.device_slug}
+                </Link>
+              ) : (
+                s.device_model || "unknown"
+              )}
+            </td>
+            <td className={cn(TD, "font-mono text-xs whitespace-nowrap text-muted-foreground")}>
+              <div>{s.runtime_version || "–"}</div>
+              <div>{s.app_version || "–"}</div>
+            </td>
+            <td className={TDN}>{m?.duration_s != null ? `${Math.round(m.duration_s / 60)} min` : "–"}</td>
+            <td className={TDN}>
+              {m?.fps?.avg ?? "–"} / {m?.fps?.min ?? "–"}
+            </td>
+            <td className={TDN}>{m?.temp?.soc_max_c != null ? `${m.temp.soc_max_c} °C` : "–"}</td>
+            <td className={cn(TDN, faults ? "font-medium text-broken-fg" : "")} title={f ? `${f.panics ?? 0} panics, ${f.kernel_faults ?? 0} kernel, ${f.host_faults ?? 0} host, ${f.jetsam ?? 0} jetsam, ${f.crashes ?? 0} crashes` : undefined}>
+              {f ? faults : "–"}
+            </td>
+            <td className={TDN}>{samples(m)}</td>
+            <td className={cn(TD, "max-w-[20rem] text-xs")}>
+              {m?.failed?.length ? (
+                <div className="flex flex-wrap gap-1">
+                  {m.failed.map((x) => (
+                    <span key={`${x.part}:${x.detail}`} title={x.detail} className="rounded border border-broken/30 bg-broken-soft px-1.5 font-mono text-[11px] text-broken-fg">
+                      {x.part}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+              {s.settings?.length ? (
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-muted-foreground">{s.settings.length} setting{s.settings.length === 1 ? "" : "s"}</summary>
+                  <pre className="mt-1 overflow-x-auto font-mono text-[11px] whitespace-pre-wrap text-muted-foreground">{s.settings.join("\n")}</pre>
+                </details>
+              ) : null}
+            </td>
+          </tr>
+        );
+      })}
+    </DataTable>
   );
 }
