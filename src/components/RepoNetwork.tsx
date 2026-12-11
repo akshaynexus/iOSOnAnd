@@ -8,15 +8,19 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { GitBranch, GitFork, Package } from "lucide-react";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
+import { toast } from "sonner";
+import { useAuth } from "@/components/auth";
+import { Button } from "@/components/ui/button";
+import { useAction } from "@/components/useAction";
 import { ForkDialog } from "@/components/ForkDialog";
 import { RepoPorting } from "@/components/PortingRecords";
 import { AddRepoToPhone, ContinuePortButton, ThisIsMine } from "@/components/RepoClaim";
 import { isDependency, isUnclaimed } from "@/components/ClaimCallout";
 import { VerifiedBadge } from "@/components/StatusBadge";
 import { forkBranches, branchHref, forkHref } from "@/components/ReposTable";
-import { familyName, supportPhrase, supportersOf } from "@/components/repoInfo";
-import { RELATION_LABELS, getLineage, type Device, type Fork, type Lineage, type SupportedBy } from "@/lib/client";
+import { MODE_LABELS, familyName, supportPhrase, supportersOf } from "@/components/repoInfo";
+import { RELATION_LABELS, getLineage, setDeviceMainRepo, type Device, type Fork, type Lineage, type SupportedBy } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
 /** The relations that place a repo under another; "uses" is shown as a chip instead. */
@@ -67,6 +71,8 @@ function maintainerOf(f: Fork | undefined) {
 }
 
 function PhoneRepoRow({ node, device, editable }: { node: Node; device: Device; editable: boolean }) {
+  const { user } = useAuth();
+  const router = useRouter();
   const record = (device.porting ?? []).find((p) => p.repo && key(p.repo) === key(node.repo));
   const s = node.here!;
   const f = node.fork;
@@ -74,16 +80,38 @@ function PhoneRepoRow({ node, device, editable }: { node: Node; device: Device; 
   const branches = f ? forkBranches(f) : [];
   const uses = (f?.based_on ?? []).filter((b) => b.relation === "uses");
   const kind = s.kind === "upstream" ? "Main repo" : s.kind === "standalone" ? "Standalone" : "Fork";
+  const isMain = Boolean(s.is_main || (device.main_repo && key(device.main_repo) === key(s.repo)));
+  const mode = s.mode || f?.mode || "native";
+  const [makeMain, settingMain] = useAction(async () => {
+    await setDeviceMainRepo(device.slug, s.repo);
+    toast.success(`${s.repo} set as main repo for ${device.name}`);
+    await router.invalidate();
+  });
   return (
     <div className="flex min-w-0 flex-col gap-1.5 rounded-lg border bg-card px-3 py-2.5 text-card-foreground">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         {s.kind === "upstream" ? <Package className="size-4 shrink-0 text-muted-foreground" aria-hidden /> : <GitFork className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
         <RepoLinkText repo={s.repo} href={f ? forkHref(f) : undefined} strong />
+        {isMain ? (
+          <span className="inline-flex h-5 items-center rounded-full border border-works/40 bg-works-soft px-2 text-[11px] font-medium text-works-fg">
+            Main repo
+          </span>
+        ) : null}
         <span className={cn("inline-flex h-5 items-center rounded-full border px-2 text-[11px] font-medium", SUPPORT_TONE[s.support] ?? SUPPORT_TONE.claimed)}>
           {s.support === "claimed" && f?.device_slug === device.slug ? (people ? "This phone's port" : "Port for this phone") : supportPhrase(s.support, s.via)}
         </span>
+        {mode && mode !== "native" ? (
+          <span className="inline-flex h-5 items-center rounded-full border border-progress/40 bg-progress-soft px-2 text-[11px] font-medium text-progress-fg">
+            {MODE_LABELS[mode] ?? mode}
+          </span>
+        ) : null}
         {f ? <VerifiedBadge verified={f.verified} /> : null}
         <span className="ml-auto flex items-center gap-1.5">
+          {user?.is_admin && !isMain ? (
+            <Button type="button" variant="outline" size="xs" disabled={settingMain} onClick={() => void makeMain()}>
+              Set main
+            </Button>
+          ) : null}
           {f && isUnclaimed(f) && !isDependency(f) ? (
             <ThisIsMine repo={s.repo} device={device.slug} devices={[{ slug: device.slug, name: device.name }]} label="Claim" />
           ) : null}

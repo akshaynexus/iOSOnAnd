@@ -51,14 +51,20 @@ export interface RepoSupport {
 }
 
 /** A repo that supports a device (device.supported_by), upstream first. */
+export const FORK_MODES = ["native", "emulator", "emu-nativeboot"] as const;
+export type ForkMode = (typeof FORK_MODES)[number];
+
 export interface SupportedBy {
+  fork_id?: number;
   repo: string;
   kind: RepoKind | string;
+  mode?: ForkMode | string;
   /** The repo family (lineage), when the API sends it. */
   base_project?: string;
   support: SupportLevel | string;
   via: string | null;
   note: string;
+  is_main?: boolean;
 }
 
 export type LineageRelation = "fork-of" | "derived-from" | "ported-from" | "uses";
@@ -224,6 +230,8 @@ export interface Fork {
   maintainer_user_id?: number | null;
   /** v2: 'upstream' (a project's main repo), 'fork' or 'standalone'. Missing = 'fork'. */
   kind?: RepoKind | string;
+  /** Execution mode: 'native', 'emulator', or 'emu-nativeboot' (soft emulator with rooted takeover). */
+  mode?: ForkMode | string;
   /** v2: every phone this repo supports, with how. */
   supports?: RepoSupport[];
   /** v2 lineage: the family label ('OneiOS', 'ios-sweet', 'HackiOS', 'custom', ...). */
@@ -327,6 +335,8 @@ export interface DeviceRow {
 
 /** A device with its nested rows, as /api/devices/:slug returns it. */
 export interface Device extends DeviceRow {
+  main_fork_id?: number | null;
+  main_repo?: string | null;
   area_names: Record<string, string>;
   statuses: DeviceStatusEntry[];
   forks: Fork[];
@@ -367,7 +377,7 @@ export interface Me {
   maintains_repos: string[];
 }
 
-export const TOKEN_SCOPES = ["all", "read", "status:write", "fork:write", "post:write", "media:write"] as const;
+export const TOKEN_SCOPES = ["all", "read", "status:write", "fork:write", "post:write", "media:write", "report:write"] as const;
 export type TokenScope = (typeof TOKEN_SCOPES)[number];
 
 export interface ApiTokenRecord {
@@ -625,6 +635,7 @@ export interface ForkInput {
   url?: string;
   best_result?: string;
   verified?: Verified;
+  mode?: ForkMode;
   notes?: string;
 }
 
@@ -634,6 +645,14 @@ export function addFork(input: ForkInput, opts?: CallOptions): Promise<{ fork: F
 
 export function updateFork(id: number, input: ForkInput, opts?: CallOptions): Promise<{ fork: Fork }> {
   return req(`/api/forks/${id}`, { method: "PATCH", body: JSON.stringify(input) }, opts);
+}
+
+export function setDeviceMainRepo(
+  slug: string,
+  main_repo: string | null,
+  opts?: CallOptions,
+): Promise<{ device: Device }> {
+  return req(`/api/devices/${encodeURIComponent(slug)}`, { method: "PATCH", body: JSON.stringify({ main_repo }) }, opts);
 }
 
 export function addPost(

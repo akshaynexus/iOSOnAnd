@@ -7,7 +7,7 @@
 // unique: a second POST for it is 409.
 
 import { createFileRoute } from '@tanstack/react-router';
-import { queryFirst } from '@/lib/db';
+import { queryFirst, exec } from '@/lib/db';
 import { FORK_KINDS, HttpError, actorName, json, nowIso, oneOf, paged, pageParams, readJson, requireDeviceEditor, str } from '@/lib/auth';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import {
@@ -15,6 +15,7 @@ import {
   findForkByRepo,
   forkDevice,
   forkKind,
+  forkMode,
   forkRepo,
   forkText,
   forkVerified,
@@ -70,13 +71,14 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
   const repo = forkRepo(body);
   const verified = forkVerified(user, body.verified ?? 'fork-claim');
   const kind = forkKind(user, body.kind ?? 'fork');
+  const mode = forkMode(body.mode ?? 'native');
   const dup = await findForkByRepo(repo);
   if (dup) {
     throw new HttpError(409, 'fork already tracked', `${dup.repo} is fork #${dup.id}; POST /api/forks/sync or PATCH /api/forks/${dup.id} updates it`);
   }
   const ins = await queryFirst<{ id: number }>(
-    `INSERT INTO forks (device_slug, repo, branch, url, best_result, ported, fork_only, verified, notes, updated, kind, base_project)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    `INSERT INTO forks (device_slug, repo, branch, url, best_result, ported, fork_only, verified, notes, updated, kind, mode, base_project)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     [
       deviceSlug,
       repo,
@@ -89,11 +91,15 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
       forkText(body, 'notes'),
       nowIso(),
       kind,
+      mode,
       str(body, 'base_project', 64),
     ],
   );
   if (!ins) throw new HttpError(500, 'fork creation failed', 'retry');
   await syncOwnSupport({ id: ins.id, device_slug: deviceSlug, kind, verified });
+  if (deviceSlug) {
+    await exec('UPDATE devices SET main_fork_id = COALESCE(main_fork_id, ?) WHERE slug = ?', [ins.id, deviceSlug]);
+  }
   await linkLineage({ id: ins.id, repo });
   await appendChangelog(actorName(user), `fork ${repo} added${deviceSlug ? ` for ${deviceSlug}` : ''}`);
   return json({ fork: await forkView(await loadForkRow(ins.id)) }, 201);

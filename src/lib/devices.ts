@@ -62,8 +62,10 @@ export interface DeviceDetail extends Device {
   /** The maintainers with their user ids (for links to /u/<id>). */
   maintainer_users: Array<{ id: number; label: string; github_login: string | null }>;
   posts: RedditPost[];
-  /** Every repo that supports the device (repo_devices), upstream first. */
+  /** Every repo that supports the device (repo_devices), main repo first. */
   supported_by: SupportedBy[];
+  /** Admin-selected main repo for this device (OWNER/REPO), or null. */
+  main_repo: string | null;
   /** The newest image uploaded for the device. */
   latest_media: Media | null;
   media_count: number;
@@ -134,13 +136,21 @@ export async function withDetails(devices: Device[], withPosts = false): Promise
   return devices.map((d) => {
     const dc = cl.get(d.slug) ?? [];
     const sup = support.get(d.slug) ?? [];
-    const families = deviceFamilies(sup, fk.get(d.slug) ?? []);
+    const devForks = fk.get(d.slug) ?? [];
+    const families = deviceFamilies(sup, devForks);
+    const mainForkId = d.main_fork_id ?? null;
+    const mainRepo =
+      mainForkId != null
+        ? (sup.find((s) => s.fork_id === mainForkId)?.repo ?? devForks.find((f) => f.id === mainForkId)?.repo ?? null)
+        : (sup.find((s) => s.is_main)?.repo ?? null);
     // Approved claims and repo maintainers (src/lib/auth.ts, MAINTAINERS_SQL), one entry per user.
     const maintainers = [...new Set((mt.get(d.slug) ?? []).map((m) => claimLabel(m.display_name, m.github_login, m.user_id)))];
     // The same people with their ids, so pages can link to their profiles (/u/<id>).
     const maintainerUsers = [...new Map((mt.get(d.slug) ?? []).map((m) => [m.user_id, { id: m.user_id, label: claimLabel(m.display_name, m.github_login, m.user_id), github_login: m.github_login }])).values()];
     return {
       ...d,
+      main_fork_id: mainForkId,
+      main_repo: mainRepo,
       area_names,
       // statuses: the iOS (and iPadOS) checklist, as always; os_statuses: the other systems' rows, by system.
       features: features.get(d.slug) ?? [],
@@ -148,7 +158,7 @@ export async function withDetails(devices: Device[], withPosts = false): Promise
       os_statuses: (st.get(d.slug) ?? [])
         .filter((s) => (s.os ?? 'ios') !== 'ios')
         .reduce<Record<string, typeof statuses>>((m, s) => ((m[s.os] ??= []).push(s), m), {}),
-      forks: fk.get(d.slug) ?? [],
+      forks: devForks,
       claims: dc.map(mapClaimRow),
       maintainers,
       maintainer_users: maintainerUsers,

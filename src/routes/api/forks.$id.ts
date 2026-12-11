@@ -9,7 +9,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { exec } from '@/lib/db';
 import { HttpError, actorName, isAdmin, json, nowIso, readJson, requireAdmin, requireDeviceEditor, requireUser, str } from '@/lib/auth';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
-import { FORK_TEXT, canEditFork, forkDevice, forkKind, forkText, forkVerified, forkView, loadForkRow, syncOwnSupport } from '@/lib/forks';
+import { FORK_TEXT, canEditFork, forkDevice, forkKind, forkMode, forkText, forkVerified, forkView, loadForkRow, syncOwnSupport } from '@/lib/forks';
 import { appendChangelog } from '@/lib/changelog';
 
 async function handleGet({ params }: ApiCtx): Promise<Response> {
@@ -42,13 +42,17 @@ async function handlePatch({ request, params }: ApiCtx): Promise<Response> {
     sets.push('kind = ?');
     vals.push(forkKind(user, body.kind));
   }
+  if (body.mode !== undefined) {
+    sets.push('mode = ?');
+    vals.push(forkMode(body.mode));
+  }
   if (body.base_project !== undefined) {
     if (!isAdmin(user)) throw new HttpError(403, 'admin required', 'only an admin sets base_project; use repo-lineage for what the repo is based on');
     sets.push('base_project = ?');
     vals.push(str(body, 'base_project', 64));
   }
   if (!sets.length) {
-    throw new HttpError(400, 'nothing to update', `send any of: device_slug, verified, kind, base_project, ${Object.keys(FORK_TEXT).join(', ')}`);
+    throw new HttpError(400, 'nothing to update', `send any of: device_slug, verified, kind, mode, base_project, ${Object.keys(FORK_TEXT).join(', ')}`);
   }
   sets.push('updated = ?');
   vals.push(nowIso(), fork.id);
@@ -62,6 +66,7 @@ async function handlePatch({ request, params }: ApiCtx): Promise<Response> {
 async function handleDelete({ request, params }: ApiCtx): Promise<Response> {
   const user = await requireAdmin(request);
   const fork = await loadForkRow(params.id);
+  await exec('UPDATE devices SET main_fork_id = NULL WHERE main_fork_id = ?', [fork.id]);
   await exec('DELETE FROM repo_devices WHERE fork_id = ?', [fork.id]);
   await exec('UPDATE repo_devices SET via_fork_id = NULL WHERE via_fork_id = ?', [fork.id]);
   // Its lineage stays as an untracked repo of the family tree.

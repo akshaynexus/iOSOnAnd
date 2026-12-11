@@ -791,14 +791,20 @@ const SUPPORT_IN = `(${MAINTAINING_SUPPORT.map((s) => `'${s}'`).join(', ')})`;
 
 /**
  * (device_slug, uid) pairs: every device maintainer. One user per row; the
- * same pair may repeat. Approved device claims, repo maintainers for the
- * repo's own device, and repo maintainers for its supported phones.
+ * same pair may repeat.
+ *   1. Approved explicit device claims (`claims.status = 'approved'`).
+ *   2. Maintainers of the device's admin-selected main repo (`devices.main_fork_id`).
+ *   3. When a device has no `main_fork_id` yet: maintainers of its own fork or
+ *      admin-verified (`primary`/`merged`/`ported`) supporting repos.
+ * Once a device has a `main_fork_id`, secondary/fork repo maintainers do NOT
+ * inherit device status edit rights automatically.
  */
 export const MAINTAINERS_SQL = `
   SELECT device_slug, user_id AS uid FROM claims WHERE status = 'approved'
-  UNION SELECT f.device_slug, rm.user_id AS uid FROM repo_maintainers rm JOIN forks f ON f.id = rm.fork_id WHERE f.device_slug IS NOT NULL
-  UNION SELECT rd.device_slug, rm.user_id AS uid FROM repo_devices rd JOIN repo_maintainers rm ON rm.fork_id = rd.fork_id
-    WHERE rd.support IN ${SUPPORT_IN}`;
+  UNION SELECT d.slug AS device_slug, rm.user_id AS uid FROM devices d JOIN repo_maintainers rm ON rm.fork_id = d.main_fork_id WHERE d.main_fork_id IS NOT NULL
+  UNION SELECT f.device_slug, rm.user_id AS uid FROM repo_maintainers rm JOIN forks f ON f.id = rm.fork_id JOIN devices d ON d.slug = f.device_slug WHERE f.device_slug IS NOT NULL AND d.main_fork_id IS NULL
+  UNION SELECT rd.device_slug, rm.user_id AS uid FROM repo_devices rd JOIN devices d ON d.slug = rd.device_slug JOIN repo_maintainers rm ON rm.fork_id = rd.fork_id
+    WHERE d.main_fork_id IS NULL AND rd.support IN ${SUPPORT_IN}`;
 
 /** Device slugs the user maintains (approved claims, and the phones of repos they maintain), sorted. */
 export async function maintainedSlugs(userId: number): Promise<string[]> {
@@ -919,6 +925,7 @@ export type Os = (typeof OSES)[number];
 export const OS_VERSION_FIELD: Record<Os, string> = { ios: 'ios_version', macos: 'macos_version', tvos: 'tvos_version' };
 export const OS_LABELS: Record<Os, string> = { ios: 'iOS', macos: 'macOS', tvos: 'tvOS' };
 export const FORK_KINDS = ['upstream', 'fork', 'standalone'] as const;
+export const FORK_MODES = ['native', 'emulator', 'emu-nativeboot'] as const;
 export const SUPPORT_LEVELS = ['primary', 'merged', 'ported', 'claimed'] as const;
 export const REPO_CLAIM_STATUSES = ['pending', 'approved', 'rejected', 'expired'] as const;
 export const REPO_CLAIM_METHODS = ['owner', 'proof-file', 'review', 'maintainer', 'admin'] as const;

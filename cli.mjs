@@ -28,11 +28,12 @@ const TOKENS_FILE = path.join(CONFIG_DIR, "tokens.json");
 const LEGACY_TOKEN_FILE = path.join(CONFIG_DIR, "token");
 const STATES = ["works", "broken", "in-progress", "unknown"];
 const CLAIM_STATUSES = ["pending", "approved", "rejected"];
-const SCOPES = ["all", "read", "status:write", "fork:write", "post:write", "media:write"];
+const SCOPES = ["all", "read", "status:write", "fork:write", "post:write", "media:write", "report:write"];
+const FORK_MODES = ["native", "emulator", "emu-nativeboot"];
 const SUPPORT_LEVELS = ["primary", "merged", "ported", "claimed"];
 const RELATIONS = ["fork-of", "derived-from", "ported-from", "uses"];
 const WRITE_COMMANDS = new Set([
-  "status-set", "device-add", "device-set", "fork-add", "fork-sync", "post-add",
+  "status-set", "device-add", "device-set", "fork-add", "fork-sync", "fork-set", "post-add",
   "claim-add", "claim-approve", "claim-reject", "reddit-fetch", "post-set",
   "repo-claim", "repo-add", "repo-support", "repo-lineage", "media-upload", "update", "repo-maintainer-add", "repo-maintainer-remove",
   "feature-add", "feature-set", "feature-remove", "media-link", "gpu-set", "gpu-issue-add", "gpu-issue-set", "gpu-issue-remove", "porting-apply",
@@ -409,8 +410,10 @@ Porting records (UniXNU's device records, as on unixnu.com/devices; no login):
   claim-add <device> [--note TEXT]           ask to maintain a device (any login)
   claim-approve <id>, claim-reject <id>      admin only
   fork-add --repo OWNER/REPO [--device SLUG] [--branch B] [--fork-url URL]
-           [--best-result T] [--ported T] [--fork-only T] [--notes T]
-  fork-sync --repo OWNER/REPO [--device SLUG] --best-result TEXT
+           [--mode native|emulator|emu-nativeboot] [--best-result T] [--ported T] [--fork-only T] [--notes T]
+  fork-sync --repo OWNER/REPO [--device SLUG] [--mode native|emulator|emu-nativeboot] --best-result TEXT
+  fork-set <OWNER/REPO|id> [--mode native|emulator|emu-nativeboot] [--kind upstream|fork|standalone]
+           [--verified fork-claim|reproduced|merged] [--base-project P] [--branch B] [--best-result T] [--notes T]
   post-add --title TEXT --link URL [--published DATE] [--note TEXT] [--image-url URL]
                             admin or any maintainer
   post-set <id> [--image-url URL] [--image-width N] [--image-height N] [--title T] [--note T]
@@ -478,8 +481,9 @@ Media (proof screenshots and clips; images 15 MB, videos 95 MB):
   media-delete <id>         the uploader or an admin
 
 Devices (admin):
-  device-set <slug> [--gpu G] [--base oneios|other] [--ios-version V] [--image-url URL]
+  device-set <slug> [--main-repo OWNER/REPO] [--gpu G] [--base oneios|other] [--ios-version V] [--image-url URL]
              [--image-credit T] [--image-license L] [--image-source-url URL]
+                            --main-repo (admin only; "" clears it): set the main repo for the phone
                             --gpu (a maintainer may set it too): the GPU when the
                             chip table gets it wrong, e.g. --gpu "Adreno 619"
 
@@ -1323,17 +1327,29 @@ async function main() {
     }
     case "fork-add": {
       const repo = str(flags, "repo") || positionals[0];
-      if (!repo) throw usage("usage: fork-add --repo OWNER/REPO [--device SLUG] ...");
-      const b = body(flags, { device_slug: "device", branch: "branch", url: "fork-url", best_result: "best-result", ported: "ported", fork_only: "fork-only", notes: "notes" });
+      if (!repo) throw usage("usage: fork-add --repo OWNER/REPO [--device SLUG] [--mode native|emulator|emu-nativeboot] ...");
+      const b = body(flags, { device_slug: "device", branch: "branch", url: "fork-url", mode: "mode", best_result: "best-result", ported: "ported", fork_only: "fork-only", notes: "notes" });
+      if (b.mode && !FORK_MODES.includes(b.mode)) throw invalid(`--mode must be one of: ${FORK_MODES.join(" | ")}`);
       if (!b.url) b.url = repo.includes("/") ? `https://github.com/${repo}` : repo;
       out(await api("/api/forks", { method: "POST", auth: true, body: { repo, ...b } }));
       return;
     }
     case "fork-sync": {
       const repo = str(flags, "repo") || positionals[0];
-      if (!repo) throw usage("usage: fork-sync --repo OWNER/REPO [--device SLUG] --best-result TEXT");
-      const b = body(flags, { device_slug: "device", best_result: "best-result", ported: "ported", fork_only: "fork-only", notes: "notes" });
+      if (!repo) throw usage("usage: fork-sync --repo OWNER/REPO [--device SLUG] [--mode native|emulator|emu-nativeboot] --best-result TEXT");
+      const b = body(flags, { device_slug: "device", mode: "mode", best_result: "best-result", ported: "ported", fork_only: "fork-only", notes: "notes" });
+      if (b.mode && !FORK_MODES.includes(b.mode)) throw invalid(`--mode must be one of: ${FORK_MODES.join(" | ")}`);
       out(await api("/api/forks/sync", { method: "POST", auth: true, body: { repo, ...b } }));
+      return;
+    }
+    case "fork-set": {
+      const target = positionals[0] || str(flags, "repo");
+      if (!target) throw usage("usage: fork-set <OWNER/REPO|id> [--mode native|emulator|emu-nativeboot] [--kind upstream|fork|standalone] [--verified fork-claim|reproduced|merged] [--base-project P] [--branch B] [--best-result T] [--notes T]");
+      const id = /^\d+$/.test(target) ? target : String((await forkOf(target)).id);
+      const b = body(flags, { mode: "mode", kind: "kind", verified: "verified", base_project: "base-project", branch: "branch", url: "fork-url", best_result: "best-result", ported: "ported", fork_only: "fork-only", notes: "notes" });
+      if (b.mode && !FORK_MODES.includes(b.mode)) throw invalid(`--mode must be one of: ${FORK_MODES.join(" | ")}`);
+      if (!Object.keys(b).length) throw usage("fork-set: give at least one field, e.g. --mode emulator");
+      out(await api(`/api/forks/${id}`, { method: "PATCH", auth: true, body: b }));
       return;
     }
     case "fork-list": {
@@ -1554,12 +1570,12 @@ async function main() {
     }
     case "device-set": {
       const slug = positionals[0];
-      if (!slug) throw usage("usage: device-set <slug> [--gpu G] [--base oneios|other] [--ios-version V] [--image-url URL] [--image-credit T] [--image-license L] [--image-source-url URL]");
-      const map = { gpu: "gpu", base: "base", ios_version: "ios-version", image_url: "image-url", image_credit: "image-credit", image_license: "image-license", image_source_url: "image-source-url", best_result: "best-result", notes: "notes" };
+      if (!slug) throw usage("usage: device-set <slug> [--main-repo OWNER/REPO] [--gpu G] [--base oneios|other] [--ios-version V] [--image-url URL] [--image-credit T] [--image-license L] [--image-source-url URL]");
+      const map = { main_repo: "main-repo", gpu: "gpu", base: "base", ios_version: "ios-version", image_url: "image-url", image_credit: "image-credit", image_license: "image-license", image_source_url: "image-source-url", best_result: "best-result", notes: "notes" };
       const b = {};
       for (const [k, fl] of Object.entries(map)) if (typeof flags[fl] === "string") b[k] = flags[fl];
       if (b.base && !["oneios", "other"].includes(b.base)) throw invalid("--base must be oneios or other");
-      if (!Object.keys(b).length) throw usage("device-set: give at least one field, e.g. --ios-version \"iOS 27\"");
+      if (!Object.keys(b).length) throw usage("device-set: give at least one field, e.g. --main-repo akshaynexus/OneiOS");
       out(await api(`/api/devices/${encodeURIComponent(slug)}`, { method: "PATCH", auth: true, body: b }));
       return;
     }

@@ -11,17 +11,25 @@ export const ONEIOS_REPO = "akshaynexus/OneiOS";
 const SUPPORT_RANK: Record<string, number> = { primary: 0, merged: 1, ported: 2, claimed: 3 };
 const KIND_RANK: Record<string, number> = { upstream: 0, standalone: 1, fork: 2 };
 
+export const MODE_LABELS: Record<string, string> = {
+  native: "Native",
+  emulator: "Emulator",
+  "emu-nativeboot": "Emulator + native boot",
+};
+
 /**
- * Repos that support the device: upstream first; then the phone's own repos
- * (its forks, the ones its maintainers work on) before repos ported in from
- * elsewhere, such as a GPU driver another phone's port shares; then by
+ * Repos that support the device: admin-set main repo first, then upstream,
+ * then the phone's own repos before repos ported in from elsewhere, then by
  * support level.
  */
-export function supportersOf(d: Pick<Device, "supported_by" | "forks" | "repo_kind"> & { slug?: string }): SupportedBy[] {
+export function supportersOf(d: Pick<Device, "supported_by" | "forks" | "repo_kind" | "main_repo"> & { slug?: string }): SupportedBy[] {
   if (Array.isArray(d.supported_by) && d.supported_by.length > 0) {
+    const mainKey = d.main_repo?.toLowerCase() ?? null;
+    const isMain = (s: SupportedBy) => (s.is_main || (mainKey !== null && s.repo.toLowerCase() === mainKey) ? 0 : 1);
     const own = (repo: string) => (d.forks.some((f) => f.repo.toLowerCase() === repo.toLowerCase() && (!d.slug || f.device_slug === d.slug)) ? 0 : 1);
     return [...d.supported_by].sort(
       (a, b) =>
+        isMain(a) - isMain(b) ||
         (a.kind === "upstream" ? 0 : 1) - (b.kind === "upstream" ? 0 : 1) ||
         (a.support === "primary" ? 0 : 1) - (b.support === "primary" ? 0 : 1) ||
         own(a.repo) - own(b.repo) ||
@@ -30,21 +38,24 @@ export function supportersOf(d: Pick<Device, "supported_by" | "forks" | "repo_ki
     );
   }
   const rows: SupportedBy[] = d.forks.map((f) => ({
+    fork_id: f.id,
     repo: f.repo,
     kind: forkKind(f),
+    mode: f.mode ?? "native",
     support: f.verified === "merged" ? "merged" : "claimed",
     via: null,
     note: "",
+    is_main: d.main_repo ? f.repo.toLowerCase() === d.main_repo.toLowerCase() : false,
   }));
   if (d.repo_kind === "home" && !rows.some((r) => r.repo.toLowerCase() === ONEIOS_REPO.toLowerCase())) {
-    rows.unshift({ repo: ONEIOS_REPO, kind: "upstream", support: "primary", via: null, note: "" });
+    rows.unshift({ repo: ONEIOS_REPO, kind: "upstream", mode: "native", support: "primary", via: null, note: "", is_main: true });
   }
   return rows;
 }
 
-/** The repo to show for a device: its first supporter, or null. */
-export function mainRepoOf(d: Pick<Device, "supported_by" | "forks" | "repo_kind"> & { slug?: string }): string | null {
-  return supportersOf(d)[0]?.repo ?? null;
+/** The repo to show for a device: its admin-set main_repo, else its first supporter, or null. */
+export function mainRepoOf(d: Pick<Device, "supported_by" | "forks" | "repo_kind" | "main_repo"> & { slug?: string }): string | null {
+  return d.main_repo || supportersOf(d)[0]?.repo || null;
 }
 
 /** A repo's family label: the API's base_project, else OneiOS for the upstream. */

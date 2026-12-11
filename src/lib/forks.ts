@@ -16,6 +16,7 @@
 import { queryAll, queryFirst, exec } from '@/lib/db';
 import {
   FORK_KINDS,
+  FORK_MODES,
   HttpError,
   SUPPORT_LEVELS,
   canEditDevice,
@@ -82,6 +83,10 @@ export function forkKind(user: UserRow, raw: unknown): string {
   return v;
 }
 
+export function forkMode(raw: unknown): string {
+  return oneOf(FORK_MODES, String(raw ?? 'native'), 'mode');
+}
+
 /** device_slug from a body: undefined when absent, null when explicitly empty. */
 export function forkDevice(body: Record<string, any>): string | null | undefined {
   if (body.device_slug === undefined && body.device === undefined) return undefined;
@@ -118,6 +123,7 @@ export const LINEAGE_RELATIONS = ['fork-of', 'derived-from', 'ported-from', 'use
 
 export type ForkRow = Fork & {
   kind: string;
+  mode?: string;
   base_project: string;
   maintainer_user_id: number | null;
   maintainer_since: string | null;
@@ -125,7 +131,8 @@ export type ForkRow = Fork & {
   m_github_login?: string | null;
 };
 
-export type ForkView = Omit<ForkRow, 'm_display_name' | 'm_github_login'> & {
+export type ForkView = Omit<ForkRow, 'm_display_name' | 'm_github_login' | 'mode'> & {
+  mode: string;
   /** The first maintainer (older clients read this); `maintainers` has them all. */
   maintainer: UserRef | null;
   /** Everyone who maintains the repo (repo_maintainers), longest-standing first. */
@@ -198,6 +205,7 @@ export async function forkViews(rows: ForkRow[]): Promise<ForkView[]> {
   return rows.map(({ m_display_name, m_github_login, ...f }) => ({
     ...f,
     kind: f.kind || 'fork',
+    mode: f.mode || 'native',
     maintainer:
       f.maintainer_user_id != null
         ? { id: f.maintainer_user_id, display_name: m_display_name ?? '', github_login: m_github_login ?? null }
@@ -224,28 +232,36 @@ export async function findForkByRepo(repo: string): Promise<ForkRow | null> {
   return queryFirst<ForkRow>(`${FORK_SELECT} WHERE f.repo = ? COLLATE NOCASE`, [repo]);
 }
 
-/** Device-level view: every repo that supports a device, upstream first. */
+/** Device-level view: every repo that supports a device, main repo first, then upstream/standalone/forks. */
 export interface SupportedBy {
+  fork_id: number;
   repo: string;
   kind: string;
+  mode: string;
   base_project: string;
   support: string;
   via: string | null;
   note: string;
+  is_main: boolean;
 }
 
 export async function supportedBy(slugs: string[]): Promise<Map<string, SupportedBy[]>> {
-  const rows = await inChunks<SupportedBy & { device_slug: string }>(
-    `SELECT rd.device_slug, f.repo, f.kind, f.base_project, rd.support, v.repo AS via, rd.note
-       FROM repo_devices rd JOIN forks f ON f.id = rd.fork_id LEFT JOIN forks v ON v.id = rd.via_fork_id
+  const rows = await inChunks<Omit<SupportedBy, 'is_main'> & { device_slug: string; is_main: number }>(
+    `SELECT rd.device_slug, f.id AS fork_id, f.repo, f.kind, COALESCE(f.mode, 'native') AS mode, f.base_project,
+            rd.support, v.repo AS via, rd.note,
+            CASE WHEN d.main_fork_id = f.id THEN 1 ELSE 0 END AS is_main
+       FROM repo_devices rd
+       JOIN forks f ON f.id = rd.fork_id
+       JOIN devices d ON d.slug = rd.device_slug
+       LEFT JOIN forks v ON v.id = rd.via_fork_id
       WHERE rd.device_slug`,
-    `ORDER BY CASE f.kind WHEN 'upstream' THEN 0 WHEN 'standalone' THEN 1 ELSE 2 END, ${SUPPORT_ORDER}, f.repo`,
+    `ORDER BY is_main DESC, CASE f.kind WHEN 'upstream' THEN 0 WHEN 'standalone' THEN 1 ELSE 2 END, ${SUPPORT_ORDER}, f.repo`,
     slugs,
   );
   const m = new Map<string, SupportedBy[]>();
-  for (const { device_slug, ...r } of rows) {
+  for (const { device_slug, is_main, ...r } of rows) {
     if (!m.has(device_slug)) m.set(device_slug, []);
-    m.get(device_slug)!.push(r);
+    m.get(device_slug)!.push({ ...r, is_main: Boolean(is_main) });
   }
   return m;
 }

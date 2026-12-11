@@ -23,6 +23,7 @@ import {
 } from '@/lib/auth';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { DEVICE_ADMIN_FIELDS, DEVICE_TEXT, deviceField, withDetails } from '@/lib/devices';
+import { findForkByRepo, loadForkRow, normalizeRepo, setSupport } from '@/lib/forks';
 import { appendChangelog } from '@/lib/changelog';
 import type { Device } from '@/lib/types';
 
@@ -71,13 +72,39 @@ async function handlePatch({ request, params }: ApiCtx): Promise<Response> {
     sets.push(`${f} = ?`);
     vals.push(deviceField(body, f));
   }
+  let ensureMainSupport: number | null = null;
+  if (body.main_repo !== undefined || body.main_fork_id !== undefined) {
+    if (!isAdmin(user)) {
+      throw new HttpError(403, 'admin required', 'only an admin sets main_repo or main_fork_id for a device');
+    }
+    if (body.main_repo === null || body.main_repo === '' || body.main_fork_id === null || body.main_fork_id === '') {
+      sets.push('main_fork_id = ?');
+      vals.push(null);
+    } else if (body.main_repo !== undefined) {
+      const norm = normalizeRepo(str(body, 'main_repo', 200));
+      const fork = norm ? await findForkByRepo(norm) : null;
+      if (!fork) throw new HttpError(404, 'unknown fork', 'main_repo must be a tracked repo (OWNER/REPO); add it first');
+      sets.push('main_fork_id = ?');
+      vals.push(fork.id);
+      ensureMainSupport = fork.id;
+    } else {
+      const fork = await loadForkRow(body.main_fork_id);
+      sets.push('main_fork_id = ?');
+      vals.push(fork.id);
+      ensureMainSupport = fork.id;
+    }
+  }
   if (!sets.length) {
-    throw new HttpError(400, 'nothing to update', `send any of: ${[...Object.keys(PATCHABLE), ...Object.keys(DEVICE_TEXT)].join(', ')}`);
+    throw new HttpError(400, 'nothing to update', `send any of: ${[...Object.keys(PATCHABLE), ...Object.keys(DEVICE_TEXT), 'main_repo', 'main_fork_id'].join(', ')}`);
   }
   sets.push('updated = ?');
   vals.push(nowIso(), slug);
   await exec(`UPDATE devices SET ${sets.join(', ')} WHERE slug = ?`, vals);
-  const row = await loadDevice(slug);
+  if (ensureMainSupport != null) {
+    const existing = await queryFirst('SELECT 1 AS ok FROM repo_devices WHERE fork_id = ? AND device_slug = ?', [ensureMainSupport, slug]);
+    if (!existing) await setSupport(ensureMainSupport, slug, 'primary', null, 'set as main repo');
+  }
+  const [row] = await withDetails([await loadDevice(slug)], false);
   await appendChangelog(actorName(user), `device ${slug} updated (${sets.length - 1} field(s))`);
   return json({ device: row });
 }

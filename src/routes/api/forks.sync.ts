@@ -15,6 +15,7 @@ import {
   canEditFork,
   findForkByRepo,
   forkDevice,
+  forkMode,
   forkRepo,
   forkText,
   forkVerified,
@@ -52,6 +53,10 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
       sets.push('verified = ?');
       vals.push(forkVerified(user, body.verified));
     }
+    if (body.mode !== undefined) {
+      sets.push('mode = ?');
+      vals.push(forkMode(body.mode));
+    }
     sets.push('updated = ?');
     vals.push(nowIso(), existing.id);
     await exec(`UPDATE forks SET ${sets.join(', ')} WHERE id = ?`, vals);
@@ -64,9 +69,10 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
   const deviceSlug = sent ?? null;
   const user = await requireDeviceEditor(request, deviceSlug);
   const verified = forkVerified(user, body.verified ?? 'fork-claim');
+  const mode = forkMode(body.mode ?? 'native');
   const ins = await queryFirst<{ id: number }>(
-    `INSERT INTO forks (device_slug, repo, branch, url, best_result, ported, fork_only, verified, notes, updated)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    `INSERT INTO forks (device_slug, repo, branch, url, best_result, ported, fork_only, verified, mode, notes, updated)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     [
       deviceSlug,
       repo,
@@ -76,12 +82,16 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
       forkText(body, 'ported'),
       forkText(body, 'fork_only'),
       verified,
+      mode,
       forkText(body, 'notes'),
       nowIso(),
     ],
   );
   if (!ins) throw new HttpError(500, 'fork creation failed', 'retry');
   await syncOwnSupport({ id: ins.id, device_slug: deviceSlug, kind: 'fork', verified });
+  if (deviceSlug) {
+    await exec('UPDATE devices SET main_fork_id = COALESCE(main_fork_id, ?) WHERE slug = ?', [ins.id, deviceSlug]);
+  }
   await linkLineage({ id: ins.id, repo });
   await appendChangelog(actorName(user), `fork ${repo} added via sync${deviceSlug ? ` for ${deviceSlug}` : ''}`);
   return json({ fork: await forkView(await loadForkRow(ins.id)), created: true }, 201);

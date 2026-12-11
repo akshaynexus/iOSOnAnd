@@ -148,8 +148,18 @@ const SCHEMAS: Record<string, Schema> = {
     ['device_slug', 'device_name', 'support', 'via', 'note'],
   ),
   SupportedBy: obj(
-    { repo: str(), kind: ref('ForkKind'), base_project: str('the repo family label'), support: ref('Support'), via: nullable(str()), note: str() },
-    ['repo', 'kind', 'base_project', 'support', 'via', 'note'],
+    {
+      fork_id: int('the fork id'),
+      repo: str(),
+      kind: ref('ForkKind'),
+      mode: { type: 'string', enum: ['native', 'emulator', 'emu-nativeboot'], description: 'native port, software emulator, or emulator with rooted native boot takeover' },
+      base_project: str('the repo family label'),
+      support: ref('Support'),
+      via: nullable(str()),
+      note: str(),
+      is_main: bool('true when this repo is the admin-selected main repo for the device'),
+    },
+    ['fork_id', 'repo', 'kind', 'mode', 'base_project', 'support', 'via', 'note', 'is_main'],
   ),
   BasedOn: obj(
     {
@@ -397,6 +407,7 @@ const SCHEMAS: Record<string, Schema> = {
     {
       id: int(),
       kind: ref('ForkKind'),
+      mode: { type: 'string', enum: ['native', 'emulator', 'emu-nativeboot'], description: 'native port, software emulator, or emulator with rooted native boot takeover' },
       base_project: str('the family label: OneiOS, ios-sweet, HackiOS, UniXNU, Scion, custom ...; empty when not known'),
       maintainer_user_id: nullable(int()),
       maintainer_since: nullable(str()),
@@ -548,6 +559,7 @@ const SCHEMAS: Record<string, Schema> = {
       verified: ref('Verified'),
       notes: str(undefined, { maxLength: 4000 }),
       kind: { ...ref('ForkKind'), description: 'admin only, except fork' },
+      mode: { type: 'string', enum: ['native', 'emulator', 'emu-nativeboot'], description: 'native port, software emulator, or emulator with rooted native boot takeover' },
       base_project: str('admin only', { maxLength: 64 }),
     },
   ),

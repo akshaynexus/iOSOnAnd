@@ -234,22 +234,33 @@ export async function approveRepoClaim(claim: RepoClaimRow, actor: UserRow, meth
   await addRepoMaintainer(fork.id, claim.user_id, actor.id);
   const updated = await loadForkRow(fork.id);
   if (updated.device_slug !== fork.device_slug) await syncOwnSupport(updated);
-  // The device claim: the repo maintainer maintains the fork's device too.
+  // Default main repo for new/unassigned devices; protect devices that already have a main repo.
   let deviceClaimId: number | null = null;
+  let becameMain = false;
   if (updated.device_slug) {
-    const dc = await queryFirst<{ id: number; status: string }>(
-      "SELECT id, status FROM claims WHERE user_id = ? AND device_slug = ? AND status IN ('pending', 'approved')",
-      [claim.user_id, updated.device_slug],
-    );
-    if (!dc) {
-      const ins = await queryFirst<{ id: number }>(
-        "INSERT INTO claims (user_id, device_slug, note, status, updated) VALUES (?, ?, ?, 'approved', ?) RETURNING id",
-        [claim.user_id, updated.device_slug, `maintainer of ${updated.repo} (repo claim #${claim.id})`, now],
+    const dev = await queryFirst<{ main_fork_id: number | null }>('SELECT main_fork_id FROM devices WHERE slug = ?', [updated.device_slug]);
+    if (dev && dev.main_fork_id == null) {
+      await exec('UPDATE devices SET main_fork_id = ?, updated = ? WHERE slug = ?', [updated.id, now, updated.device_slug]);
+      becameMain = true;
+    }
+    const isMainRepo = becameMain || dev?.main_fork_id === updated.id;
+    // Only auto-approve device status rights when this repo IS the device's main repo (or an admin approved it).
+    // Secondary/fork repos on a device that already has a main repo stay secondary and cannot overwrite device statuses.
+    if (isMainRepo || isAdmin(actor)) {
+      const dc = await queryFirst<{ id: number; status: string }>(
+        "SELECT id, status FROM claims WHERE user_id = ? AND device_slug = ? AND status IN ('pending', 'approved')",
+        [claim.user_id, updated.device_slug],
       );
-      deviceClaimId = ins?.id ?? null;
-    } else if (dc.status === 'pending') {
-      await exec("UPDATE claims SET status = 'approved', updated = ? WHERE id = ?", [now, dc.id]);
-      deviceClaimId = dc.id;
+      if (!dc) {
+        const ins = await queryFirst<{ id: number }>(
+          "INSERT INTO claims (user_id, device_slug, note, status, updated) VALUES (?, ?, ?, 'approved', ?) RETURNING id",
+          [claim.user_id, updated.device_slug, `maintainer of ${updated.repo} (repo claim #${claim.id})`, now],
+        );
+        deviceClaimId = ins?.id ?? null;
+      } else if (dc.status === 'pending') {
+        await exec("UPDATE claims SET status = 'approved', updated = ? WHERE id = ?", [now, dc.id]);
+        deviceClaimId = dc.id;
+      }
     }
   }
   if (deviceClaimId) await exec('UPDATE repo_claims SET device_claim_id = ? WHERE id = ?', [deviceClaimId, claim.id]);

@@ -15,7 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, NativeSelect } from "@/components/Field";
 import { useAction } from "@/components/useAction";
-import { VERIFIED, addFork, updateFork, type Fork, type Verified } from "@/lib/client";
+import { MODE_LABELS } from "@/components/repoInfo";
+import { FORK_MODES, VERIFIED, addFork, updateFork, type Fork, type ForkMode, type Verified } from "@/lib/client";
 
 /** Add a fork to a device, or edit one (`fork` given). Editors only. */
 export function ForkDialog({ deviceSlug, fork }: { deviceSlug: string; fork?: Fork }) {
@@ -27,11 +28,12 @@ export function ForkDialog({ deviceSlug, fork }: { deviceSlug: string; fork?: Fo
   const [url, setUrl] = useState(fork?.url ?? "");
   const [bestResult, setBestResult] = useState(fork?.best_result ?? "");
   const [verified, setVerified] = useState<Verified>(fork?.verified ?? "fork-claim");
+  const [mode, setMode] = useState<ForkMode>((FORK_MODES.includes(fork?.mode as ForkMode) ? (fork?.mode as ForkMode) : "native"));
   const [notes, setNotes] = useState(fork?.notes ?? "");
   const idp = fork ? `fork-${fork.id}` : `fork-new-${deviceSlug}`;
 
   const [save, saving] = useAction(async () => {
-    const fields = { branch, url: url.trim(), best_result: bestResult, verified, notes };
+    const fields = { branch, url: url.trim(), best_result: bestResult, verified, mode, notes };
     if (fork) {
       await updateFork(fork.id, fields);
       toast.success(`${fork.repo} saved`);
@@ -49,6 +51,7 @@ export function ForkDialog({ deviceSlug, fork }: { deviceSlug: string; fork?: Fo
       setUrl("");
       setBestResult("");
       setVerified("fork-claim");
+      setMode("native");
       setNotes("");
     }
     setOpen(false);
@@ -116,6 +119,23 @@ export function ForkDialog({ deviceSlug, fork }: { deviceSlug: string; fork?: Fo
               {VERIFIED.map((v) => (
                 <option key={v} value={v}>
                   {v}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field
+            id={`${idp}-mode`}
+            label="Mode"
+            hint="Native port, software emulator, or emulator with rooted native boot takeover"
+          >
+            <NativeSelect
+              id={`${idp}-mode`}
+              value={mode}
+              onChange={(e) => setMode(e.target.value as ForkMode)}
+            >
+              {FORK_MODES.map((m) => (
+                <option key={m} value={m}>
+                  {MODE_LABELS[m] ?? m}
                 </option>
               ))}
             </NativeSelect>
