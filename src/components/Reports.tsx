@@ -52,7 +52,13 @@ export function ReportItem({ report }: { report: Report }) {
         ) : (
           <span className="shrink-0 text-muted-foreground">{report.device_model || "report"}</span>
         )}
-        <span className="min-w-0 flex-1 truncate">{reportTitle(report)}</span>
+        <Link
+          to="/reports/$id"
+          params={{ id: String(report.id) }}
+          className="min-w-0 flex-1 truncate underline-offset-4 hover:underline"
+        >
+          {reportTitle(report)}
+        </Link>
         <ReportState state={report.issue_state} />
         {issue ? <span className="text-sm text-muted-foreground">{issue}</span> : null}
         <time dateTime={report.created_at} className="shrink-0 text-xs text-muted-foreground" suppressHydrationWarning>

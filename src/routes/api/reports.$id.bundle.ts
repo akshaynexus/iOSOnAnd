@@ -9,7 +9,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { requireAdmin } from '@/lib/auth';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { mediaBucket } from '@/lib/media';
-import { loadReport } from '@/lib/reports';
+import { bundleContentType, bundleFilename, loadReport } from '@/lib/reports';
 
 function notFound(): Response {
   return new Response('not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
@@ -18,6 +18,7 @@ function notFound(): Response {
 async function handleGet({ request, params }: ApiCtx): Promise<Response> {
   await requireAdmin(request);
   const row = await loadReport(params.id);
+  if (!row.bundle_key) return notFound();
   const bucket = mediaBucket();
   const meta = await bucket.head(row.bundle_key);
   if (!meta) return notFound();
@@ -26,10 +27,10 @@ async function handleGet({ request, params }: ApiCtx): Promise<Response> {
   return new Response(obj.body, {
     status: 200,
     headers: {
-      'content-type': 'application/gzip',
+      'content-type': bundleContentType(row.bundle_key),
       'content-length': String(meta.size),
       'x-bundle-sha256': row.bundle_sha256,
-      'content-disposition': `attachment; filename="report-${row.id}.gz"`,
+      'content-disposition': `attachment; filename="${bundleFilename(row.id, row.bundle_key)}"`,
       'cache-control': 'no-store',
     },
   });

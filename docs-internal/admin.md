@@ -25,6 +25,7 @@ or that saved login.
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | the GitHub OAuth App for "Continue with GitHub" (callback `<PUBLIC_URL>/api/auth/github/callback`) |
 | `GITHUB_REPORTS_TOKEN` | a fine-grained PAT with Issues read and write on `akshaynexus/OneiOS` only: creates the app reports' issues (see below) |
 | `REPORTS_IP_SALT` | the salt in `reports.ip_hash` (the per-IP report rate limit); the raw IP is never stored. Falls back to `PASSWORD_PEPPER` |
+| `REPORTS_PER_KEY_PER_DAY` | optional override for the per-key 24 h report quota (default `200`, for a shared app key) |
 | `MAIL_FROM`, `PUBLIC_URL` | password-reset mail sender and the site's origin |
 | `RATE_LIMITS` | `off` turns the rate limits off (tests) |
 

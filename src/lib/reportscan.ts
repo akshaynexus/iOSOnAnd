@@ -17,6 +17,116 @@ export const REPORT_TEXT_MAX = 2000; // works / broken / changed
 export const REPORT_FIELD_MAX = 120; // app_version, runtime_version, device_model
 export const SETTINGS_MAX_LINES = 64;
 export const SETTINGS_LINE_MAX = 120;
+export const ZIP_MAX_ENTRIES = 256;
+
+export type BundleFormat = 'zip' | 'gzip';
+
+/** Detect the archive format from magic bytes: ZIP (50 4b 03 04) or gzip (1f 8b). */
+export function detectBundleFormat(bytes: Uint8Array): BundleFormat | null {
+  if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
+    return 'zip';
+  }
+  if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+    return 'gzip';
+  }
+  return null;
+}
+
+export interface ZipEntry {
+  name: string;
+  method: number;
+  data: Uint8Array;
+  uncompressedSize: number;
+}
+
+/**
+ * Parse a ZIP archive via its Central Directory (dependency-free, works in
+ * Workers and Bun). Supports stored (0) and deflate (8) members, matching
+ * `oneios-tool log bundle`. Throws on truncated, malformed or oversized archives.
+ */
+export function extractZipEntries(zip: Uint8Array): ZipEntry[] {
+  if (zip.length < 22) throw new Error('zip archive is too short');
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  // Locate End of Central Directory (0x06054b50), scanning backward up to 64 KiB comment.
+  const minEocd = Math.max(0, zip.length - 65557);
+  let eocd = -1;
+  for (let i = zip.length - 22; i >= minEocd; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error('missing zip end-of-central-directory');
+  const totalEntries = view.getUint16(eocd + 10, true);
+  const cdSize = view.getUint32(eocd + 12, true);
+  const cdOffset = view.getUint32(eocd + 16, true);
+  if (totalEntries > ZIP_MAX_ENTRIES) {
+    throw new Error(`zip has too many entries (${totalEntries} > ${ZIP_MAX_ENTRIES})`);
+  }
+  if (cdOffset + cdSize > eocd) {
+    throw new Error('zip central directory exceeds archive bounds');
+  }
+  const dec = new TextDecoder('utf-8', { fatal: false });
+  const entries: ZipEntry[] = [];
+  let pos = cdOffset;
+  for (let i = 0; i < totalEntries; i++) {
+    if (pos + 46 > cdOffset + cdSize) throw new Error('truncated zip central directory entry');
+    if (view.getUint32(pos, true) !== 0x02014b50) throw new Error('bad zip central directory signature');
+    const method = view.getUint16(pos + 10, true);
+    const compressedSize = view.getUint32(pos + 20, true);
+    const uncompressedSize = view.getUint32(pos + 24, true);
+    const nameLen = view.getUint16(pos + 28, true);
+    const extraLen = view.getUint16(pos + 30, true);
+    const commentLen = view.getUint16(pos + 32, true);
+    const localOffset = view.getUint32(pos + 42, true);
+    const entryEnd = pos + 46 + nameLen + extraLen + commentLen;
+    if (entryEnd > cdOffset + cdSize) throw new Error('zip entry metadata out of bounds');
+    const name = dec.decode(zip.subarray(pos + 46, pos + 46 + nameLen));
+    pos = entryEnd;
+
+    if (name.endsWith('/') || (compressedSize === 0 && uncompressedSize === 0)) continue;
+    if (method !== 0 && method !== 8) {
+      throw new Error(`unsupported zip compression method ${method}`);
+    }
+    if (localOffset + 30 > zip.length || view.getUint32(localOffset, true) !== 0x04034b50) {
+      throw new Error('bad zip local file header');
+    }
+    const localNameLen = view.getUint16(localOffset + 26, true);
+    const localExtraLen = view.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    if (dataStart + compressedSize > zip.length) {
+      throw new Error('zip member data out of bounds');
+    }
+    entries.push({
+      name,
+      method,
+      data: zip.subarray(dataStart, dataStart + compressedSize),
+      uncompressedSize,
+    });
+  }
+  return entries;
+}
+
+/** Match a reported device_model (e.g. "SM-S928B (e3q)") against tracked devices' model strings. */
+export function matchDeviceSlug(
+  deviceModel: string,
+  devices: ReadonlyArray<{ slug: string; model: string | null }>,
+): string | null {
+  const haystack = deviceModel.trim().toUpperCase();
+  if (!haystack) return null;
+  let best: { slug: string; len: number } | null = null;
+  for (const d of devices) {
+    if (!d.model) continue;
+    for (const raw of d.model.split(/[/,\s]+/)) {
+      const token = raw.trim().toUpperCase();
+      if (token.length < 4) continue;
+      if (haystack.includes(token) && (!best || token.length > best.len)) {
+        best = { slug: d.slug, len: token.length };
+      }
+    }
+  }
+  return best?.slug ?? null;
+}
 
 /* ------------------------------------------------------------------ */
 /* Field parsing (multipart text fields are strings)                   */
@@ -133,6 +243,68 @@ export function scanBundleText(text: string): ScanCategory[] {
     const r = scanChunk(text.slice(i, i + step), carry);
     for (const h of r.hits) hits.add(h);
     carry = r.carry;
+  }
+  return [...hits];
+}
+
+/** Stream-decompress and scan a single raw stream (gzip or deflate-raw). */
+async function scanStream(
+  bytes: Uint8Array,
+  encoding: 'gzip' | 'deflate-raw',
+  hits: Set<ScanCategory>,
+  budget: { scanned: number },
+): Promise<void> {
+  const stream = new Blob([bytes as unknown as BlobPart]).stream().pipeThrough(new DecompressionStream(encoding));
+  const dec = new TextDecoder('utf-8', { fatal: false });
+  let carry = '';
+  const reader = stream.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      budget.scanned += value.length;
+      const r = scanChunk(dec.decode(value, { stream: true }), carry);
+      for (const h of r.hits) hits.add(h);
+      carry = r.carry;
+      if (budget.scanned >= REPORT_SCAN_CHARS_MAX) break;
+    }
+    const tail = dec.decode();
+    if (tail) {
+      const r = scanChunk(tail, carry);
+      for (const h of r.hits) hits.add(h);
+    }
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      /* already closed */
+    }
+  }
+}
+
+/**
+ * Decompress a ZIP or gzip bundle and scan its text members (capped at
+ * REPORT_SCAN_CHARS_MAX bytes) for surviving identifiers. Throws on corrupt
+ * archives so the caller can return 415.
+ */
+export async function scanBundleArchive(bytes: Uint8Array, format: BundleFormat): Promise<ScanCategory[]> {
+  const hits = new Set<ScanCategory>();
+  const budget = { scanned: 0 };
+  if (format === 'gzip') {
+    await scanStream(bytes, 'gzip', hits, budget);
+    return [...hits];
+  }
+  const entries = extractZipEntries(bytes);
+  const dec = new TextDecoder('utf-8', { fatal: false });
+  for (const entry of entries) {
+    if (budget.scanned >= REPORT_SCAN_CHARS_MAX) break;
+    if (entry.method === 0) {
+      const slice = entry.data.subarray(0, Math.max(0, REPORT_SCAN_CHARS_MAX - budget.scanned));
+      budget.scanned += slice.length;
+      for (const h of scanBundleText(dec.decode(slice))) hits.add(h);
+    } else {
+      await scanStream(entry.data, 'deflate-raw', hits, budget);
+    }
   }
   return [...hits];
 }

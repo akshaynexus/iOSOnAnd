@@ -146,21 +146,26 @@ curl -X POST "$BASE/api/reports" -H "authorization: Bearer $TOKEN" \
   -F works="boot, touch" -F broken="Wi-Fi never associates" \
   -F app_version=1.4 -F device_slug=s24-ultra \
   -F settings='["wifi.on=true"]' -F redactions='{"serial": 12}' \
-  -F file=@bundle.tgz
-curl -H "authorization: Bearer $ADMIN_TOKEN" "$BASE/api/reports/12/bundle" -o bundle.gz   # admin only
+  -F file=@bundle.zip
+curl -X POST "$BASE/api/reports" -H "authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"broken":"Wi-Fi never associates","app_version":"1.4","device_model":"SM-S928B"}'
+curl -H "authorization: Bearer $ADMIN_TOKEN" "$BASE/api/reports/12/bundle" -o bundle.zip  # admin only
 ```
 
-`POST` is multipart with the text fields **before** the file part: `works`, `broken`, `changed`
-(2000 characters each), `app_version`, `runtime_version`, `device_model` (120 each),
-`device_slug` (must be a tracked phone), `settings` (a JSON array of switch lines, 64 x 120) and
-`redactions` (a JSON object of per-type counts of what the app removed), then `file`, the gzipped
-log bundle (gzip magic required, 32 MiB max). The server decompresses and scans the bundle for
-surviving identifiers — Luhn-valid 15/16-digit runs, `SerialNumber:`-style key/value lines with
-long values, 40-hex words — and answers 422 naming the categories when one is found (the value
-is never echoed): redact first. Rate limit: 10 reports per key per 24 h and 3 per IP per hour
-(429 with `Retry-After`). The answer is 201 with the report when the GitHub issue was created,
-202 with a `warning` when it was not (the report is stored with `issue_state: "unknown"` and a
-later sync attaches it).
+`POST` accepts `multipart/form-data` (text fields **before** the optional `file` part) or
+`application/json` (text-only report without logs): `works`, `broken`, `changed` (2000 characters
+each), `app_version`, `runtime_version`, `device_model` (120 each), `device_slug` (must be a tracked
+phone; matched from `device_model` when omitted), `settings` (a JSON array of switch lines, 64 x
+120) and `redactions` (a JSON object of per-type counts of what the app removed), then optional
+`file`, the zip (`PK\x03\x04`, from `oneios-tool log bundle`) or gzip (`1f 8b`) log bundle (32 MiB
+max). When `file` is omitted, at least one of `works`, `broken`, or `changed` is required. The
+server decompresses and scans the bundle for surviving identifiers — Luhn-valid 15/16-digit runs,
+`SerialNumber:`-style key/value lines with long values, 40-hex words — and answers 422 naming the
+categories when one is found (the value is never echoed): redact first. Rate limit: 200 reports per
+key per 24 h and 3 per IP per hour (429 with `Retry-After`). The answer is 201 with the report when
+the GitHub issue was created, 202 with a `warning` when it was not (the report is stored with
+`issue_state: "unknown"` and a later sync attaches it).
 
 ## Posts
 

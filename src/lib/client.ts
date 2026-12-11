@@ -1104,10 +1104,19 @@ export interface Report {
   app_version: string;
   runtime_version: string;
   broken_excerpt: string;
+  has_bundle: boolean;
   issue_state: ReportIssueState;
   issue_url: string;
   issue_number: number | null;
   created_at: string;
+}
+
+export interface ReportDetail extends Report {
+  works: string;
+  broken: string;
+  changed: string;
+  settings: string[];
+  redactions: Record<string, number>;
 }
 
 export function listReports(
@@ -1139,6 +1148,23 @@ export const loadReportsPage = createServerFn({ method: "GET" })
     );
     if (!res.ok) return { reports: [], total: 0, next: null };
     return { ...res.data, ...(data.device ? { device: data.device } : {}) };
+  });
+
+/** One app report for /reports/$id (SSR loader; no bundle). */
+export const loadReportPage = createServerFn({ method: "GET" })
+  .validator((input: unknown) => {
+    const v = (input ?? {}) as { id?: unknown };
+    return { id: typeof v.id === "string" ? v.id : "" };
+  })
+  .handler(async ({ data }): Promise<{ report: ReportDetail | null }> => {
+    if (!/^\d{1,15}$/.test(data.id)) return { report: null };
+    const res = await serverGet<{ report: ReportDetail }>(
+      import("@/routes/api/reports.$id"),
+      `/api/reports/${data.id}`,
+      { id: data.id },
+    );
+    if (!res.ok) return { report: null };
+    return { report: res.data.report };
   });
 
 

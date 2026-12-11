@@ -6,13 +6,13 @@
 import { queryFirst, exec } from '@/lib/db';
 import { HttpError, env, nowIso, sha256Hex } from '@/lib/auth';
 import { clientIp, rateLimitsOff } from '@/lib/ratelimit';
-import { mapIssueState, type IssueState } from '@/lib/reportscan';
+import { mapIssueState, type BundleFormat, type IssueState } from '@/lib/reportscan';
 
 /** The repo app reports are filed against. */
 export const REPORTS_REPO = 'akshaynexus/OneiOS';
-/** Re-file limits: per key 10/24 h, per caller IP 3/h (D1 counters on the
- * reports table itself; no new table, no dependency). */
-export const REPORTS_PER_KEY_PER_DAY = 10;
+/** Re-file limits: per key 200/24 h (shared app key), per caller IP 3/h
+ * (D1 counters on the reports table itself; no new table, no dependency). */
+export const REPORTS_PER_KEY_PER_DAY = 200;
 export const REPORTS_PER_IP_PER_HOUR = 3;
 
 export interface ReportRow {
@@ -50,6 +50,7 @@ export interface Report {
   app_version: string;
   runtime_version: string;
   broken_excerpt: string;
+  has_bundle: boolean;
   issue_state: IssueState;
   issue_url: string;
   issue_number: number | null;
@@ -78,6 +79,7 @@ export function mapReport(r: ReportRow, excerptOf: (t: string) => string): Repor
     app_version: r.app_version,
     runtime_version: r.runtime_version,
     broken_excerpt: excerptOf(r.broken),
+    has_bundle: Boolean(r.bundle_key),
     issue_state: storedIssueState(r.issue_state),
     issue_url: r.issue_url,
     issue_number: r.issue_number,
@@ -128,20 +130,28 @@ function tooMany(hint: string, retryAfter: number): HttpError {
   return new HttpError(429, 'rate limited', hint, { 'retry-after': String(Math.max(1, retryAfter)) });
 }
 
+function keyPerDayLimit(): number {
+  const raw = env('REPORTS_PER_KEY_PER_DAY');
+  const parsed = raw ? Number.parseInt(raw, 10) : NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : REPORTS_PER_KEY_PER_DAY;
+}
+
 /**
- * The report quota, checked before the bundle is read: 10 per key per 24 h
- * and 3 per caller IP per hour. Counted from the reports rows themselves
- * (indexed), so no new table and no binding are needed.
+ * The report quota, checked before the bundle is read: 200 per key per 24 h
+ * (overrideable via REPORTS_PER_KEY_PER_DAY) and 3 per caller IP per hour.
+ * Counted from the reports rows themselves (indexed), so no new table and no
+ * binding are needed.
  */
 export async function checkReportRate(keyId: number | null, ipHash: string): Promise<void> {
   if (rateLimitsOff()) return; // local test runs (RATE_LIMITS=off), like the other limits
   const now = Date.now();
   if (keyId != null) {
+    const limit = keyPerDayLimit();
     const since = new Date(now - 24 * 3600 * 1000).toISOString();
     const n = await queryFirst<{ n: number }>('SELECT COUNT(*) AS n FROM reports WHERE key_id = ? AND created_at > ?', [keyId, since]);
-    if (Number(n?.n ?? 0) >= REPORTS_PER_KEY_PER_DAY) {
+    if (Number(n?.n ?? 0) >= limit) {
       throw tooMany(
-        `up to ${REPORTS_PER_KEY_PER_DAY} reports per key per 24 h; retry later or use another key`,
+        `up to ${limit} reports per key per 24 h; retry later or use another key`,
         24 * 3600,
       );
     }
@@ -192,6 +202,7 @@ export interface IssueBodyInput {
   changed: string;
   settings: string[];
   redactions: Record<string, number>;
+  hasBundle: boolean;
   reportUrl: string;
 }
 
@@ -217,12 +228,15 @@ export function issueBody(input: IssueBodyInput): string {
   const redactionLine = redacted.length
     ? redacted.map(([k, n]) => `${k}: ${n}`).join(', ')
     : 'the app reported no redaction counts';
+  const bundleNote = input.hasBundle
+    ? `Redactions applied by the app before upload (${redactionLine}). The log bundle is stored on the tracker and is downloadable only by a tracker admin; it is never public.\n`
+    : 'No log bundle was attached to this report.\n';
   return [
     section('Broken', input.broken),
     section('Works', input.works),
     section('Changed', input.changed),
     `## Environment\n\n${env.join('\n')}\n`,
-    `Redactions applied by the app before upload (${redactionLine}). The log bundle is stored on the tracker and is downloadable only by a tracker admin; it is never public.\n`,
+    bundleNote,
     `Report: ${input.reportUrl}`,
   ].join('\n');
 }
@@ -311,8 +325,16 @@ export async function syncReportIssue(r: ReportRow): Promise<ReportRow> {
 
 /** The private R2 key of a bundle: prefix reports/, under the MEDIA bucket
  * but never served by the public /media/<key> route (it refuses the prefix). */
-export function bundleKey(stamp: string, random: string): string {
-  return `reports/${stamp}-${random}.gz`;
+export function bundleKey(stamp: string, random: string, format: BundleFormat = 'zip'): string {
+  return `reports/${stamp}-${random}.${format === 'zip' ? 'zip' : 'gz'}`;
+}
+
+export function bundleContentType(key: string): string {
+  return key.endsWith('.zip') ? 'application/zip' : 'application/gzip';
+}
+
+export function bundleFilename(id: number, key: string): string {
+  return key.endsWith('.zip') ? `report-${id}.zip` : `report-${id}.gz`;
 }
 
 /** Count the reports (used by GET /api/reports and tests). */

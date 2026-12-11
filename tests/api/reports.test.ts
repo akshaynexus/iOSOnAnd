@@ -15,7 +15,17 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { luhnValid, mapIssueState, parseRedactions, parseSettings, scanBundleText } from '../../src/lib/reportscan';
+import {
+  detectBundleFormat,
+  extractZipEntries,
+  luhnValid,
+  mapIssueState,
+  matchDeviceSlug,
+  parseRedactions,
+  parseSettings,
+  scanBundleArchive,
+  scanBundleText,
+} from '../../src/lib/reportscan';
 import { scopeFor, scopeAllows } from '../../src/lib/scopes';
 import { bucketFor } from '../../src/lib/ratebuckets';
 
@@ -64,6 +74,105 @@ describe('identifier scan', () => {
   test('plain log text passes clean', () => {
     const text = 'xnuhost: boot 12.4s\nframe: 58 fps median\ntouch: 6/6 zones\nwifi: joins WPA2, 80 Mbit/s';
     expect(scanBundleText(text)).toEqual([]);
+  });
+});
+
+/** Minimal deflated ZIP builder matching oneios-tool log bundle (PK\x03\x04 + deflate + CD + EOCD). */
+function makeZip(entries: Array<{ name: string; text: string }>): Uint8Array {
+  const enc = new TextEncoder();
+  const localParts: Uint8Array[] = [];
+  const cdParts: Uint8Array[] = [];
+  let offset = 0;
+
+  for (const e of entries) {
+    const nameBytes = enc.encode(e.name);
+    const raw = enc.encode(e.text);
+    const packed = Bun.deflateSync(raw);
+    const crc = Number(Bun.hash.crc32(raw)) >>> 0;
+
+    const lh = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0x0800, true);
+    lv.setUint16(8, 8, true); // deflate
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, packed.length, true);
+    lv.setUint32(22, raw.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lh.set(nameBytes, 30);
+    localParts.push(lh, packed);
+
+    const cd = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(cd.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, (3 << 8) | 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 8, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, packed.length, true);
+    cv.setUint32(24, raw.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint32(42, offset, true);
+    cd.set(nameBytes, 46);
+    cdParts.push(cd);
+
+    offset += lh.length + packed.length;
+  }
+
+  const cdSize = cdParts.reduce((n, p) => n + p.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, offset, true);
+
+  const total = offset + cdSize + eocd.length;
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const p of [...localParts, ...cdParts, eocd]) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+describe('bundle archive detection and zip scan', () => {
+  test('detectBundleFormat recognizes zip and gzip magic bytes', () => {
+    expect(detectBundleFormat(makeZip([{ name: 'summary.txt', text: 'ok' }]))).toBe('zip');
+    expect(detectBundleFormat(Bun.gzipSync(new TextEncoder().encode('ok')))).toBe('gzip');
+    expect(detectBundleFormat(new TextEncoder().encode('plain text'))).toBeNull();
+  });
+
+  test('scanBundleArchive extracts and scans deflated zip members', async () => {
+    const clean = makeZip([
+      { name: 'report.md', text: '### What works\nboot, touch\n' },
+      { name: 'xnuhost-session.log', text: 'frame: 60 fps\nserial: [serial:1]\n' },
+    ]);
+    expect(extractZipEntries(clean).map((e) => e.name)).toEqual(['report.md', 'xnuhost-session.log']);
+    expect(await scanBundleArchive(clean, 'zip')).toEqual([]);
+
+    const dirty = makeZip([
+      { name: 'summary.txt', text: 'ok\n' },
+      { name: 'xnuhost-session.log', text: `modem imei ${IMEI} ok\n` },
+    ]);
+    expect(await scanBundleArchive(dirty, 'zip')).toContain('luhn-digit-run');
+
+    await expect(scanBundleArchive(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0]), 'zip')).rejects.toThrow();
+  });
+
+  test('matchDeviceSlug resolves model prefixes to tracked device slugs', () => {
+    const catalog = [
+      { slug: 's24-ultra', model: 'SM-S928' },
+      { slug: 's25-ultra', model: 'SM-S938' },
+      { slug: 's26', model: 'SM-S941/SM-S942/SC-51G' },
+    ];
+    expect(matchDeviceSlug('SM-S928B (e3q)', catalog)).toBe('s24-ultra');
+    expect(matchDeviceSlug('SC-51G', catalog)).toBe('s26');
+    expect(matchDeviceSlug('UnknownPhone 9000', catalog)).toBeNull();
   });
 });
 
@@ -343,6 +452,61 @@ describe('app reports (tracker)', () => {
     // The public media route never serves report bundles.
     const viaMedia = await call('GET', `/media/reports/${reportId}.gz`);
     expect(viaMedia.status).toBe(404);
+  });
+
+  test('a clean zip bundle (oneios-tool log bundle format) is stored and downloads as application/zip', async () => {
+    const form = reportForm({ redactions: '{"serial": 4, "imei": 1}' });
+    const zipBytes = makeZip([
+      { name: 'report.md', text: '### What works\nboot, touch\n' },
+      { name: 'xnuhost-session.log', text: 'frame: 120 fps\n[imei:1]\n' },
+    ]);
+    form.set('file', new Blob([zipBytes as unknown as BlobPart], { type: 'application/zip' }), 'oneios-bug-report.zip');
+    const r = await call('POST', '/api/reports', { who: user, form });
+    expect([201, 202]).toContain(r.status);
+    expect(r.body.report.has_bundle).toBe(true);
+    expect(r.body.report.redactions).toEqual({ serial: 4, imei: 1 });
+    const zipReportId = r.body.report.id as number;
+
+    const dl = await call('GET', `/api/reports/${zipReportId}/bundle`, { who: admin, binary: true });
+    expect(dl.status).toBe(200);
+    expect(dl.bytes![0]).toBe(0x50);
+    expect(dl.bytes![1]).toBe(0x4b);
+    expect(dl.headers.get('content-type')).toContain('zip');
+    expect(dl.headers.get('content-disposition')).toContain(`report-${zipReportId}.zip`);
+    expect(dl.headers.get('x-bundle-sha256')).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test('a zip bundle with a surviving IMEI is 422 and never echoes the value', async () => {
+    const form = reportForm();
+    const dirtyZip = makeZip([{ name: 'xnuhost-session.log', text: `leaked ${IMEI}\n` }]);
+    form.set('file', new Blob([dirtyZip as unknown as BlobPart], { type: 'application/zip' }), 'dirty.zip');
+    const r = await call('POST', '/api/reports', { who: user, form });
+    expect(r.status).toBe(422);
+    expect(JSON.stringify(r.body)).toContain('luhn-digit-run');
+    expect(JSON.stringify(r.body)).not.toContain(IMEI);
+  });
+
+  test('text-only JSON report (no bundle) stores with has_bundle=false and auto-matches device_slug', async () => {
+    const empty = await call('POST', '/api/reports', { who: user, body: { app_version: '1.4-test' } });
+    expect(empty.status).toBe(400);
+
+    const r = await call('POST', '/api/reports', {
+      who: user,
+      body: {
+        works: 'boot, display',
+        broken: 'Audio stutters on wake',
+        app_version: '1.4-test',
+        runtime_version: '0.1.72',
+        device_model: 'SM-S928B (e3q)',
+        settings: ['display-hz=120'],
+      },
+    });
+    expect([201, 202]).toContain(r.status);
+    expect(r.body.report.has_bundle).toBe(false);
+    expect(r.body.report.device_slug).toBe('s24-ultra');
+
+    const dl = await call('GET', `/api/reports/${r.body.report.id}/bundle`, { who: admin });
+    expect(dl.status).toBe(404);
   });
 
   test('the fourth report from one IP within the hour is 429', async () => {
