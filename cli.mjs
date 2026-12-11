@@ -1601,7 +1601,7 @@ async function main() {
     case "report-get": {
       const id = positionals[0];
       if (!id || !/^\d+$/.test(id)) throw usage("usage: report-get <id>");
-      out(await api(`/api/reports/${id}`));
+      out(await api(`/api/reports/${id}`, { auth: Boolean(readToken()) }));
       return;
     }
     case "report-bundle": {

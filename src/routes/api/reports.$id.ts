@@ -5,14 +5,16 @@
 // signal); a failed fetch leaves the row as it is. -> {report}.
 
 import { createFileRoute } from '@tanstack/react-router';
-import { json } from '@/lib/auth';
+import { authInfo, isAdmin, json } from '@/lib/auth';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { excerpt } from '@/lib/reportscan';
 import { loadReport, mapReportDetail, syncReportIssue } from '@/lib/reports';
 
-async function handleGet({ params }: ApiCtx): Promise<Response> {
+async function handleGet({ request, params }: ApiCtx): Promise<Response> {
   const row = await syncReportIssue(await loadReport(params.id));
-  return json({ report: mapReportDetail(row, (t) => excerpt(t)) });
+  const { user } = await authInfo(request);
+  const admin = !!user && isAdmin(user);
+  return json({ report: mapReportDetail(row, (t) => excerpt(t), admin) });
 }
 
 export const Route = createFileRoute('/api/reports/$id')({

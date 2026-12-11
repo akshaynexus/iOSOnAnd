@@ -1,10 +1,12 @@
 // /reports/$id — one public app report (metadata + texts + GitHub issue link).
 // Never links or exposes the private log bundle.
+import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useAuth } from "@/components/auth";
 import { RouteError, RoutePending } from "@/components/Page";
 import { ReportState } from "@/components/Reports";
 import { TelemetryCard } from "@/components/ReportTelemetry";
-import { loadReportPage } from "@/lib/client";
+import { loadReportPage, type ReportDetail } from "@/lib/client";
 import { seo } from "@/lib/seo";
 import { relativeTime } from "@/lib/utils";
 
@@ -22,7 +24,23 @@ export const Route = createFileRoute("/reports/$id")({
 });
 
 function ReportDetailPage() {
-  const { report } = Route.useLoaderData();
+  const { report: initial } = Route.useLoaderData();
+  const { user } = useAuth();
+  const [adminReport, setAdminReport] = useState<ReportDetail | null>(null);
+  useEffect(() => {
+    if (!initial || !user?.is_admin) return;
+    let live = true;
+    fetch(`/api/reports/${initial.id}`, { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: any) => {
+        if (live && d?.report) setAdminReport(d.report as ReportDetail);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [initial?.id, user?.is_admin]);
+  const report = adminReport ?? initial;
   if (!report) {
     return (
       <div className="flex flex-col gap-3">

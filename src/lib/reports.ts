@@ -92,7 +92,42 @@ function parseStoredMetrics(raw: string | undefined): Record<string, unknown> | 
   return null;
 }
 
-export function mapReport(r: ReportRow, excerptOf: (t: string) => string): Report {
+/** Public-safe subset of telemetry: aggregate stats only (no time-series samples, raw error/panic lines, or config). */
+export function publicMetrics(raw: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (!raw) return null;
+  const m = raw as Record<string, any>;
+  const out: Record<string, unknown> = {};
+  if (typeof m.duration_s === 'number') out.duration_s = m.duration_s;
+  if (m.fps && typeof m.fps === 'object') {
+    const fps: Record<string, unknown> = {};
+    for (const k of ['avg', 'min', 'max']) if (m.fps[k] != null) fps[k] = m.fps[k];
+    if (Object.keys(fps).length) out.fps = fps;
+  }
+  if (m.temp && typeof m.temp === 'object') {
+    const temp: Record<string, unknown> = {};
+    for (const k of ['soc_avg_c', 'soc_max_c', 'case_max_c', 'battery_max_c', 'peak_level']) {
+      if (m.temp[k] != null) temp[k] = m.temp[k];
+    }
+    if (Object.keys(temp).length) out.temp = temp;
+  }
+  if (m.battery && typeof m.battery === 'object') {
+    const bat: Record<string, unknown> = {};
+    for (const k of ['discharge_avg_ma', 'discharge_peak_ma']) if (m.battery[k] != null) bat[k] = m.battery[k];
+    if (Object.keys(bat).length) out.battery = bat;
+  }
+  if (m.faults && typeof m.faults === 'object') {
+    const faults: Record<string, unknown> = {};
+    for (const k of ['panics', 'kernel_faults', 'host_faults', 'jetsam', 'crashes']) {
+      if (typeof m.faults[k] === 'number') faults[k] = m.faults[k];
+    }
+    if (Object.keys(faults).length) out.faults = faults;
+  }
+  if (Array.isArray(m.worked) && m.worked.length) out.worked = m.worked;
+  return Object.keys(out).length ? out : null;
+}
+
+export function mapReport(r: ReportRow, excerptOf: (t: string) => string, admin = false): Report {
+  const fullMetrics = parseStoredMetrics(r.metrics);
   return {
     id: r.id,
     device_slug: r.device_slug,
@@ -102,7 +137,7 @@ export function mapReport(r: ReportRow, excerptOf: (t: string) => string): Repor
     broken_excerpt: excerptOf(r.broken),
     has_bundle: Boolean(r.bundle_key),
     attested: Boolean(r.attested),
-    metrics: parseStoredMetrics(r.metrics),
+    metrics: admin ? fullMetrics : publicMetrics(fullMetrics),
     issue_state: storedIssueState(r.issue_state),
     issue_url: r.issue_url,
     issue_number: r.issue_number,
@@ -110,7 +145,7 @@ export function mapReport(r: ReportRow, excerptOf: (t: string) => string): Repor
   };
 }
 
-export function mapReportDetail(r: ReportRow, excerptOf: (t: string) => string): ReportDetail {
+export function mapReportDetail(r: ReportRow, excerptOf: (t: string) => string, admin = false): ReportDetail {
   let settings: string[] = [];
   let redactions: Record<string, number> = {};
   try {
@@ -129,7 +164,7 @@ export function mapReportDetail(r: ReportRow, excerptOf: (t: string) => string):
   } catch {
     /* keep {} */
   }
-  return { ...mapReport(r, excerptOf), works: r.works, broken: r.broken, changed: r.changed, settings, redactions };
+  return { ...mapReport(r, excerptOf, admin), works: r.works, broken: r.broken, changed: r.changed, settings, redactions };
 }
 
 export async function loadReport(id: string): Promise<ReportRow> {
@@ -328,15 +363,6 @@ function telemetryMarkdown(metrics: Record<string, unknown> | undefined): string
   if (m.faults) {
     lines.push(
       `- Faults: ${m.faults.panics ?? 0} panic(s), ${m.faults.kernel_faults ?? 0} kernel fault(s), ${m.faults.host_faults ?? 0} host fault(s), ${m.faults.jetsam ?? 0} jetsam, ${m.faults.crashes ?? 0} task death(s)`,
-    );
-    if (m.faults.exit_reason) lines.push(`- Session end: ${m.faults.exit_reason}`);
-  }
-  if (Array.isArray(m.worked) && m.worked.length) {
-    lines.push(`- Worked (log): ${m.worked.join(', ')}`);
-  }
-  if (Array.isArray(m.failed) && m.failed.length) {
-    lines.push(
-      `- Failed (log): ${m.failed.slice(0, 6).map((f: any) => `${f.part} (${String(f.detail || '').slice(0, 80)})`).join('; ')}`,
     );
   }
   return lines.length ? `## Telemetry\n\n${lines.join('\n')}\n` : '';
