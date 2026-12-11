@@ -20,7 +20,7 @@ import { isDependency, isUnclaimed } from "@/components/ClaimCallout";
 import { VerifiedBadge } from "@/components/StatusBadge";
 import { forkBranches, branchHref, forkHref } from "@/components/ReposTable";
 import { MODE_LABELS, familyName, supportPhrase, supportersOf } from "@/components/repoInfo";
-import { RELATION_LABELS, getLineage, setDeviceMainRepo, type Device, type Fork, type Lineage, type SupportedBy } from "@/lib/client";
+import { FORK_MODES, RELATION_LABELS, getLineage, setDeviceMainRepo, updateFork, type Device, type Fork, type ForkMode, type Lineage, type SupportedBy } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
 /** The relations that place a repo under another; "uses" is shown as a chip instead. */
@@ -87,6 +87,13 @@ function PhoneRepoRow({ node, device, editable }: { node: Node; device: Device; 
     toast.success(`${s.repo} set as main repo for ${device.name}`);
     await router.invalidate();
   });
+  const [changeMode, savingMode] = useAction(async (nextMode: ForkMode) => {
+    const fid = s.fork_id ?? f?.id;
+    if (!fid) return;
+    await updateFork(fid, { mode: nextMode });
+    toast.success(`${s.repo} mode set to ${MODE_LABELS[nextMode] ?? nextMode}`);
+    await router.invalidate();
+  });
   return (
     <div className="flex min-w-0 flex-col gap-1.5 rounded-lg border bg-card px-3 py-2.5 text-card-foreground">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -106,7 +113,22 @@ function PhoneRepoRow({ node, device, editable }: { node: Node; device: Device; 
           </span>
         ) : null}
         {f ? <VerifiedBadge verified={f.verified} /> : null}
-        <span className="ml-auto flex items-center gap-1.5">
+        <span className="ml-auto flex flex-wrap items-center gap-1.5">
+          {user?.is_admin && (s.fork_id ?? f?.id) ? (
+            <select
+              aria-label={`Mode for ${s.repo}`}
+              value={FORK_MODES.includes(mode as ForkMode) ? mode : "native"}
+              disabled={savingMode}
+              onChange={(e) => void changeMode(e.target.value as ForkMode)}
+              className="h-6 rounded-md border bg-background px-1.5 text-xs text-foreground"
+            >
+              {FORK_MODES.map((m) => (
+                <option key={m} value={m}>
+                  {MODE_LABELS[m] ?? m}
+                </option>
+              ))}
+            </select>
+          ) : null}
           {user?.is_admin && !isMain ? (
             <Button type="button" variant="outline" size="xs" disabled={settingMain} onClick={() => void makeMain()}>
               Set main
