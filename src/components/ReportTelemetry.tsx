@@ -199,3 +199,49 @@ export function TelemetryCard({ metrics, attested }: { metrics?: ReportMetrics |
     </section>
   );
 }
+
+/** Aggregate FPS, temperature, battery discharge, and fault trend charts across multiple reports. */
+export function TelemetryTrends({ reports }: { reports: ReadonlyArray<import("@/lib/client").Report> }) {
+  // Oldest first along the x-axis.
+  const ordered = [...reports].reverse();
+  const fpsAvg: Array<{ t: number; v: number }> = [];
+  const socMax: Array<{ t: number; v: number }> = [];
+  const batMax: Array<{ t: number; v: number }> = [];
+  const dischargeAvg: Array<{ t: number; v: number }> = [];
+  const faults: Array<{ t: number; v: number }> = [];
+
+  ordered.forEach((r, idx) => {
+    const m = r.metrics;
+    if (!m) return;
+    const x = idx + 1;
+    if (m.fps?.avg != null) fpsAvg.push({ t: x, v: m.fps.avg });
+    if (m.temp?.soc_max_c != null) socMax.push({ t: x, v: m.temp.soc_max_c });
+    if (m.temp?.battery_max_c != null) batMax.push({ t: x, v: m.temp.battery_max_c });
+    if (m.battery?.discharge_avg_ma != null) dischargeAvg.push({ t: x, v: m.battery.discharge_avg_ma });
+    if (m.faults) {
+      const f = (m.faults.panics ?? 0) + (m.faults.kernel_faults ?? 0) + (m.faults.host_faults ?? 0);
+      faults.push({ t: x, v: f });
+    }
+  });
+
+  if (!fpsAvg.length && !socMax.length && !batMax.length && !dischargeAvg.length && !faults.length) {
+    return null;
+  }
+
+  return (
+    <div className="grid gap-3 md:grid-cols-2">
+      <SparkChart title="FPS across reports (avg)" unit="fps" maxHint={60} series={[{ label: "Avg FPS", color: "#22c55e", points: fpsAvg }]} />
+      <SparkChart
+        title="Peak temperature across reports"
+        unit="°C"
+        maxHint={50}
+        series={[
+          { label: "SoC max", color: "#ef4444", points: socMax },
+          { label: "Battery max", color: "#eab308", points: batMax },
+        ]}
+      />
+      <SparkChart title="Battery discharge across reports" unit="mA" maxHint={1000} series={[{ label: "Avg mA", color: "#3b82f6", points: dischargeAvg }]} />
+      <SparkChart title="Kernel & host faults per report" unit="faults" maxHint={3} series={[{ label: "Faults", color: "#f43f5e", points: faults }]} />
+    </div>
+  );
+}

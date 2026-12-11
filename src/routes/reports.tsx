@@ -6,6 +6,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { RouteError, RoutePending } from "@/components/Page";
 import { ReportItem } from "@/components/Reports";
+import { TelemetryTrends } from "@/components/ReportTelemetry";
 import { loadReportsPage } from "@/lib/client";
 import { seo } from "@/lib/seo";
 
@@ -58,11 +59,14 @@ function ReportsPage() {
         </button>
       </form>
       {reports.length ? (
-        <ul className="divide-y rounded-lg border bg-card px-4">
-          {reports.map((r) => (
-            <ReportItem key={r.id} report={r} />
-          ))}
-        </ul>
+        <>
+          <TelemetryTrends reports={reports} />
+          <ul className="divide-y rounded-lg border bg-card px-4">
+            {reports.map((r) => (
+              <ReportItem key={r.id} report={r} />
+            ))}
+          </ul>
+        </>
       ) : (
         <p className="text-muted-foreground">No reports{device ? ` for ${device}` : " yet"}.</p>
       )}

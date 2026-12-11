@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { TelemetryPills } from "@/components/ReportTelemetry";
+import { TelemetryPills, TelemetryTrends } from "@/components/ReportTelemetry";
 import { listReports, type Report, type ReportIssueState } from "@/lib/client";
 import { relativeTime } from "@/lib/utils";
 
@@ -94,6 +94,7 @@ export function RecentReports({ deviceSlug }: { deviceSlug: string }) {
           All reports
         </Link>
       </div>
+      <TelemetryTrends reports={reports} />
       <ul className="divide-y rounded-lg border px-4">
         {reports.map((r) => (
           <ReportItem key={r.id} report={r} />

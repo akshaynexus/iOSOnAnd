@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/components/auth";
+import { TelemetryTrends } from "@/components/ReportTelemetry";
 import { PrimaryAction } from "@/components/common";
 import { CountUp, Skeleton } from "@/components/motion";
 import { Panel } from "@/components/ProfileParts";
@@ -425,7 +426,9 @@ function AdminReportsPanel() {
       ) : reports.length === 0 ? (
         <Empty>No app reports yet.</Empty>
       ) : (
-        <ul className="-mx-4 flex flex-col divide-y border-y sm:mx-0 sm:rounded-lg sm:border">
+        <div className="flex flex-col gap-3">
+          <TelemetryTrends reports={reports} />
+          <ul className="-mx-4 flex flex-col divide-y border-y sm:mx-0 sm:rounded-lg sm:border">
           {reports.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
               <Link to="/reports/$id" params={{ id: String(r.id) }} className="font-mono font-medium underline-offset-4 hover:underline">
@@ -448,6 +451,7 @@ function AdminReportsPanel() {
             </li>
           ))}
         </ul>
+        </div>
       )}
       <Link to="/reports" className="w-fit text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
         View all reports
