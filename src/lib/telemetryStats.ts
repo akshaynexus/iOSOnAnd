@@ -1,5 +1,5 @@
 // src/lib/telemetryStats.ts — the aggregates behind /reports and the admin
-// reports panel (GET /api/telemetry/stats): installs, sessions, FPS and faults
+// reports panel (GET /api/telemetry/stats): installs, sessions, FPS, thermal peaks and faults
 // per phone, runtime and app version adoption, sessions and reports per day,
 // and the OneiOS release download counts from GitHub (cached in D1, table
 // github_cache, migration 0026). Every number is computed in D1 (GROUP BY,
@@ -12,6 +12,7 @@ import { exec, queryAll, queryFirst } from '@/lib/db';
 import { env } from '@/lib/auth';
 import { REPORTS_REPO } from '@/lib/reports';
 import { parseCachedReleases, summarizeReleases, type ReleaseDownloads } from '@/lib/releaseCounts';
+import { THERMAL_PEAKS_SQL, thermalPeaks, type ThermalPeaks } from '@/lib/thermalPeaks';
 
 export type { ReleaseDownloads };
 
@@ -35,6 +36,7 @@ export interface PhoneStats {
   reports_fixed: number;
   fps_avg: number | null;
   fps_min: number | null;
+  thermal_peaks: ThermalPeaks;
   panics: number;
   kernel_faults: number;
   host_faults: number;
@@ -52,6 +54,7 @@ export interface RuntimeStats {
   reports: number;
   fps_avg: number | null;
   fps_min: number | null;
+  thermal_peaks: ThermalPeaks;
   faults: number;
   last_at: string;
 }
@@ -165,6 +168,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
       queryAll<Record<string, unknown>>(
         `SELECT k, MAX(device_slug) AS device_slug, MAX(device_model) AS device_model, COUNT(*) AS sessions,
                 AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg, MIN(json_extract(metrics, '$.fps.min')) AS fps_min,
+                ${THERMAL_PEAKS_SQL},
                 SUM(COALESCE(json_extract(metrics, '$.faults.panics'), 0)) AS panics,
                 SUM(COALESCE(json_extract(metrics, '$.faults.kernel_faults'), 0)) AS kernel_faults,
                 SUM(COALESCE(json_extract(metrics, '$.faults.host_faults'), 0)) AS host_faults,
@@ -183,7 +187,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
       queryAll<{ k: string; installs: number }>(`SELECT k, COUNT(DISTINCT device_fp) AS installs FROM (${eventsSql(fk)}) GROUP BY k`, dv),
       queryAll<Record<string, unknown>>(
         `SELECT runtime_version, COUNT(*) AS sessions, AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg,
-                MIN(json_extract(metrics, '$.fps.min')) AS fps_min, ${FAULTS_SUM} AS faults, MAX(created_at) AS last_at
+                MIN(json_extract(metrics, '$.fps.min')) AS fps_min, ${THERMAL_PEAKS_SQL}, ${FAULTS_SUM} AS faults, MAX(created_at) AS last_at
            FROM ${tel} ${fk} GROUP BY runtime_version`,
         dv,
       ),
@@ -253,6 +257,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
         reports_fixed: 0,
         fps_avg: null,
         fps_min: null,
+        thermal_peaks: thermalPeaks(),
         panics: 0,
         kernel_faults: 0,
         host_faults: 0,
@@ -270,6 +275,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
     p.sessions = n(r.sessions);
     p.fps_avg = r1(r.fps_avg);
     p.fps_min = r1(r.fps_min);
+    p.thermal_peaks = thermalPeaks(r);
     p.panics = n(r.panics);
     p.kernel_faults = n(r.kernel_faults);
     p.host_faults = n(r.host_faults);
@@ -295,7 +301,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
     const key = String(v ?? '');
     let r = runtimes.get(key);
     if (!r) {
-      r = { runtime_version: key, devices: 0, sessions: 0, reports: 0, fps_avg: null, fps_min: null, faults: 0, last_at: '' };
+      r = { runtime_version: key, devices: 0, sessions: 0, reports: 0, fps_avg: null, fps_min: null, thermal_peaks: thermalPeaks(), faults: 0, last_at: '' };
       runtimes.set(key, r);
     }
     return r;
@@ -310,6 +316,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
     x.sessions = n(r.sessions);
     x.fps_avg = r1(r.fps_avg);
     x.fps_min = r1(r.fps_min);
+    x.thermal_peaks = thermalPeaks(r);
     x.faults = n(r.faults);
     if (String(r.last_at ?? '') > x.last_at) x.last_at = String(r.last_at);
   }

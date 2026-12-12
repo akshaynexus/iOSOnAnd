@@ -23,6 +23,8 @@ import {
   matchDeviceSlug,
   parseRedactions,
   parseSettings,
+  REPORT_SCAN_BYTES_MAX,
+  ReportScanLimitError,
   scanBundleArchive,
   scanBundleText,
 } from '../../src/lib/reportscan';
@@ -162,6 +164,17 @@ describe('bundle archive detection and zip scan', () => {
     expect(await scanBundleArchive(dirty, 'zip')).toContain('luhn-digit-run');
 
     await expect(scanBundleArchive(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0]), 'zip')).rejects.toThrow();
+  });
+
+  test('scans identifiers beyond the old 32 MiB cutoff', async () => {
+    const text = 'neutral line\n'.repeat(3_000_000) + `modem imei ${IMEI}\n`;
+    const zip = makeZip([{ name: 'ioslog.log', text }]);
+    expect(await scanBundleArchive(zip, 'zip')).toContain('luhn-digit-run');
+  });
+
+  test('refuses an archive which cannot be fully scanned', async () => {
+    const zip = Bun.gzipSync(new Uint8Array(REPORT_SCAN_BYTES_MAX + 1).fill(0x78));
+    await expect(scanBundleArchive(zip, 'gzip')).rejects.toBeInstanceOf(ReportScanLimitError);
   });
 
   test('matchDeviceSlug resolves model prefixes to tracked device slugs', () => {
@@ -474,6 +487,28 @@ describe('app reports (tracker)', () => {
     expect(dl.headers.get('content-type')).toContain('zip');
     expect(dl.headers.get('content-disposition')).toContain(`report-${zipReportId}.zip`);
     expect(dl.headers.get('x-bundle-sha256')).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test('a raw ZIP uses metadata headers and keeps the exact compressed bytes', async () => {
+    const bytes = makeZip([{ name: 'ioslog.log', text: 'first line\nlast line\n' }]);
+    const meta = Buffer.from(JSON.stringify({ app_version: 'lossless-test', works: 'boot' })).toString('base64');
+    const r = await fetch(`${BASE}/api/reports`, {
+      method: 'POST',
+      headers: {
+        ...ipHeaders(),
+        authorization: `Bearer ${user.token}`,
+        'content-type': 'application/zip',
+        'content-length': String(bytes.length),
+        'x-oneios-report': meta,
+      },
+      body: bytes as unknown as BodyInit,
+    });
+    expect([201, 202]).toContain(r.status);
+    const { report } = await r.json() as { report: { id: number; has_bundle: boolean } };
+    expect(report.has_bundle).toBe(true);
+    const dl = await call('GET', `/api/reports/${report.id}/bundle`, { who: admin, binary: true });
+    expect(dl.status).toBe(200);
+    expect(dl.bytes).toEqual(bytes);
   });
 
   test('a zip bundle with a surviving IMEI is 422 and never echoes the value', async () => {

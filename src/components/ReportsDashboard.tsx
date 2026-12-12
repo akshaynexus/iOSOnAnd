@@ -15,6 +15,7 @@ import { TelemetryPills } from "@/components/ReportTelemetry";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PhoneStats, Report, ReportFilters, ReportIssueState, ReportSort, StatsDays, TelemetryStats, TelemetrySummary } from "@/lib/client";
+import { THERMAL_MIN_DEVICES, THERMAL_SENSORS, type ThermalSensor } from "@/lib/thermalPeaks";
 import { cn, formatDate, relativeTime } from "@/lib/utils";
 
 /* ------------------------------------------------------------------ */
@@ -194,6 +195,53 @@ const FAULT_SERIES: Series[] = [
 
 const cell = (v: number | null, unit = "") => (v == null ? "–" : `${v}${unit}`);
 
+const SENSOR_LABEL: Record<ThermalSensor, string> = { soc: "SoC", case: "Case", battery: "Battery" };
+
+function ThermalCharts({ stats }: { stats: TelemetryStats }) {
+  const [sensor, setSensor] = useState<ThermalSensor>("soc");
+  const label = SENSOR_LABEL[sensor];
+  const byPhone: BarRow[] = stats.phones.flatMap((p) => {
+    const peak = p.thermal_peaks?.[sensor];
+    return peak ? [{
+      key: p.key, label: <PhoneName p={p} />, text: p.label, values: { v: peak.avg_peak_c },
+      valueLabel: `${peak.avg_peak_c} °C`, detail: `${nf.format(peak.sessions)} sessions`,
+    }] : [];
+  }).slice(0, 12);
+  const byRuntime: BarRow[] = stats.runtimes.flatMap((r) => {
+    const peak = r.thermal_peaks?.[sensor];
+    return peak && r.runtime_version ? [{
+      key: r.runtime_version, label: <span className="font-mono text-xs">{r.runtime_version}</span>,
+      text: r.runtime_version, values: { v: peak.avg_peak_c },
+      valueLabel: `${peak.avg_peak_c} °C`, detail: `${nf.format(peak.sessions)} sessions`,
+    }] : [];
+  }).slice(0, 12);
+  const max = Math.max(60, ...[...byPhone, ...byRuntime].map((r) => r.values.v));
+  const empty = `Not enough ${label} readings yet.`;
+  return (
+    <ChartCard
+      title="Temperatures"
+      footer={`Average of session peaks in °C. Each group needs readings from at least ${THERMAL_MIN_DEVICES} opt-in installs for this sensor. Select a phone to compare runtimes on that model; workloads can differ.`}
+    >
+      <label className="mb-4 flex items-center gap-2 text-sm">
+        Sensor
+        <select className={SELECT} value={sensor} onChange={(event) => setSensor(event.target.value as ThermalSensor)}>
+          {THERMAL_SENSORS.map((id) => <option key={id} value={id}>{SENSOR_LABEL[id]}</option>)}
+        </select>
+      </label>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-2">
+          <h4 className="text-sm font-medium">By phone</h4>
+          <BarChart series={ONE} rows={byPhone} unit="°C" max={max} caption={`Average ${label} session peak by phone`} empty={empty} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-2">
+          <h4 className="text-sm font-medium">By runtime</h4>
+          <BarChart series={ONE} rows={byRuntime} unit="°C" max={max} caption={`Average ${label} session peak by runtime`} empty={empty} />
+        </div>
+      </div>
+    </ChartCard>
+  );
+}
+
 export function PerformanceSection({ stats, summary, onPhone }: { stats: TelemetryStats; summary: TelemetrySummary[]; onPhone?: (key: string) => void }) {
   const withSessions = stats.phones.filter((p) => p.sessions > 0);
   const fpsRows: BarRow[] = withSessions
@@ -263,6 +311,7 @@ export function PerformanceSection({ stats, summary, onPhone }: { stats: Telemet
         </ChartCard>
       </div>
 
+      <ThermalCharts stats={stats} />
       <ChartCard title="Per phone" aside={`${stats.phones.length} phone${stats.phones.length === 1 ? "" : "s"}`}>
         {stats.phones.length ? (
           <DataTable

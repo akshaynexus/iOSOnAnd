@@ -230,6 +230,8 @@ describe('session telemetry (tracker)', () => {
     expect(rt.devices).toBeGreaterThanOrEqual(1);
     expect(rt.sessions).toBeGreaterThanOrEqual(1);
     expect(rt.fps_avg).toBe(58.4);
+    // This runtime has only one opted-in install, even though it reported temperatures.
+    expect(rt.thermal_peaks).toEqual({ soc: null, case: null, battery: null });
     expect(st.apps.find((a: any) => a.app_version === '0.9-test').devices).toBeGreaterThanOrEqual(1);
     const phone = st.phones.find((p: any) => p.sessions >= 1 && (p.device_slug === 's24-ultra' || p.device_model === 'SM-S928B'));
     expect(phone).toBeTruthy();

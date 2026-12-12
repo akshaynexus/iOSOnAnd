@@ -3,12 +3,13 @@
 // the Worker. The route (src/routes/api/reports.ts) maps the returned error
 // strings onto {error, hint} answers and holds the DB, R2 and GitHub parts.
 
-export const REPORT_BUNDLE_MAX = 32 * 1024 * 1024; // 32 MiB, the gzip bundle
-/** Multipart overhead on top of the bundle cap, like REQUEST_MAX for media. */
-export const REPORT_REQUEST_MAX = REPORT_BUNDLE_MAX + 64 * 1024;
-/** The decompressed text is scanned until this many characters; past it the
- * scan stops (the app redacts before upload; this is defense in depth). */
-export const REPORT_SCAN_CHARS_MAX = 32 * 1024 * 1024;
+export const REPORT_BUNDLE_MAX = 100_000_000; // Decimal 100 MB on the wire.
+/** Keep the whole HTTP body inside the edge limit. Raw ZIP has no multipart overhead. */
+export const REPORT_REQUEST_MAX = REPORT_BUNDLE_MAX;
+export const REPORT_RAW_METADATA_MAX = 64 * 1024;
+/** Full privacy scan, with room for redaction expansion. Never accept a partial scan. */
+export const REPORT_SCAN_BYTES_MAX = 128 * 1024 * 1024;
+export class ReportScanLimitError extends Error {}
 /** Characters of decoded text kept between chunks, so a match never sits on
  * a chunk boundary unnoticed (the longest pattern is a line). */
 export const SCAN_CARRY_CHARS = 512;
@@ -346,7 +347,16 @@ async function scanStream(
   hits: Set<ScanCategory>,
   budget: { scanned: number },
 ): Promise<void> {
-  const stream = new Blob([bytes as unknown as BlobPart]).stream().pipeThrough(new DecompressionStream(encoding));
+  let offset = 0;
+  const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    pull(controller) {
+      if (offset >= bytes.length) return controller.close();
+      const end = Math.min(offset + 64 * 1024, bytes.length);
+      // One bounded copy per chunk, not a Blob copy of the whole archive.
+      controller.enqueue(bytes.slice(offset, end));
+      offset = end;
+    },
+  }).pipeThrough(new DecompressionStream(encoding));
   const dec = new TextDecoder('utf-8', { fatal: false });
   let carry = '';
   const reader = stream.getReader();
@@ -355,10 +365,10 @@ async function scanStream(
       const { done, value } = await reader.read();
       if (done) break;
       budget.scanned += value.length;
+      if (budget.scanned > REPORT_SCAN_BYTES_MAX) throw new ReportScanLimitError();
       const r = scanChunk(dec.decode(value, { stream: true }), carry);
       for (const h of r.hits) hits.add(h);
       carry = r.carry;
-      if (budget.scanned >= REPORT_SCAN_CHARS_MAX) break;
     }
     const tail = dec.decode();
     if (tail) {
@@ -376,8 +386,8 @@ async function scanStream(
 
 /**
  * Decompress a ZIP or gzip bundle and scan its text members (capped at
- * REPORT_SCAN_CHARS_MAX bytes) for surviving identifiers. Throws on corrupt
- * archives so the caller can return 415.
+ * REPORT_SCAN_BYTES_MAX bytes) for surviving identifiers. Throws on corrupt
+ * archives or if the complete scan cannot fit that budget.
  */
 export async function scanBundleArchive(bytes: Uint8Array, format: BundleFormat): Promise<ScanCategory[]> {
   const hits = new Set<ScanCategory>();
@@ -389,11 +399,16 @@ export async function scanBundleArchive(bytes: Uint8Array, format: BundleFormat)
   const entries = extractZipEntries(bytes);
   const dec = new TextDecoder('utf-8', { fatal: false });
   for (const entry of entries) {
-    if (budget.scanned >= REPORT_SCAN_CHARS_MAX) break;
     if (entry.method === 0) {
-      const slice = entry.data.subarray(0, Math.max(0, REPORT_SCAN_CHARS_MAX - budget.scanned));
-      budget.scanned += slice.length;
-      for (const h of scanBundleText(dec.decode(slice))) hits.add(h);
+      budget.scanned += entry.data.length;
+      if (budget.scanned > REPORT_SCAN_BYTES_MAX) throw new ReportScanLimitError();
+      let carry = '';
+      for (let i = 0; i < entry.data.length; i += 64 * 1024) {
+        const r = scanChunk(dec.decode(entry.data.subarray(i, i + 64 * 1024), { stream: true }), carry);
+        for (const h of r.hits) hits.add(h);
+        carry = r.carry;
+      }
+      for (const h of scanChunk(dec.decode(), carry).hits) hits.add(h);
     } else {
       await scanStream(entry.data, 'deflate-raw', hits, budget);
     }
