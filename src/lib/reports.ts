@@ -100,19 +100,19 @@ export function publicMetrics(raw: Record<string, unknown> | null): Record<strin
   if (typeof m.duration_s === 'number') out.duration_s = m.duration_s;
   if (m.fps && typeof m.fps === 'object') {
     const fps: Record<string, unknown> = {};
-    for (const k of ['avg', 'min', 'max']) if (m.fps[k] != null) fps[k] = m.fps[k];
+    for (const k of ['avg', 'min', 'max']) if (typeof m.fps[k] === 'number') fps[k] = m.fps[k];
     if (Object.keys(fps).length) out.fps = fps;
   }
   if (m.temp && typeof m.temp === 'object') {
     const temp: Record<string, unknown> = {};
     for (const k of ['soc_avg_c', 'soc_max_c', 'case_max_c', 'battery_max_c', 'peak_level']) {
-      if (m.temp[k] != null) temp[k] = m.temp[k];
+      if (typeof m.temp[k] === (k === 'peak_level' ? 'string' : 'number')) temp[k] = m.temp[k];
     }
     if (Object.keys(temp).length) out.temp = temp;
   }
   if (m.battery && typeof m.battery === 'object') {
     const bat: Record<string, unknown> = {};
-    for (const k of ['discharge_avg_ma', 'discharge_peak_ma']) if (m.battery[k] != null) bat[k] = m.battery[k];
+    for (const k of ['discharge_avg_ma', 'discharge_peak_ma']) if (typeof m.battery[k] === 'number') bat[k] = m.battery[k];
     if (Object.keys(bat).length) out.battery = bat;
   }
   if (m.faults && typeof m.faults === 'object') {
@@ -122,7 +122,10 @@ export function publicMetrics(raw: Record<string, unknown> | null): Record<strin
     }
     if (Object.keys(faults).length) out.faults = faults;
   }
-  if (Array.isArray(m.worked) && m.worked.length) out.worked = m.worked;
+  if (Array.isArray(m.worked)) {
+    const worked = m.worked.filter((part) => typeof part === 'string');
+    if (worked.length) out.worked = worked;
+  }
   return Object.keys(out).length ? out : null;
 }
 

@@ -1,7 +1,7 @@
 // The admin tab of /profile: pending device claims and repo claims with
 // Approve and Reject, the app reports and telemetry dashboard
 // (AdminReportsPanel), and every account. Admins only (the API checks too).
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useRouter } from "@tanstack/react-router";
 import { Search } from "lucide-react";
@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/components/auth";
+import { TelemetryCard } from "@/components/ReportTelemetry";
 import { DataTable, TD, TDN, TH } from "@/components/charts";
 import { DaysTabs, FailedPartsChart, OverviewCharts, Pager, PerformanceSection, ReportFiltersBar, ReportsKpis, ReportsTable } from "@/components/ReportsDashboard";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -559,6 +560,7 @@ function AdminReportsPanel() {
 
 /** Admin view of telemetry sessions: the aggregates plus how many samples came, the failed parts and the settings. */
 function SessionsTable({ sessions }: { sessions: TelemetrySession[] }) {
+  const [expanded, setExpanded] = useState<number | null>(null);
   const samples = (m: TelemetrySession["metrics"]) => (m?.fps?.samples?.length ?? 0) + (m?.temp?.samples?.length ?? 0) + (m?.battery?.samples?.length ?? 0);
   return (
     <DataTable
@@ -573,7 +575,7 @@ function SessionsTable({ sessions }: { sessions: TelemetrySession[] }) {
           <th className={cn(TH, "text-right")}>SoC max</th>
           <th className={cn(TH, "text-right")}>Faults</th>
           <th className={cn(TH, "text-right")}>Samples</th>
-          <th className={TH}>Failed / settings</th>
+          <th className={TH}>Session details</th>
         </tr>
       }
     >
@@ -582,7 +584,8 @@ function SessionsTable({ sessions }: { sessions: TelemetrySession[] }) {
         const f = m?.faults;
         const faults = (f?.panics ?? 0) + (f?.kernel_faults ?? 0) + (f?.host_faults ?? 0) + (f?.jetsam ?? 0) + (f?.crashes ?? 0);
         return (
-          <tr key={s.id} className="align-top hover:bg-muted/40">
+          <Fragment key={s.id}>
+          <tr className="align-top hover:bg-muted/40">
             <td className={cn(TD, "text-xs whitespace-nowrap text-muted-foreground")}>
               <span className="font-mono">#{s.id}</span> <When iso={s.created_at} />
             </td>
@@ -608,24 +611,26 @@ function SessionsTable({ sessions }: { sessions: TelemetrySession[] }) {
               {f ? faults : "–"}
             </td>
             <td className={TDN}>{samples(m)}</td>
-            <td className={cn(TD, "max-w-[20rem] text-xs")}>
-              {m?.failed?.length ? (
-                <div className="flex flex-wrap gap-1">
-                  {m.failed.map((x) => (
-                    <span key={`${x.part}:${x.detail}`} title={x.detail} className="rounded border border-broken/30 bg-broken-soft px-1.5 font-mono text-[11px] text-broken-fg">
-                      {x.part}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-              {s.settings?.length ? (
-                <details className="mt-1">
-                  <summary className="cursor-pointer text-muted-foreground">{s.settings.length} setting{s.settings.length === 1 ? "" : "s"}</summary>
-                  <pre className="mt-1 overflow-x-auto font-mono text-[11px] whitespace-pre-wrap text-muted-foreground">{s.settings.join("\n")}</pre>
-                </details>
-              ) : null}
+            <td className={TD}>
+              <Button variant="outline" size="sm" aria-expanded={expanded === s.id} onClick={() => setExpanded(expanded === s.id ? null : s.id)}>
+                {expanded === s.id ? "Hide details" : "View details"}
+              </Button>
             </td>
           </tr>
+          {expanded === s.id ? (
+            <tr>
+              <td colSpan={9} className={TD}>
+                <TelemetryCard metrics={m} />
+                {s.settings?.length ? (
+                  <details className="mt-2">
+                    <summary className="cursor-pointer text-sm">Session settings</summary>
+                    <pre className="mt-1 overflow-x-auto text-xs whitespace-pre-wrap">{s.settings.join("\n")}</pre>
+                  </details>
+                ) : null}
+              </td>
+            </tr>
+          ) : null}
+          </Fragment>
         );
       })}
     </DataTable>

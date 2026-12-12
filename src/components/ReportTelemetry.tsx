@@ -46,7 +46,6 @@ function SparkChart({
 
   const toX = (t: number) => pad + ((t - minT) / (maxT - minT)) * (w - pad * 2);
   const toY = (v: number) => h - pad - ((v - minV) / spanV) * (h - pad * 2);
-  const dots = nonEmpty.every((s) => s.points.length <= 40);
 
   return (
     <div className="flex min-w-0 flex-col gap-1.5 rounded-lg border bg-background p-3">
@@ -75,15 +74,13 @@ function SparkChart({
             const d = s.points.map((p, i) => `${i === 0 ? "M" : "L"}${toX(p.t).toFixed(1)},${toY(p.v).toFixed(1)}`).join(" ");
             return <path key={s.label} d={d} fill="none" stroke={s.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />;
           })}
-          {dots
-            ? nonEmpty.flatMap((s) =>
+          {nonEmpty.flatMap((s) =>
                 s.points.map((p, i) => (
-                  <circle key={`${s.label}-${i}`} cx={toX(p.t)} cy={toY(p.v)} r="6" fill="transparent" className="group">
+                  <circle key={`${s.label}-${i}`} cx={toX(p.t)} cy={toY(p.v)} r={s.points.length === 1 ? 3 : 5} fill={s.points.length === 1 ? s.color : "transparent"}>
                     <title>{`${s.label} at ${fmtT(p.t)}: ${round(p.v)} ${unit}`}</title>
                   </circle>
                 )),
-              )
-            : null}
+              )}
         </svg>
       </div>
       <div className="flex justify-between pl-6 text-[11px] text-muted-foreground tabular-nums">
@@ -123,11 +120,15 @@ export function TelemetryPills({ metrics, attested }: { metrics?: ReportMetrics 
 /** Full telemetry card with FPS, temperature, battery discharge charts and fault summary for /reports/$id. */
 export function TelemetryCard({ metrics, attested }: { metrics?: ReportMetrics | null; attested?: boolean }) {
   if (!metrics || Object.keys(metrics).length === 0) return null;
-  const fpsPts = (metrics.fps?.samples ?? []).map((p) => ({ t: p.t, v: p.v }));
+  const hostFaultBreakdown = [
+    metrics.faults?.host_call_faults != null && `${metrics.faults.host_call_faults} host-call`,
+    metrics.faults?.host_thread_faults != null && `${metrics.faults.host_thread_faults} host-thread`,
+  ].filter(Boolean).join(" · ");
+  const fpsPts = metrics.fps?.samples ?? [];
   const socPts = (metrics.temp?.samples ?? []).filter((p) => p.soc != null).map((p) => ({ t: p.t, v: p.soc! }));
   const casePts = (metrics.temp?.samples ?? []).filter((p) => p.case != null).map((p) => ({ t: p.t, v: p.case! }));
   const batTempPts = (metrics.temp?.samples ?? []).filter((p) => p.bat != null).map((p) => ({ t: p.t, v: p.bat! }));
-  const batMaPts = (metrics.battery?.samples ?? []).filter((p) => p.ma != null).map((p) => ({ t: p.t, v: Math.abs(p.ma!) }));
+  const batMaPts = (metrics.battery?.samples ?? []).filter((p) => p.ma != null).map((p) => ({ t: p.t, v: p.ma! }));
 
   return (
     <section className="flex flex-col gap-4 rounded-lg border bg-card p-4">
@@ -136,6 +137,7 @@ export function TelemetryCard({ metrics, attested }: { metrics?: ReportMetrics |
         <TelemetryPills metrics={metrics} attested={attested} />
       </div>
 
+      {metrics.duration_s != null ? <p className="text-sm text-muted-foreground">Session length {clock(metrics.duration_s)}</p> : null}
       <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
         <div className="rounded-md border bg-background p-2.5">
           <div className="text-xs text-muted-foreground">FPS (avg / min–max)</div>
@@ -147,8 +149,11 @@ export function TelemetryCard({ metrics, attested }: { metrics?: ReportMetrics |
         <div className="rounded-md border bg-background p-2.5">
           <div className="text-xs text-muted-foreground">Peak temperature</div>
           <div className="font-mono font-medium tabular-nums">
-            {metrics.temp?.soc_max_c != null ? `SoC ${metrics.temp.soc_max_c}°C` : "—"}
-            {metrics.temp?.battery_max_c != null ? ` · Bat ${metrics.temp.battery_max_c}°C` : ""}
+            {[
+              metrics.temp?.soc_max_c != null && `SoC ${metrics.temp.soc_max_c}°C`,
+              metrics.temp?.case_max_c != null && `Case ${metrics.temp.case_max_c}°C`,
+              metrics.temp?.battery_max_c != null && `Battery ${metrics.temp.battery_max_c}°C`,
+            ].filter(Boolean).join(" · ") || "—"}
           </div>
           {metrics.temp?.peak_level ? <div className="text-xs text-muted-foreground">Thermal: {metrics.temp.peak_level}</div> : null}
         </div>
@@ -164,10 +169,11 @@ export function TelemetryCard({ metrics, attested }: { metrics?: ReportMetrics |
         <div className="rounded-md border bg-background p-2.5">
           <div className="text-xs text-muted-foreground">Kernel &amp; host faults</div>
           <div className="font-mono font-medium tabular-nums">
-            {metrics.faults?.panics ?? 0} panic · {metrics.faults?.kernel_faults ?? 0} kfault · {metrics.faults?.host_faults ?? 0} host
+            {metrics.faults ? `${metrics.faults.panics ?? 0} panics · ${metrics.faults.kernel_faults ?? 0} kernel · ${metrics.faults.host_faults ?? 0} host` : "—"}
           </div>
+          {hostFaultBreakdown && <div className="text-xs text-muted-foreground tabular-nums">{hostFaultBreakdown}</div>}
           <div className="text-xs text-muted-foreground tabular-nums">
-            {metrics.faults?.jetsam ?? 0} jetsam · {metrics.faults?.crashes ?? 0} task deaths
+            {metrics.faults ? `${metrics.faults.jetsam ?? 0} jetsam · ${metrics.faults.crashes ?? 0} task deaths` : null}
           </div>
         </div>
       </div>
@@ -229,7 +235,7 @@ export function TelemetryCard({ metrics, attested }: { metrics?: ReportMetrics |
             { label: "Battery", color: "var(--viz-3)", points: batTempPts },
           ]}
         />
-        <SparkChart title="Battery discharge" unit="mA" maxHint={1000} series={[{ label: "Discharge", color: "var(--viz-1)", points: batMaPts }]} />
+        <SparkChart title="Battery current" unit="mA" series={[{ label: "Current", color: "var(--viz-1)", points: batMaPts }]} />
       </div>
     </section>
   );

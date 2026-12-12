@@ -28,7 +28,7 @@ are in the spec. [Permissions](/docs/permissions) has the trust model.
 ## Conventions
 
 - **JSON** in and out (`Content-Type: application/json`), except uploads (multipart) and the
-  files at `/media/<key>`. A JSON body is at most 64 KB.
+  files at `/media/<key>`. A JSON body is at most 64 KiB by default. Reports and telemetry allow 128 KiB.
 - **Errors** are always `{"error": "...", "hint": "..."}`; the hint says what to do next.
 - **Writes are logged**: every write adds a changelog row.
 - **CSRF**: a write with an `Origin` from another site is 403. A write with the session cookie
@@ -163,7 +163,13 @@ max). When `file` is omitted, at least one of `works`, `broken`, or `changed` is
 full HTTP body cannot exceed 100,000,000 bytes. To send a ZIP without multipart overhead, use
 `application/zip` with the ZIP as the body, its exact `Content-Length`, and `X-OneiOS-Report`
 containing standard base64 of the UTF-8 JSON report fields. This is still an authenticated report.
-The tracker refuses a bundle whose unpacked content exceeds 128 MiB rather than scanning only a prefix.
+The tracker scans the entire archive and refuses bundles whose unpacked content exceeds 256 MiB.
+Report and telemetry metrics accept up to 64 KiB of JSON and 300 points each for FPS, temperature,
+and battery. With larger metrics, use multipart to keep the report fields out of HTTP headers.
+Admins can expand opt-in sessions in the admin panel to see the timelines and fault breakdown.
+The optional admin-only `faults.host_call_faults` and `faults.host_thread_faults` fields break down
+the existing `faults.host_faults` total. Session details also show jetsam and task deaths (`faults.crashes`).
+Public responses expose aggregate metrics.
 The server decompresses and scans the bundle for surviving identifiers — Luhn-valid 15/16-digit runs,
 `SerialNumber:`-style key/value lines with long values, 40-hex words — and answers 422 naming the
 categories when one is found (the value is never echoed): redact first. Rate limit: 200 reports per

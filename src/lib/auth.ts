@@ -88,14 +88,23 @@ export function handleError(e: unknown): Response {
 const MAX_BODY_BYTES = 64 * 1024;
 
 /** Parse a JSON object body. Empty body -> {}. Malformed / non-object -> 400. */
-export async function readJson(req: Request): Promise<Record<string, any>> {
+export async function readJson(req: Request, maxBytes = MAX_BODY_BYTES): Promise<Record<string, any>> {
   let text = '';
   try {
-    text = await req.text();
-  } catch {
+    const decoder = new TextDecoder();
+    let bytes = 0;
+    if (req.body) {
+      for await (const chunk of req.body) {
+        bytes += chunk.byteLength;
+        if (bytes > maxBytes) throw new HttpError(413, 'body too large', `keep request bodies under ${maxBytes} bytes`);
+        text += decoder.decode(chunk, { stream: true });
+      }
+      text += decoder.decode();
+    }
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
     throw new HttpError(400, 'unreadable request body', 'send a JSON object with Content-Type: application/json');
   }
-  if (text.length > MAX_BODY_BYTES) throw new HttpError(413, 'body too large', 'keep request bodies under 64 KB');
   if (!text.trim()) return {};
   let v: unknown;
   try {

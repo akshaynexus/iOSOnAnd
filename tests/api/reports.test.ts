@@ -21,6 +21,7 @@ import {
   luhnValid,
   mapIssueState,
   matchDeviceSlug,
+  parseMetrics,
   parseRedactions,
   parseSettings,
   REPORT_SCAN_BYTES_MAX,
@@ -47,6 +48,21 @@ function luhnComplete(payload: string): string {
 
 const IMEI = luhnComplete('35678910400921'); // 15 digits
 const CARD = luhnComplete('411111111111111'); // 16 digits
+
+test('report metrics accept 300 points per series and reject extra or malformed points', () => {
+  const times = Array.from({ length: 300 }, (_, i) => 123456.789 + i);
+  const metrics = {
+    fps: { samples: times.map((t) => ({ t, v: 119.9 })) },
+    temp: { samples: times.map((t) => ({ t, soc: 56.9, case: 41.5, bat: 39.7 })) },
+    battery: { samples: times.map((t) => ({ t, ma: -1234, state: 'Discharging' })) },
+  };
+  const raw = JSON.stringify(metrics);
+  expect(raw.length).toBeGreaterThan(32 * 1024);
+  expect(parseMetrics(raw)).toEqual({ ok: true, value: metrics });
+  metrics.fps.samples.push({ t: 200000, v: 120 });
+  expect(parseMetrics(JSON.stringify(metrics)).ok).toBe(false);
+  expect(parseMetrics('{"temp":{"samples":[{"t":1,"soc":"warm"}]}}').ok).toBe(false);
+});
 
 describe('identifier scan', () => {
   test('a Luhn-valid 15/16-digit run is caught; a Luhn-invalid one is not', () => {
@@ -166,8 +182,8 @@ describe('bundle archive detection and zip scan', () => {
     await expect(scanBundleArchive(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0]), 'zip')).rejects.toThrow();
   });
 
-  test('scans identifiers beyond the old 32 MiB cutoff', async () => {
-    const text = 'neutral line\n'.repeat(3_000_000) + `modem imei ${IMEI}\n`;
+  test('scans identifiers beyond the old 128 MiB cutoff', async () => {
+    const text = 'neutral line\n'.repeat(10_500_000) + `modem imei ${IMEI}\n`;
     const zip = makeZip([{ name: 'ioslog.log', text }]);
     expect(await scanBundleArchive(zip, 'zip')).toContain('luhn-digit-run');
   });

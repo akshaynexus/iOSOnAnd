@@ -15,10 +15,26 @@
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { TelemetryCard } from '../../src/components/ReportTelemetry';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { scopeAllows, scopeFor } from '../../src/lib/scopes';
 import { bucketFor } from '../../src/lib/ratebuckets';
+
+test('session fault details show the optional host breakdown without inflating the total', () => {
+  const faults = { host_faults: 3, host_call_faults: 0, host_thread_faults: 3, jetsam: 2, crashes: 1 };
+  const current = renderToStaticMarkup(createElement(TelemetryCard, { metrics: { faults } }));
+  expect(current).toContain('3 faults');
+  expect(current).toContain('0 host-call · 3 host-thread');
+  expect(current).toContain('2 jetsam · 1 task deaths');
+
+  const older = renderToStaticMarkup(createElement(TelemetryCard, { metrics: { faults: { host_faults: 3 } } }));
+  expect(older).toContain('3 faults');
+  expect(older).not.toContain('host-call');
+  expect(older).not.toContain('host-thread');
+});
 
 const BASE = (process.env.TRACKER_URL || 'http://127.0.0.1:3001').replace(/\/+$/, '');
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -112,7 +128,7 @@ const METRICS = JSON.stringify({
   fps: { avg: 58.4, min: 41, max: 60, samples: [{ t: 1, v: 58 }] },
   temp: { soc_avg_c: 41.2, soc_max_c: 47.5, battery_max_c: 36.1, peak_level: 'moderate', samples: [{ t: 1, soc: 47.5 }] },
   battery: { discharge_avg_ma: 820, discharge_peak_ma: 1400, samples: [] },
-  faults: { panics: 0, kernel_faults: 1, host_faults: 0, jetsam: 2, crashes: 0, exit_reason: null, first_panic: null },
+  faults: { panics: 0, kernel_faults: 1, host_faults: 3, host_call_faults: 1, host_thread_faults: 2, jetsam: 2, crashes: 1, exit_reason: null, first_panic: null },
   worked: ['display', 'touch'],
   failed: [{ part: 'wifi', detail: 'assoc failed' }],
   config: ['gpu=metal2vulkan-rt'],
@@ -207,14 +223,17 @@ describe('session telemetry (tracker)', () => {
     const mine = pub.body.sessions.find((s: any) => s.runtime_version === 'v0.1.80-test');
     expect(mine).toBeTruthy();
     expect(mine.metrics.fps.samples).toBeUndefined();
+    expect(mine.metrics.faults).toEqual({ panics: 0, kernel_faults: 1, host_faults: 3, jetsam: 2, crashes: 1 });
     const group = pub.body.summary.find((g: any) => g.runtime_version === 'v0.1.80-test');
     expect(group.sessions).toBeGreaterThanOrEqual(1);
     expect(group.fps_avg).toBe(58.4);
     expect(group.kernel_faults).toBeGreaterThanOrEqual(1);
+    expect(group.host_faults).toBe(3);
 
     const adm = await call('GET', '/api/telemetry?limit=100', { who: admin });
     const full = adm.body.sessions.find((s: any) => s.runtime_version === 'v0.1.80-test');
     expect(full.metrics.fps.samples.length).toBe(1);
+    expect(full.metrics.faults).toMatchObject({ host_faults: 3, host_call_faults: 1, host_thread_faults: 2 });
     expect(full.settings).toEqual(['gpu=metal2vulkan-rt']);
   });
 

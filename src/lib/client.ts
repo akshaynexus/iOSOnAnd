@@ -1137,6 +1137,8 @@ export interface ReportMetrics {
     panics?: number;
     kernel_faults?: number;
     host_faults?: number;
+    host_call_faults?: number;
+    host_thread_faults?: number;
     jetsam?: number;
     crashes?: number;
     exit_reason?: string | null;

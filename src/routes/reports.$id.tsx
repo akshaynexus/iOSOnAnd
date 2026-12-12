@@ -44,7 +44,7 @@ function ReportDetailPage() {
       live = false;
     };
   }, [initial?.id, user?.is_admin]);
-  const report = adminReport ?? initial;
+  const report = user?.is_admin && adminReport?.id === initial?.id ? adminReport : initial;
   if (!report) {
     return (
       <div className="flex flex-col gap-3">

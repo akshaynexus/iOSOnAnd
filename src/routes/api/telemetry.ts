@@ -7,7 +7,7 @@
 //   and the settings. summary groups the newest sessions per (phone, runtime
 //   version): the developer view of how each runtime build performs.
 // POST application/json, login; a token needs report:write (the app's key):
-//   {metrics (JSON string or object, required, 32 KiB), attestation (required:
+//   {metrics (JSON string or object, required, 64 KiB), attestation (required:
 //   the PoW from GET /api/reports/challenge solved over the metrics' SHA-256 by
 //   `oneios-tool serve report-attest`), app_version?, runtime_version?,
 //   device_model? (120 each), device_slug? (must exist; else matched from
@@ -68,7 +68,7 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
   if (!ct.includes('application/json')) {
     throw new HttpError(415, 'application/json required', 'send the session metrics as a JSON object');
   }
-  const body = await readJson(request);
+  const body = await readJson(request, 128 * 1024);
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new HttpError(400, 'invalid body', 'send a JSON object with metrics and attestation');
   }

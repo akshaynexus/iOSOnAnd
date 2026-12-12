@@ -224,7 +224,7 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
   let format: BundleFormat | null = null;
 
   if (isJson) {
-    const raw = await readJson(request);
+    const raw = await readJson(request, 128 * 1024);
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       throw new HttpError(400, 'invalid body', 'send a JSON object with works, broken, changed, versions, settings');
     }
@@ -347,7 +347,7 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
       hits = await scanBundleArchive(bundle, format);
     } catch (e) {
       if (e instanceof ReportScanLimitError) {
-        throw new HttpError(413, 'bundle expands beyond the privacy scan limit', 'choose fewer logs, then send the full redacted bundle');
+        throw new HttpError(413, 'bundle expands beyond the privacy scan limit', 'the complete redacted archive must unpack to at most 256 MiB');
       }
       throw new HttpError(
         415,

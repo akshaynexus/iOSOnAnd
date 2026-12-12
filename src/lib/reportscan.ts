@@ -6,9 +6,9 @@
 export const REPORT_BUNDLE_MAX = 100_000_000; // Decimal 100 MB on the wire.
 /** Keep the whole HTTP body inside the edge limit. Raw ZIP has no multipart overhead. */
 export const REPORT_REQUEST_MAX = REPORT_BUNDLE_MAX;
-export const REPORT_RAW_METADATA_MAX = 64 * 1024;
+export const REPORT_RAW_METADATA_MAX = 112 * 1024;
 /** Full privacy scan, with room for redaction expansion. Never accept a partial scan. */
-export const REPORT_SCAN_BYTES_MAX = 128 * 1024 * 1024;
+export const REPORT_SCAN_BYTES_MAX = 256 * 1024 * 1024;
 export class ReportScanLimitError extends Error {}
 /** Characters of decoded text kept between chunks, so a match never sits on
  * a chunk boundary unnoticed (the longest pattern is a line). */
@@ -161,7 +161,8 @@ export function parseSettings(raw: string): Parsed<string[]> {
 
 export const REDACTIONS_MAX_KEYS = 32;
 export const REDACTIONS_KEY_MAX = 40;
-export const METRICS_MAX_BYTES = 32 * 1024;
+export const METRICS_MAX_BYTES = 64 * 1024;
+export const METRICS_MAX_SAMPLES = 300;
 
 export interface ReportAttestation {
   nonce: string;
@@ -189,7 +190,7 @@ export function leadingZeroBits(digest: Uint8Array): number {
 /** Validate and cap structured telemetry JSON extracted by `oneios-tool`. */
 export function parseMetrics(raw: string): Parsed<Record<string, unknown>> {
   if (!raw.trim()) return { ok: true, value: {} };
-  if (raw.length > METRICS_MAX_BYTES) {
+  if (new TextEncoder().encode(raw).byteLength > METRICS_MAX_BYTES) {
     return { ok: false, error: 'metrics too large', hint: `metrics are limited to ${METRICS_MAX_BYTES} bytes` };
   }
   let v: unknown;
@@ -205,6 +206,21 @@ export function parseMetrics(raw: string): Parsed<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   for (const k of ['duration_s', 'fps', 'temp', 'battery', 'faults', 'worked', 'failed', 'config']) {
     if (src[k] !== undefined) out[k] = src[k];
+  }
+  for (const key of ['fps', 'temp', 'battery']) {
+    const group = out[key];
+    if (!group || typeof group !== 'object' || !('samples' in group)) continue;
+    const samples = group.samples;
+    if (!Array.isArray(samples) || samples.length > METRICS_MAX_SAMPLES) {
+      return { ok: false, error: 'bad metrics samples', hint: `${key}.samples must be an array of up to ${METRICS_MAX_SAMPLES} points` };
+    }
+    const number = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+    if (samples.some((p) => !p || !number(p.t) || p.t < 0 ||
+      (key === 'fps' && !number(p.v)) ||
+      (key === 'temp' && [p.soc, p.case, p.bat].some((v) => v != null && !number(v))) ||
+      (key === 'battery' && p.ma != null && !number(p.ma)))) {
+      return { ok: false, error: 'bad metrics samples', hint: `${key}.samples must contain numeric readings and nonnegative timestamps` };
+    }
   }
   return { ok: true, value: out };
 }
@@ -351,7 +367,7 @@ async function scanStream(
   const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
     pull(controller) {
       if (offset >= bytes.length) return controller.close();
-      const end = Math.min(offset + 64 * 1024, bytes.length);
+      const end = Math.min(offset + 8 * 1024, bytes.length);
       // One bounded copy per chunk, not a Blob copy of the whole archive.
       controller.enqueue(bytes.slice(offset, end));
       offset = end;
@@ -366,9 +382,11 @@ async function scanStream(
       if (done) break;
       budget.scanned += value.length;
       if (budget.scanned > REPORT_SCAN_BYTES_MAX) throw new ReportScanLimitError();
-      const r = scanChunk(dec.decode(value, { stream: true }), carry);
-      for (const h of r.hits) hits.add(h);
-      carry = r.carry;
+      for (let i = 0; i < value.length; i += 64 * 1024) {
+        const r = scanChunk(dec.decode(value.subarray(i, i + 64 * 1024), { stream: true }), carry);
+        for (const h of r.hits) hits.add(h);
+        carry = r.carry;
+      }
     }
     const tail = dec.decode();
     if (tail) {
