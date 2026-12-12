@@ -228,3 +228,10 @@ curl "$BASE/api/changelog?limit=20"
 curl "$BASE/api/search?q=sweet"                          # devices, forks, areas, posts
 curl "$BASE/api/auth/me" -H "authorization: Bearer $TOKEN"   # maintains, maintains_repos, token_scopes
 ```
+
+
+## Optional OneiOS performance telemetry
+
+OneOS forks can identify an opt-in upload with `Authorization: Bearer oneios-android-telemetry-v1` on `POST /api/telemetry`. This is a public client label, not an API key. It cannot file reports, read private data, or perform administrative actions. Get a short-lived challenge from `GET /api/telemetry/challenge`, solve it on-device against the exact metrics JSON with `oneios-tool serve report-attest`, then send the proof and metrics with a fixed content length. Existing signed-in clients keep the existing report challenge flow.
+
+The public client accepts bounded numeric summaries for FPS, temperatures, battery discharge, duration, and faults. Do not send notes, diagnostics, account details, device serials, or settings. A telemetry upload requires a user opt-in in the app. The installation proof is pseudonymous, not a raw device serial, and is used for deduplication and throttling. Public summary rows are visible in the tracker.

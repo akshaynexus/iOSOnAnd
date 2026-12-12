@@ -232,7 +232,16 @@ export async function checkReportRate(keyId: number | null, ipHash: string, devi
 /* Cryptographic anti-spam challenge & SHA-256 PoW verification        */
 /* ------------------------------------------------------------------ */
 
-function challengeSecret(): string {
+type ReportChallengeKind = 'report' | 'public-telemetry';
+
+function challengeNamespace(kind: ReportChallengeKind): string {
+  return kind === 'report' ? 'oneios-challenge-v1' : 'oneios-public-telemetry-challenge-v1';
+}
+
+function challengeSecret(kind: ReportChallengeKind): string {
+  if (kind === 'public-telemetry' && !env('REPORTS_IP_SALT') && !env('PASSWORD_PEPPER')) {
+    throw new HttpError(503, 'public telemetry unavailable');
+  }
   return env('REPORTS_IP_SALT') || env('PASSWORD_PEPPER') || 'iosonand-reports';
 }
 
@@ -243,13 +252,13 @@ async function hmacHex(secret: string, message: string): Promise<string> {
   return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function issueReportChallenge(): Promise<{ nonce: string; difficulty: number; expires_at: string; sig: string }> {
+export async function issueReportChallenge(kind: ReportChallengeKind = 'report'): Promise<{ nonce: string; difficulty: number; expires_at: string; sig: string }> {
   const nonce = randomTokenString(16);
   const rawDiff = env('REPORTS_POW_DIFFICULTY');
   const parsed = rawDiff ? Number.parseInt(rawDiff, 10) : NaN;
   const difficulty = Number.isFinite(parsed) && parsed >= 8 && parsed <= 24 ? parsed : REPORT_POW_DIFFICULTY;
   const expires_at = new Date(Date.now() + REPORT_CHALLENGE_TTL_MS).toISOString();
-  const sig = await hmacHex(challengeSecret(), `oneios-challenge-v1:${nonce}:${difficulty}:${expires_at}`);
+  const sig = await hmacHex(challengeSecret(kind), `${challengeNamespace(kind)}:${nonce}:${difficulty}:${expires_at}`);
   return { nonce, difficulty, expires_at, sig };
 }
 
@@ -262,13 +271,15 @@ export async function verifyReportAttestation(
   att: ReportAttestation,
   bundleSha256: string,
   metricsSha256: string,
+  kind: ReportChallengeKind = 'report',
 ): Promise<void> {
-  const expectedSig = await hmacHex(challengeSecret(), `oneios-challenge-v1:${att.nonce}:${att.difficulty}:${att.expires_at}`);
+  const challenge = kind === 'report' ? '/api/reports/challenge' : '/api/telemetry/challenge';
+  const expectedSig = await hmacHex(challengeSecret(kind), `${challengeNamespace(kind)}:${att.nonce}:${att.difficulty}:${att.expires_at}`);
   if (expectedSig !== att.sig) {
-    throw new HttpError(403, 'invalid challenge signature', 'request a fresh challenge from GET /api/reports/challenge');
+    throw new HttpError(403, 'invalid challenge signature', `request a fresh challenge from GET ${challenge}`);
   }
   if (Date.parse(att.expires_at) < Date.now()) {
-    throw new HttpError(400, 'challenge expired', 'request a fresh challenge from GET /api/reports/challenge');
+    throw new HttpError(400, 'challenge expired', `request a fresh challenge from GET ${challenge}`);
   }
   const preimage = `oneios-report-v1:${att.nonce}:${att.device_fp}:${bundleSha256}:${metricsSha256}:${att.counter}`;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(preimage)));
@@ -279,7 +290,7 @@ export async function verifyReportAttestation(
   try {
     await exec('INSERT INTO report_nonces (nonce, used_at) VALUES (?, ?)', [att.nonce, nowIso()]);
   } catch {
-    throw new HttpError(409, 'challenge already used', 'request a fresh challenge from GET /api/reports/challenge');
+    throw new HttpError(409, 'challenge already used', `request a fresh challenge from GET ${challenge}`);
   }
   // Opportunistic cleanup of nonces older than 24 h.
   const cutoff = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
