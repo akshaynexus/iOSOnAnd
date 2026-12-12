@@ -19,12 +19,34 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { scopeAllows, scopeFor } from '../../src/lib/scopes';
 import { bucketFor } from '../../src/lib/ratebuckets';
+import { isPublicTelemetryClient, publicClientMetrics, PUBLIC_TELEMETRY_CLIENT } from '../../src/lib/public-telemetry';
 
 const BASE = (process.env.TRACKER_URL || 'http://127.0.0.1:3001').replace(/\/+$/, '');
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 const PASSWORD = `pw-${RUN}-correct-horse`;
 
 describe('telemetry scope', () => {
+  test('the public app label identifies one method and path, not an account scope', () => {
+    const make = (method: string, route: string, token = PUBLIC_TELEMETRY_CLIENT) =>
+      new Request(`https://tracker.test${route}`, { method, headers: { authorization: `Bearer ${token}` } });
+    expect(isPublicTelemetryClient(make('POST', '/api/telemetry'))).toBe(true);
+    for (const [method, route] of [
+      ['GET', '/api/telemetry'], ['POST', '/api/reports'],
+      ['GET', '/api/reports/challenge'], ['GET', '/api/reports/3/bundle'],
+      ['POST', '/api/telemetry/'], ['POST', '/api/tokens'],
+    ]) expect(isPublicTelemetryClient(make(method, route))).toBe(false);
+    expect(isPublicTelemetryClient(make('POST', '/api/telemetry', 'unknown'))).toBe(false);
+  });
+
+  test('the public ingest payload excludes free text, samples, config and invalid readings', () => {
+    expect(publicClientMetrics({
+      duration_s: 5,
+      fps: { avg: 42, min: 'device name', max: 20000, samples: [{ v: 32 }] },
+      temp: { soc_max_c: 50, case_max_c: -400, peak_level: 'unused' },
+      worked: ['arbitrary-text'], failed: [{ detail: 'arbitrary-text' }], config: ['untrusted'],
+    })).toEqual({ duration_s: 5, fps: { avg: 42 }, temp: { soc_max_c: 50 } });
+  });
+
   test('report:write covers POST /api/telemetry; reads are public', () => {
     expect(scopeFor('POST', '/api/telemetry')).toBe('report:write');
     expect(scopeFor('GET', '/api/telemetry')).toBe('read');
@@ -154,6 +176,41 @@ describe('session telemetry (tracker)', () => {
     const r = await call('POST', '/api/telemetry', { who: plain, body: { metrics: METRICS } });
     expect(r.status).toBe(403);
     expect(r.body.hint).toContain('report:write');
+  });
+
+  test('public telemetry needs its own challenge and cannot grant report or bundle access', async () => {
+    const who = { token: PUBLIC_TELEMETRY_CLIENT };
+    const publicChallenge = await call('GET', '/api/telemetry/challenge');
+    expect(publicChallenge.status).toBe(200);
+    expect(publicChallenge.headers.get('cache-control')).toBe('no-store');
+    const proof = solve(publicChallenge.body, FP, sha256(METRICS));
+
+    expect((await call('POST', '/api/reports', { who, body: { broken: 'example' } })).status).toBe(401);
+    expect((await call('GET', '/api/reports/challenge', { who })).status).toBe(401);
+    expect((await call('GET', '/api/reports/1/bundle', { who })).status).toBe(401);
+    const legacy = await call('POST', '/api/telemetry', { who: user, body: { metrics: METRICS, attestation: proof } });
+    expect(legacy.status).toBe(403);
+    expect(legacy.body.error).toBe('invalid challenge signature');
+
+    const missing = await call('POST', '/api/telemetry', { who, body: { metrics: METRICS } });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error).toBe('attestation required');
+
+    const runtime_version = 'v0.1.80-public';
+    const isolated = JSON.stringify({ ...JSON.parse(METRICS), duration_s: 610 });
+    const body = {
+      metrics: isolated, attestation: solve(publicChallenge.body, FP, sha256(isolated)), runtime_version,
+      device_model: 'SM-S928B', settings: ['do-not-store'],
+    };
+    const sent = await call('POST', '/api/telemetry', { who, body });
+    expect(sent.status).toBe(201);
+    expect(sent.body.session.metrics.fps.avg).toBe(58.4);
+    const adminList = await call('GET', '/api/telemetry?limit=100', { who: admin });
+    const saved = adminList.body.sessions.find((row: any) => row.id === sent.body.session.id);
+    expect(saved.settings).toEqual([]);
+    expect(saved.metrics.fps.samples).toBeUndefined();
+    expect(saved.metrics.failed).toBeUndefined();
+    expect(saved.metrics.config).toBeUndefined();
   });
 
   test('no metrics, empty metrics or no attestation is 400', async () => {

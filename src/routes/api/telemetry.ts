@@ -6,7 +6,9 @@
 //   worked parts); admins also get the samples, the failed lines, the config
 //   and the settings. summary groups the newest sessions per (phone, runtime
 //   version): the developer view of how each runtime build performs.
-// POST application/json, login; a token needs report:write (the app's key):
+// POST application/json: login/report:write or the opt-in public Android client.
+// The public client is anonymous, has a distinct challenge, and sends only
+// numeric summaries. It has no permission on any other route.
 //   {metrics (JSON string or object, required, 32 KiB), attestation (required:
 //   the PoW from GET /api/reports/challenge solved over the metrics' SHA-256 by
 //   `oneios-tool serve report-attest`), app_version?, runtime_version?,
@@ -24,6 +26,10 @@ import { HttpError, authInfo, isAdmin, json, paged, pageParams, readJson, requir
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { REPORT_FIELD_MAX, matchDeviceSlug, parseAttestation, parseMetrics, parseSettings } from '@/lib/reportscan';
 import { reportIpHash, verifyReportAttestation } from '@/lib/reports';
+import {
+  isPublicTelemetryClient, publicClientLabels, publicClientMetrics, PUBLIC_TELEMETRY_CLIENT,
+  PUBLIC_TELEMETRY_MAX_BYTES, PUBLIC_TELEMETRY_RATE_ID,
+} from '@/lib/public-telemetry';
 import { DEVICE_MATCH, checkTelemetryRate, mapTelemetry, telemetrySummary, type TelemetryRow } from '@/lib/telemetry';
 
 async function handleGet({ request }: ApiCtx): Promise<Response> {
@@ -63,7 +69,15 @@ async function sha256Hex(text: string): Promise<string> {
 }
 
 async function handlePost({ request }: ApiCtx): Promise<Response> {
-  await requireUser(request); // 401/403 and the token scope before the body is read
+  const publicClient = isPublicTelemetryClient(request);
+  if (publicClient) {
+    const length = request.headers.get('content-length');
+    // Public POSTs require a bounded fixed-length request. Android uses fixed-length streaming.
+    if (length == null || !/^\d+$/.test(length)) throw new HttpError(411, 'content-length required');
+    if (Number(length) > PUBLIC_TELEMETRY_MAX_BYTES) throw new HttpError(413, 'body too large');
+  } else {
+    await requireUser(request); // 401/403 and the token scope before the body is read
+  }
   const ct = (request.headers.get('content-type') || '').toLowerCase();
   if (!ct.includes('application/json')) {
     throw new HttpError(415, 'application/json required', 'send the session metrics as a JSON object');
@@ -77,20 +91,26 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
   const metricsRaw = jsonText(raw, 'metrics');
   const m = parseMetrics(metricsRaw);
   if (!m.ok) throw new HttpError(400, m.error, m.hint);
-  if (!Object.keys(m.value).length) {
+  const metrics = publicClient ? publicClientMetrics(m.value) : m.value;
+  if (!Object.keys(metrics).length) {
     throw new HttpError(400, 'no metrics', 'metrics must hold at least one of duration_s, fps, temp, battery, faults');
   }
   const att = parseAttestation(jsonText(raw, 'attestation'));
   if (!att.ok) throw new HttpError(400, att.error, att.hint);
   if (!att.value) {
-    throw new HttpError(400, 'attestation required', 'solve GET /api/reports/challenge with `oneios-tool serve report-attest` and send its attestation');
+    const challenge = publicClient ? '/api/telemetry/challenge' : '/api/reports/challenge';
+    throw new HttpError(400, 'attestation required', `solve GET ${challenge} with oneios-tool serve report-attest and send its attestation`);
   }
-  const s = parseSettings(jsonText(raw, 'settings'));
+  const s = parseSettings(publicClient ? '' : jsonText(raw, 'settings'));
   if (!s.ok) throw new HttpError(400, s.error, s.hint);
 
-  const app_version = str(raw, 'app_version', REPORT_FIELD_MAX);
-  const runtime_version = str(raw, 'runtime_version', REPORT_FIELD_MAX);
-  const device_model = str(raw, 'device_model', REPORT_FIELD_MAX);
+  const labels = {
+    app_version: str(raw, 'app_version', REPORT_FIELD_MAX),
+    runtime_version: str(raw, 'runtime_version', REPORT_FIELD_MAX),
+    device_model: str(raw, 'device_model', REPORT_FIELD_MAX),
+  };
+  const { app_version, runtime_version, device_model } = publicClient
+    ? publicClientLabels(labels.app_version, labels.runtime_version, labels.device_model) : labels;
   let device_slug = str(raw, 'device_slug', 64) || null;
   if (device_slug) {
     if (!(await queryFirst('SELECT slug FROM devices WHERE slug = ?', [device_slug]))) {
@@ -103,7 +123,8 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
 
   const metricsSha = await sha256Hex(metricsRaw);
   const deviceFp = att.value.device_fp;
-  const { tokenId, user } = await authInfo(request);
+  // An ambient session never makes a public submission an admin response.
+  const { tokenId, user } = publicClient ? { tokenId: PUBLIC_TELEMETRY_RATE_ID, user: null } : await authInfo(request);
   const ipHash = await reportIpHash(request);
   const admin = !!user && isAdmin(user);
 
@@ -112,16 +133,17 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
   if (dup) return json({ session: mapTelemetry(dup, admin), duplicate: true }, 200);
 
   await checkTelemetryRate(tokenId, ipHash, deviceFp);
-  await verifyReportAttestation(att.value, '', metricsSha);
+  await verifyReportAttestation(att.value, '', metricsSha, publicClient ? 'public-telemetry' : 'report');
 
   const keyPrefix =
+    publicClient ? PUBLIC_TELEMETRY_CLIENT :
     tokenId == null ? '' : ((await queryFirst<{ prefix: string }>('SELECT prefix FROM api_tokens WHERE rowid = ?', [tokenId]))?.prefix ?? '');
   const row = await queryFirst<TelemetryRow>(
     `INSERT INTO telemetry (device_slug, device_model, app_version, runtime_version, settings, metrics, metrics_sha256,
                             device_fp, key_id, key_prefix, ip_hash)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(device_fp, metrics_sha256) DO NOTHING RETURNING *`,
-    [device_slug, device_model, app_version, runtime_version, JSON.stringify(s.value), JSON.stringify(m.value), metricsSha, deviceFp, tokenId, keyPrefix, ipHash],
+    [device_slug, device_model, app_version, runtime_version, JSON.stringify(s.value), JSON.stringify(metrics), metricsSha, deviceFp, tokenId, keyPrefix, ipHash],
   );
   if (!row) {
     const again = await queryFirst<TelemetryRow>('SELECT * FROM telemetry WHERE device_fp = ? AND metrics_sha256 = ?', [deviceFp, metricsSha]);
