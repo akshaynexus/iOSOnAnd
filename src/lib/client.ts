@@ -15,6 +15,7 @@
  */
 
 import { createServerFn } from "@tanstack/react-start";
+import type { ThermalPeaks } from "@/lib/thermalPeaks";
 
 export type AreaState = "works" | "in-progress" | "broken" | "unknown";
 export type Verified = "fork-claim" | "reproduced" | "merged";
@@ -1313,6 +1314,7 @@ export interface PhoneStats {
   reports_fixed: number;
   fps_avg: number | null;
   fps_min: number | null;
+  thermal_peaks: ThermalPeaks;
   panics: number;
   kernel_faults: number;
   host_faults: number;
@@ -1354,7 +1356,7 @@ export interface TelemetryStats {
     downloads: number;
   };
   phones: PhoneStats[];
-  runtimes: Array<{ runtime_version: string; devices: number; sessions: number; reports: number; fps_avg: number | null; fps_min: number | null; faults: number; last_at: string }>;
+  runtimes: Array<{ runtime_version: string; devices: number; sessions: number; reports: number; fps_avg: number | null; fps_min: number | null; thermal_peaks: ThermalPeaks; faults: number; last_at: string }>;
   apps: Array<{ app_version: string; devices: number; sessions: number; reports: number; last_at: string }>;
   daily: Array<{ day: string; sessions: number; new_installs: number; reports_open: number; reports_fixed: number; reports_closed: number; reports_pending: number }>;
   downloads: { repo: string; releases: ReleaseDownloads[]; total: number; apk: number; runtime: number; tool: number; fetched_at: string; note?: string };

@@ -199,6 +199,13 @@ describe('OpenAPI document structure', () => {
     }
   });
 
+  test('report uploads document raw ZIP alongside JSON and multipart', () => {
+    const content = doc.paths['/api/reports'].post.requestBody.content;
+    expect(content['application/zip'].schema.description).toContain('X-OneiOS-Report');
+    expect(content['application/json'].schema).toBeDefined();
+    expect(content['multipart/form-data'].encoding.file.contentType).toContain('application/zip');
+  });
+
   test('every $ref resolves', () => {
     const refs = collectRefs(doc);
     expect(refs.length).toBeGreaterThan(50);

@@ -158,9 +158,13 @@ curl -H "authorization: Bearer $ADMIN_TOKEN" "$BASE/api/reports/12/bundle" -o bu
 each), `app_version`, `runtime_version`, `device_model` (120 each), `device_slug` (must be a tracked
 phone; matched from `device_model` when omitted), `settings` (a JSON array of switch lines, 64 x
 120) and `redactions` (a JSON object of per-type counts of what the app removed), then optional
-`file`, the zip (`PK\x03\x04`, from `oneios-tool log bundle`) or gzip (`1f 8b`) log bundle (32 MiB
+`file`, the zip (`PK\x03\x04`, from `oneios-tool log bundle`) or gzip (`1f 8b`) log bundle (100 MB
 max). When `file` is omitted, at least one of `works`, `broken`, or `changed` is required. The
-server decompresses and scans the bundle for surviving identifiers — Luhn-valid 15/16-digit runs,
+full HTTP body cannot exceed 100,000,000 bytes. To send a ZIP without multipart overhead, use
+`application/zip` with the ZIP as the body, its exact `Content-Length`, and `X-OneiOS-Report`
+containing standard base64 of the UTF-8 JSON report fields. This is still an authenticated report.
+The tracker refuses a bundle whose unpacked content exceeds 128 MiB rather than scanning only a prefix.
+The server decompresses and scans the bundle for surviving identifiers — Luhn-valid 15/16-digit runs,
 `SerialNumber:`-style key/value lines with long values, 40-hex words — and answers 422 naming the
 categories when one is found (the value is never echoed): redact first. Rate limit: 200 reports per
 key per 24 h and 3 per IP per hour (429 with `Retry-After`). The answer is 201 with the report when
@@ -187,6 +191,11 @@ per version), `daily[]` (sessions, new installs and reports per state per day) a
 (the `akshaynexus/OneiOS` release download counts per release and per asset kind: APK, runtime
 package, `oneios-tool`; checksum files are not counted). Download counts are read from GitHub at
 most once an hour; when GitHub cannot be reached the last counts (or none) come with a `note`.
+Each phone and runtime group also reports `thermal_peaks`: separate SoC, case and battery
+averages of the session peak in °C, and the number of sessions with each reading. A sensor's
+aggregate is `null` until at least three distinct opt-in installs report it in that group.
+The device filter lets you compare runtimes on the same phone model; the averages do not
+control for workload or ambient temperature.
 Counts and averages only: no fingerprint, failed line, setting or sample. Admins also get
 `top_failed`, the most common failed parts.
 

@@ -66,8 +66,10 @@ export interface Operation {
   /** Names from QUERY. */
   query?: string[];
   body?: Schema;
-  /** A multipart/form-data body instead of JSON (uploads). */
+  /** A multipart/form-data upload body. */
   multipart?: Schema;
+  /** Alternate raw application/zip report body. */
+  rawReportZip?: boolean;
   /** Body is optional (an empty body is {}). */
   bodyOptional?: boolean;
   /** Success status -> response schema. */
@@ -255,14 +257,18 @@ const SCHEMAS: Record<string, Schema> = {
     },
     ['device_slug', 'runtime_version', 'sessions', 'devices', 'fps_avg', 'fps_min', 'soc_max_c', 'battery_max_c', 'discharge_avg_ma', 'panics', 'kernel_faults', 'host_faults', 'jetsam', 'crashes', 'duration_s', 'last_at'],
   ),
+  ThermalPeak: obj({ avg_peak_c: num('average of reported session peaks in °C'), sessions: int('sessions reporting this sensor') }, ['avg_peak_c', 'sessions']),
+  ThermalPeaks: obj({ soc: nullable(ref('ThermalPeak')), case: nullable(ref('ThermalPeak')), battery: nullable(ref('ThermalPeak')) }, ['soc', 'case', 'battery'], {
+    description: 'Sensor-specific averages; null if fewer than 3 distinct opt-in installs reported that sensor in the group.',
+  }),
   TelemetryStats: obj(
     {
       days: { type: 'integer', enum: [7, 30, 90] },
       since: str('first day of the daily range (UTC midnight)'),
       device: nullable(str('the phone group key asked for')),
       totals: obj({ installs: int('distinct anonymous devices across telemetry and attested reports'), sessions: int(), phones: int(), fps_avg: nullable(num()), faults: int(), reports: int(), reports_open: int(), reports_fixed: int(), reports_closed: int(), reports_pending: int(), downloads: int('release downloads (APK, runtime package, oneios-tool; checksums left out)') }),
-      phones: arr(obj({ key: str('device_slug when tracked, else the device model, else unknown (use as ?device=)'), device_slug: nullable(str()), device_model: str(), label: str(), installs: int(), sessions: int(), reports: int(), reports_open: int(), reports_fixed: int(), fps_avg: nullable(num()), fps_min: nullable(num()), panics: int(), kernel_faults: int(), host_faults: int(), jetsam: int(), crashes: int(), duration_s: int(), last_at: str() })),
-      runtimes: arr(obj({ runtime_version: str(), devices: int(), sessions: int(), reports: int(), fps_avg: nullable(num()), fps_min: nullable(num()), faults: int(), last_at: str() })),
+      phones: arr(obj({ key: str('device_slug when tracked, else the device model, else unknown (use as ?device=)'), device_slug: nullable(str()), device_model: str(), label: str(), installs: int(), sessions: int(), reports: int(), reports_open: int(), reports_fixed: int(), fps_avg: nullable(num()), fps_min: nullable(num()), thermal_peaks: ref('ThermalPeaks'), panics: int(), kernel_faults: int(), host_faults: int(), jetsam: int(), crashes: int(), duration_s: int(), last_at: str() })),
+      runtimes: arr(obj({ runtime_version: str(), devices: int(), sessions: int(), reports: int(), fps_avg: nullable(num()), fps_min: nullable(num()), thermal_peaks: ref('ThermalPeaks'), faults: int(), last_at: str() })),
       apps: arr(obj({ app_version: str(), devices: int(), sessions: int(), reports: int(), last_at: str() })),
       daily: arr(obj({ day: str(), sessions: int(), new_installs: int(), reports_open: int(), reports_fixed: int(), reports_closed: int(), reports_pending: int() })),
       downloads: obj({ repo: str(), releases: arr(obj({ tag: str(), name: str(), url: str(), published_at: str(), prerelease: bool(), apk: int(), runtime: int(), tool: int(), other: int(), total: int() })), total: int(), apk: int(), runtime: int(), tool: int(), fetched_at: str(), note: str('set when GitHub was unreachable: the counts are missing or the last cached ones') }),
@@ -750,7 +756,7 @@ const reportUpload = obj(
     device_slug: str('optional: the tracked phone the report is about, e.g. s25-ultra; 404 when unknown; matched from device_model when omitted'),
     settings: str('JSON array of the app\'s switch lines (at most 64 x 120 characters)'),
     redactions: str('JSON object of per-type counts of what the app removed from the bundle, e.g. {"serial": 12}'),
-    file: { type: 'string', format: 'binary', description: 'optional: the zip (PK\\x03\\x04, from oneios-tool log bundle) or gzip (1f 8b) log bundle, at most 32 MiB; scanned after decompression for surviving identifiers (Luhn-valid 15/16-digit runs, SerialNumber:-style key/value lines, 40-hex words) and 422 with the categories when one is found' },
+    file: { type: 'string', format: 'binary', description: 'optional: the zip (PK\\x03\\x04, from oneios-tool log bundle) or gzip (1f 8b) log bundle, at most 100 MB; scanned after decompression for surviving identifiers (Luhn-valid 15/16-digit runs, SerialNumber:-style key/value lines, 40-hex words) and 422 with the categories when one is found' },
   },
   [],
 );
@@ -927,8 +933,9 @@ export const OPERATIONS: Operation[] = [
     description: "The OneOS app's OneiOS problem reports. Each row: id, device_slug, device_model, versions, broken_excerpt, has_bundle, issue_state (open | closed | completed | unknown), issue_url, issue_number, created_at. completed = the GitHub issue was closed as completed: reported -> fixed. The log bundles are not listed and never public: admins download them at /api/reports/{id}/bundle.",
     query: ['device', 'report_state', 'q', 'report_bundle', 'report_attested', 'report_sort', 'limit_media', 'offset'], ok: { 200: page('reports', ref('Report')) }, errors: [400] },
   { method: 'post', path: '/api/reports', auth: 'login', tag: 'reports', summary: 'file an app report with an optional log bundle (multipart or JSON: works?, broken?, changed?, app_version?, runtime_version?, device_model?, device_slug?, settings?, redactions?, file?)',
-    description: 'The OneOS Android app files a OneiOS problem here. Send multipart/form-data (text fields before the optional file part) or application/json for a text-only report. When file is present: zip (PK\\x03\\x04, from oneios-tool log bundle) or gzip (1f 8b), 32 MiB max; decompressed and scanned for surviving identifiers (Luhn-valid 15/16-digit runs, SerialNumber:-style key/value lines, 40-hex words) — 422 with the categories when one is found, so redact first. When file is omitted, at least one of works, broken, or changed is required. Rate limit: 200 reports per key per 24 h and 3 per IP per hour (429 with Retry-After). Any bundle is stored privately on the tracker (R2, admin-downloadable only) and a GitHub issue is opened on akshaynexus/OneiOS with the server-held GITHUB_REPORTS_TOKEN and the app-report label. 201 {report} when the issue exists; 202 {report, warning} when it does not (the token is unset or GitHub failed): the report stays with issue_state "unknown" and a later sync attaches it.',
+    description: 'The OneOS Android app files a OneiOS problem here. Send multipart/form-data (text fields before the optional file part) or application/json for a text-only report. For raw ZIP use application/zip, exact Content-Length and a base64 JSON X-OneiOS-Report header; the full request is limited to 100,000,000 bytes. When file is present: zip (PK\\x03\\x04, from oneios-tool log bundle) or gzip (1f 8b), 100 MB max; decompressed and scanned for surviving identifiers (Luhn-valid 15/16-digit runs, SerialNumber:-style key/value lines, 40-hex words) — 422 with the categories when one is found, so redact first. When file is omitted, at least one of works, broken, or changed is required. Rate limit: 200 reports per key per 24 h and 3 per IP per hour (429 with Retry-After). Any bundle is stored privately on the tracker (R2, admin-downloadable only) and a GitHub issue is opened on akshaynexus/OneiOS with the server-held GITHUB_REPORTS_TOKEN and the app-report label. 201 {report} when the issue exists; 202 {report, warning} when it does not (the token is unset or GitHub failed): the report stays with issue_state "unknown" and a later sync attaches it.',
     multipart: reportUpload,
+    rawReportZip: true,
     ok: { 201: obj({ report: ref('ReportDetail') }, ['report']), 202: obj({ report: ref('ReportDetail'), warning: str() }, ['report']) },
     errors: [400, 401, 403, 404, 411, 413, 415, 422, 429] },
   { method: 'get', path: '/api/reports/challenge', auth: 'login', tag: 'reports', summary: 'get a signed single-use SHA-256 PoW challenge for POST /api/reports',
@@ -952,7 +959,7 @@ export const OPERATIONS: Operation[] = [
     body: obj({ metrics: str('JSON object as a string'), attestation: { type: 'object' }, app_version: str(), runtime_version: str(), device_model: str(), device_slug: str(), settings: arr(str()) }, ['metrics', 'attestation']),
     ok: { 201: obj({ session: ref('TelemetrySession') }, ['session']), 200: obj({ session: ref('TelemetrySession'), duplicate: { type: 'boolean' } }, ['session', 'duplicate']) },
     errors: [400, 401, 403, 404, 409, 415, 429] },
-  { method: 'get', path: '/api/telemetry/stats', auth: 'public', optionalAuth: true, tag: 'reports', summary: 'aggregates for the reports dashboards: installs, sessions, FPS and faults per phone, version adoption, per-day series and release downloads',
+  { method: 'get', path: '/api/telemetry/stats', auth: 'public', optionalAuth: true, tag: 'reports', summary: 'aggregates for the reports dashboards: installs, sessions, FPS, thermal peaks, faults, version adoption, per-day series and release downloads',
     description: "?days=7|30|90 (default 30) sets the daily range; ?device= narrows everything to one phone (phones[].key). Computed in D1: installs are distinct anonymous devices across telemetry and attested reports; per phone, runtime and app version the sessions, FPS average/minimum and fault counts; daily sessions, new installs and reports by state. downloads are the akshaynexus/OneiOS release download counts per release and per asset kind (APK, runtime package, oneios-tool; checksums left out), read from GitHub at most once an hour (cached in D1); when GitHub is unreachable the last counts (or none) come with a note. Counts and averages only; admins also get top_failed.",
     query: ['stats_days', 'device'], ok: { 200: obj({ stats: ref('TelemetryStats') }, ['stats']) } },
 
@@ -1345,11 +1352,23 @@ function operationObject(op: Operation): Schema {
     ...(op.auth === 'public' && !op.optionalAuth ? {} : { 'x-scope': scopeFor(op.method, op.path) }),
     security,
     ...(params.length ? { parameters: params } : {}),
-    ...(op.body
-      ? { requestBody: { required: !op.bodyOptional, content: { 'application/json': { schema: op.body } } } }
-      : op.multipart
-        ? { requestBody: { required: true, content: { 'multipart/form-data': { schema: op.multipart, encoding: { file: { contentType: 'image/jpeg, image/png, image/webp, image/avif, video/mp4, video/webm, video/quicktime' } } } } } }
-        : {}),
+    ...(op.rawReportZip
+      ? { requestBody: { required: true, content: {
+        'application/json': { schema: obj({
+          works: str(), broken: str(), changed: str(), app_version: str(), runtime_version: str(),
+          device_model: str(), device_slug: str(), settings: arr(str()),
+          redactions: { type: 'object' }, metrics: { type: 'object' }, attestation: { type: 'object' },
+        }) },
+        'multipart/form-data': { schema: op.multipart, encoding: { file: { contentType: 'application/zip, application/gzip' } } },
+        'application/zip': {
+          schema: { type: 'string', format: 'binary', description: 'Complete redacted ZIP (100,000,000 bytes max). Send exact Content-Length and standard base64 of the UTF-8 JSON report fields in X-OneiOS-Report.' },
+        },
+      } } }
+      : op.body
+        ? { requestBody: { required: !op.bodyOptional, content: { 'application/json': { schema: op.body } } } }
+        : op.multipart
+          ? { requestBody: { required: true, content: { 'multipart/form-data': { schema: op.multipart, encoding: { file: { contentType: 'image/jpeg, image/png, image/webp, image/avif, video/mp4, video/webm, video/quicktime' } } } } } }
+          : {}),
     responses,
   };
 }

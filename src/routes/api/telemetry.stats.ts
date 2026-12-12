@@ -4,7 +4,7 @@
 //   -> {stats: TelemetryStats}: totals (installs = distinct anonymous devices
 //   across telemetry and attested reports, sessions, phones, average FPS,
 //   faults, reports by state, release downloads), phones[] (installs,
-//   sessions, reports, FPS avg/min, faults per type), runtimes[] and apps[]
+//   sessions, reports, FPS avg/min, thermal peaks, faults per type), runtimes[] and apps[]
 //   (distinct devices per version, sessions, FPS, faults), daily[] over the
 //   range (sessions, new installs, reports by state) and downloads (the
 //   OneiOS release download counts per release and per asset kind: APK,

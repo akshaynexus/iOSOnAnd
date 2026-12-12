@@ -16,9 +16,9 @@
 //   when omitted, matched best-effort from device_model), settings? (JSON
 //   array of switch lines, 64 x 120), redactions? (JSON object of counts),
 //   optional file = the zip (PK\x03\x04, from oneios-tool log bundle) or
-//   gzip (1f 8b) log bundle (32 MiB max). Login; a token needs report:write.
+//   gzip (1f 8b) log bundle (100 MB max). Login; a token needs report:write.
 //   Checks, in order: 401/403, 411 no Content-Length (multipart), 413 over
-//   32 MiB, 415 bad content-type / not zip or gzip, 400 bad field / empty
+//   100 MB, 415 bad content-type / not zip or gzip, 400 bad field / empty
 //   text-only report, 404 unknown device_slug, 429 rate limit (200/key/24 h,
 //   3/IP/h, D1 counters), 422 identifiers found in the decompressed bundle.
 //   The bundle goes to R2 under reports/<stamp>-<random>.{zip,gz} (private:
@@ -40,7 +40,9 @@ import { appendChangelog } from '@/lib/changelog';
 import {
   REPORT_BUNDLE_MAX,
   REPORT_FIELD_MAX,
+  REPORT_RAW_METADATA_MAX,
   REPORT_REQUEST_MAX,
+  ReportScanLimitError,
   REPORT_TEXT_MAX,
   detectBundleFormat,
   excerpt,
@@ -211,7 +213,8 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
   const user = await requireUser(request); // 401 and the token scope before the body is read
   const ct = request.headers.get('content-type') || '';
   const isJson = ct.toLowerCase().includes('application/json');
-  const boundary = isJson ? null : boundaryOf(ct);
+  const isRawZip = ct.split(';', 1)[0].trim().toLowerCase() === 'application/zip';
+  const boundary = isJson || isRawZip ? null : boundaryOf(ct);
 
   const a = await authInfo(request);
   const ipHash = await reportIpHash(request);
@@ -235,73 +238,91 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
     if (len === null || !/^\d+$/.test(len)) {
       throw new HttpError(411, 'content-length required', 'send the bundle with a Content-Length header (curl -F and the app do)');
     }
-    if (Number(len) > REPORT_REQUEST_MAX) {
-      throw new HttpError(413, 'file too large', 'bundles are limited to 32 MiB');
+    const declared = Number(len);
+    if (declared > REPORT_REQUEST_MAX) {
+      throw new HttpError(413, 'file too large', 'the request body is limited to 100 MB; use a raw ZIP for large reports');
     }
-    if (!boundary || !request.body) {
-      throw new HttpError(
-        415,
-        'multipart/form-data or application/json required',
-        'send multipart/form-data (with optional zip/gzip file) or application/json (text-only report)',
-      );
-    }
-
-    const fields: Record<string, string> = {};
-    let chunks: Uint8Array[] = [];
-    let total = 0;
-    let rateChecked = false;
-    let sawFile = false;
-
-    const free = (): void => {
-      chunks = [];
-    };
-
-    try {
-      await parseMultipart(request.body, boundary, {
-        field(name, value) {
-          if (name in fields) throw new HttpError(400, `duplicate field ${name}`, 'send each field once');
-          fields[name] = value.trim();
-        },
-        async fileStart(part) {
-          if (part.name !== 'file') throw new HttpError(400, `unexpected file field ${part.name}`, 'send the file as the field "file"');
-          sawFile = true;
-          // All text fields are in by now (fields before file): validate them,
-          // then the rate limit, before any bundle byte is read.
-          parsed = await checkFields(fields);
-          await checkReportRate(a.tokenId, ipHash);
-          rateChecked = true;
-        },
-        async fileData(chunk) {
-          total += chunk.length;
-          if (total > REPORT_BUNDLE_MAX) throw new HttpError(413, 'file too large', 'bundles are limited to 32 MiB');
-          chunks.push(chunk.slice());
-        },
-        async fileEnd() {
-          if (!total) throw new HttpError(400, 'empty file', 'the file part has no bytes');
-        },
-      });
-    } catch (e) {
-      free();
-      if (e instanceof MultipartError) throw new HttpError(e.status, e.message, e.hint);
-      throw e;
-    }
-
-    if (sawFile) {
-      bundle = new Uint8Array(total);
+    if (isRawZip) {
+      if (!request.body || declared === 0) throw new HttpError(400, 'empty ZIP');
+      const header = request.headers.get('x-oneios-report') || '';
+      if (!header || header.length > REPORT_RAW_METADATA_MAX) throw new HttpError(400, 'invalid ZIP report metadata');
+      let fields: unknown;
+      try {
+        const raw = Uint8Array.from(atob(header), (c) => c.charCodeAt(0));
+        fields = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw));
+      } catch {
+        throw new HttpError(400, 'invalid ZIP report metadata');
+      }
+      if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {
+        throw new HttpError(400, 'invalid ZIP report metadata');
+      }
+      parsed = await checkFields(jsonBodyToFields(fields as Record<string, unknown>));
+      await checkReportRate(a.tokenId, ipHash);
+      bundle = new Uint8Array(declared);
       let at = 0;
-      for (const c of chunks) {
-        bundle.set(c, at);
-        at += c.length;
+      for await (const chunk of request.body) {
+        if (at + chunk.length > declared) throw new HttpError(400, 'ZIP size does not match Content-Length');
+        bundle.set(chunk, at);
+        at += chunk.length;
       }
-      free();
+      if (at !== declared) throw new HttpError(400, 'ZIP size does not match Content-Length');
     } else {
-      free();
-      parsed = await checkFields(fields);
-      if (!parsed.works && !parsed.broken && !parsed.changed) {
-        throw new HttpError(400, 'empty report', 'include at least one of works, broken, or changed when filing without a log bundle');
+      if (!boundary || !request.body) {
+        throw new HttpError(
+          415,
+          'multipart/form-data, application/zip, or application/json required',
+          'send multipart/form-data (with optional zip/gzip file) or application/json (text-only report)',
+        );
       }
-      if (!rateChecked) {
-        await checkReportRate(a.tokenId, ipHash);
+
+      const fields: Record<string, string> = {};
+      let archive: Uint8Array | null = null;
+      let total = 0;
+      let rateChecked = false;
+      let sawFile = false;
+
+      try {
+        await parseMultipart(request.body, boundary, {
+          field(name, value) {
+            if (name in fields) throw new HttpError(400, `duplicate field ${name}`, 'send each field once');
+            fields[name] = value.trim();
+          },
+          async fileStart(part) {
+            if (part.name !== 'file') throw new HttpError(400, `unexpected file field ${part.name}`, 'send the file as the field "file"');
+            if (sawFile) throw new HttpError(400, 'send only one file');
+            sawFile = true;
+            // All text fields are in by now (fields before file): validate them,
+            // then the rate limit, before any bundle byte is read.
+            parsed = await checkFields(fields);
+            await checkReportRate(a.tokenId, ipHash);
+            rateChecked = true;
+            archive = new Uint8Array(declared);
+          },
+          async fileData(chunk) {
+            if (total + chunk.length > REPORT_BUNDLE_MAX) throw new HttpError(413, 'file too large', 'bundles are limited to 100 MB');
+            if (!archive || total + chunk.length > archive.length) throw new HttpError(400, 'file exceeds Content-Length');
+            archive.set(chunk, total);
+            total += chunk.length;
+          },
+          async fileEnd() {
+            if (!total) throw new HttpError(400, 'empty file', 'the file part has no bytes');
+          },
+        });
+      } catch (e) {
+        if (e instanceof MultipartError) throw new HttpError(e.status, e.message, e.hint);
+        throw e;
+      }
+
+      if (archive !== null) {
+        bundle = (archive as Uint8Array).subarray(0, total);
+      } else {
+        parsed = await checkFields(fields);
+        if (!parsed.works && !parsed.broken && !parsed.changed) {
+          throw new HttpError(400, 'empty report', 'include at least one of works, broken, or changed when filing without a log bundle');
+        }
+        if (!rateChecked) {
+          await checkReportRate(a.tokenId, ipHash);
+        }
       }
     }
   }
@@ -312,7 +333,7 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
 
   if (bundle) {
     format = detectBundleFormat(bundle);
-    if (!format) {
+    if (!format || (isRawZip && format !== 'zip')) {
       throw new HttpError(
         415,
         'unsupported bundle format',
@@ -324,7 +345,10 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
     let hits: string[];
     try {
       hits = await scanBundleArchive(bundle, format);
-    } catch {
+    } catch (e) {
+      if (e instanceof ReportScanLimitError) {
+        throw new HttpError(413, 'bundle expands beyond the privacy scan limit', 'choose fewer logs, then send the full redacted bundle');
+      }
       throw new HttpError(
         415,
         format === 'zip' ? 'not a valid zip bundle' : 'not a valid gzip bundle',
@@ -339,11 +363,10 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
       );
     }
 
-    // Hash the stored (compressed) bytes, then put them in R2, private.
+    // Check attestation before retaining the compressed bytes in private storage.
     sha256 = await sha256HexOf(bundle);
     bundleBytes = bundle.length;
     key = bundleKey(nowIso().slice(0, 10), randomTokenString(12), format);
-    await mediaBucket().put(key, bundle, { httpMetadata: { contentType: bundleContentType(key) } });
   }
 
   const p = parsed as ParsedReport;
@@ -357,6 +380,7 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
     await verifyReportAttestation(p.attestation, sha256, metricsSha);
     attested = 1;
   }
+  if (bundle) await mediaBucket().put(key, bundle, { httpMetadata: { contentType: bundleContentType(key) } });
 
   let row: (ReportRow & { id: number }) | null = null;
   try {
@@ -437,7 +461,19 @@ async function keyPrefix(tokenId: number | null): Promise<string> {
 }
 
 async function sha256HexOf(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', bytes as unknown as BufferSource);
+  const cfCrypto = crypto as Crypto & {
+    DigestStream?: new (algorithm: string) => WritableStream<Uint8Array> & { digest: Promise<ArrayBuffer> };
+  };
+  let digest: ArrayBuffer;
+  if (cfCrypto.DigestStream) {
+    const stream = new cfCrypto.DigestStream('SHA-256');
+    const writer = stream.getWriter();
+    for (let i = 0; i < bytes.length; i += 64 * 1024) await writer.write(bytes.subarray(i, i + 64 * 1024));
+    await writer.close();
+    digest = await stream.digest;
+  } else {
+    digest = await crypto.subtle.digest('SHA-256', bytes as unknown as BufferSource);
+  }
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
