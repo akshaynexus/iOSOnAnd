@@ -3,6 +3,8 @@
 // the Worker. The route (src/routes/api/reports.ts) maps the returned error
 // strings onto {error, hint} answers and holds the DB, R2 and GitHub parts.
 
+import { runtimeEngine } from './reportLabels';
+
 export const REPORT_BUNDLE_MAX = 100_000_000; // Decimal 100 MB on the wire.
 /** Keep the whole HTTP body inside the edge limit. Raw ZIP has no multipart overhead. */
 export const REPORT_REQUEST_MAX = REPORT_BUNDLE_MAX;
@@ -113,13 +115,13 @@ export function matchDeviceSlug(
   deviceModel: string,
   devices: ReadonlyArray<{ slug: string; model: string | null }>,
 ): string | null {
-  const haystack = deviceModel.trim().toUpperCase();
+  const haystack = deviceModel.trim().toUpperCase().replace(/_/g, '-');
   if (!haystack) return null;
   let best: { slug: string; len: number } | null = null;
   for (const d of devices) {
     if (!d.model) continue;
     for (const raw of d.model.split(/[/,\s]+/)) {
-      const token = raw.trim().toUpperCase();
+      const token = raw.trim().toUpperCase().replace(/_/g, '-');
       if (token.length < 4) continue;
       if (haystack.includes(token) && (!best || token.length > best.len)) {
         best = { slug: d.slug, len: token.length };
@@ -206,6 +208,11 @@ export function parseMetrics(raw: string): Parsed<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   for (const k of ['duration_s', 'fps', 'temp', 'battery', 'faults', 'worked', 'failed', 'config']) {
     if (src[k] !== undefined) out[k] = src[k];
+  }
+  if (src.runtime_engine !== undefined) {
+    const engine = runtimeEngine(src.runtime_engine);
+    if (!engine) return { ok: false, error: 'bad runtime engine', hint: 'runtime_engine must be xnu, gunyah or ikernel' };
+    out.runtime_engine = engine;
   }
   for (const key of ['fps', 'temp', 'battery']) {
     const group = out[key];

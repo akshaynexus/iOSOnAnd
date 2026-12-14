@@ -1118,6 +1118,7 @@ export function deleteMedia(id: number, opts?: CallOptions): Promise<unknown> {
 export type ReportIssueState = "open" | "closed" | "completed" | "unknown";
 
 export interface ReportMetrics {
+  runtime_engine?: "xnu" | "gunyah" | "ikernel";
   duration_s?: number;
   fps?: { avg?: number | null; min?: number | null; max?: number | null; samples?: Array<{ t: number; v: number }> };
   temp?: {
@@ -1153,6 +1154,7 @@ export interface Report {
   id: number;
   device_slug: string | null;
   device_model: string;
+  device_name?: string | null;
   app_version: string;
   runtime_version: string;
   broken_excerpt: string;
@@ -1247,6 +1249,7 @@ export interface TelemetrySession {
   id: number;
   device_slug: string | null;
   device_model: string;
+  device_name?: string | null;
   app_version: string;
   runtime_version: string;
   metrics?: ReportMetrics | null;
@@ -1257,7 +1260,10 @@ export interface TelemetrySession {
 
 export interface TelemetrySummary {
   device_slug: string | null;
+  device_model?: string;
+  device_name?: string | null;
   runtime_version: string;
+  runtime_engine?: "xnu" | "gunyah" | "ikernel" | null;
   sessions: number;
   devices: number;
   fps_avg: number | null;
@@ -1358,6 +1364,7 @@ export interface TelemetryStats {
     downloads: number;
   };
   phones: PhoneStats[];
+  engines?: Array<{ runtime_engine: ReportMetrics["runtime_engine"] | null; sessions: number; fps_avg: number | null; fps_min: number | null }>;
   runtimes: Array<{ runtime_version: string; devices: number; sessions: number; reports: number; fps_avg: number | null; fps_min: number | null; thermal_peaks: ThermalPeaks; faults: number; last_at: string }>;
   apps: Array<{ app_version: string; devices: number; sessions: number; reports: number; last_at: string }>;
   daily: Array<{ day: string; sessions: number; new_installs: number; reports_open: number; reports_fixed: number; reports_closed: number; reports_pending: number }>;

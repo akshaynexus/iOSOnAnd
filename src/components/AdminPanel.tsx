@@ -14,6 +14,7 @@ import { DataTable, TD, TDN, TH } from "@/components/charts";
 import { DaysTabs, FailedPartsChart, OverviewCharts, Pager, PerformanceSection, ReportFiltersBar, ReportsKpis, ReportsTable } from "@/components/ReportsDashboard";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PrimaryAction } from "@/components/common";
+import { phoneReportLabel, runtimeEngineLabel } from "@/lib/reportLabels";
 import { CountUp, Skeleton } from "@/components/motion";
 import { Panel } from "@/components/ProfileParts";
 import { useAction } from "@/components/useAction";
@@ -592,13 +593,14 @@ function SessionsTable({ sessions }: { sessions: TelemetrySession[] }) {
             <td className={TD}>
               {s.device_slug ? (
                 <Link to="/device/$slug" params={{ slug: s.device_slug }} className="hover:underline">
-                  {s.device_slug}
+                  {phoneReportLabel(s)}
                 </Link>
               ) : (
-                s.device_model || "unknown"
+                phoneReportLabel(s)
               )}
             </td>
             <td className={cn(TD, "font-mono text-xs whitespace-nowrap text-muted-foreground")}>
+              <div className="font-sans text-foreground">{runtimeEngineLabel(m?.runtime_engine)}</div>
               <div>{s.runtime_version || "–"}</div>
               <div>{s.app_version || "–"}</div>
             </td>

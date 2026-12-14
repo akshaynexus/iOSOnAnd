@@ -24,7 +24,7 @@ import { HttpError, authInfo, isAdmin, json, paged, pageParams, readJson, requir
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { REPORT_FIELD_MAX, matchDeviceSlug, parseAttestation, parseMetrics, parseSettings } from '@/lib/reportscan';
 import { reportIpHash, verifyReportAttestation } from '@/lib/reports';
-import { DEVICE_MATCH, checkTelemetryRate, mapTelemetry, telemetrySummary, type TelemetryRow } from '@/lib/telemetry';
+import { DEVICE_MATCH, TELEMETRY_SELECT, checkTelemetryRate, mapTelemetry, telemetrySummary, type TelemetryRow } from '@/lib/telemetry';
 
 async function handleGet({ request }: ApiCtx): Promise<Response> {
   const sp = new URL(request.url).searchParams;
@@ -35,7 +35,7 @@ async function handleGet({ request }: ApiCtx): Promise<Response> {
   const { user } = await authInfo(request);
   const admin = !!user && isAdmin(user);
   const [{ rows, page: info }, summary] = await Promise.all([
-    paged<TelemetryRow>(`SELECT * FROM telemetry ${where} ORDER BY id DESC`, `SELECT COUNT(*) AS n FROM telemetry ${where}`, vals, page),
+    paged<TelemetryRow>(`${TELEMETRY_SELECT} ${where} ORDER BY id DESC`, `SELECT COUNT(*) AS n FROM telemetry ${where}`, vals, page),
     telemetrySummary(device),
   ]);
   return json({ sessions: rows.map((r) => mapTelemetry(r, admin)), summary, ...info });

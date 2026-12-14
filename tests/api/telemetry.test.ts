@@ -124,6 +124,7 @@ function solve(ch: { nonce: string; difficulty: number; expires_at: string; sig:
 
 const FP = sha256(`device-${RUN}`).slice(0, 32);
 const METRICS = JSON.stringify({
+  runtime_engine: 'ikernel',
   duration_s: 600,
   fps: { avg: 58.4, min: 41, max: 60, samples: [{ t: 1, v: 58 }] },
   temp: { soc_avg_c: 41.2, soc_max_c: 47.5, battery_max_c: 36.1, peak_level: 'moderate', samples: [{ t: 1, soc: 47.5 }] },
@@ -202,6 +203,7 @@ describe('session telemetry (tracker)', () => {
     expect(r.status).toBe(201);
     expect(r.body.session.id).toBeGreaterThan(0);
     expect(r.body.session.metrics.fps.avg).toBe(58.4);
+    expect(r.body.session.metrics.runtime_engine).toBe('ikernel');
     // The reporter is not an admin: no samples, failed lines, config or settings.
     expect(r.body.session.metrics.fps.samples).toBeUndefined();
     expect(r.body.session.metrics.failed).toBeUndefined();
@@ -222,9 +224,13 @@ describe('session telemetry (tracker)', () => {
     expect(pub.status).toBe(200);
     const mine = pub.body.sessions.find((s: any) => s.runtime_version === 'v0.1.80-test');
     expect(mine).toBeTruthy();
+    expect(mine.device_name).toBe('Galaxy S24 Ultra');
+    expect(mine.metrics.runtime_engine).toBe('ikernel');
     expect(mine.metrics.fps.samples).toBeUndefined();
     expect(mine.metrics.faults).toEqual({ panics: 0, kernel_faults: 1, host_faults: 3, jetsam: 2, crashes: 1 });
     const group = pub.body.summary.find((g: any) => g.runtime_version === 'v0.1.80-test');
+    expect(group.device_name).toBe('Galaxy S24 Ultra');
+    expect(group.runtime_engine).toBe('ikernel');
     expect(group.sessions).toBeGreaterThanOrEqual(1);
     expect(group.fps_avg).toBe(58.4);
     expect(group.kernel_faults).toBeGreaterThanOrEqual(1);
@@ -241,6 +247,7 @@ describe('session telemetry (tracker)', () => {
     const pub = await call('GET', '/api/telemetry/stats');
     expect(pub.status).toBe(200);
     const st = pub.body.stats;
+    expect(st.engines.some((engine: any) => engine.runtime_engine === 'ikernel' && engine.sessions > 0)).toBe(true);
     expect(st.days).toBe(30);
     expect(st.daily.length).toBe(30);
     expect(st.totals.installs).toBeGreaterThanOrEqual(1);

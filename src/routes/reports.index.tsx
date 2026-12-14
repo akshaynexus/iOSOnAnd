@@ -75,18 +75,14 @@ function ReportsPage() {
     void navigate({ to: "/reports", search: next as Search, resetScroll: false, replace: true });
   };
   const phones = stats?.phones.map((p) => ({ key: p.key, label: p.label })) ?? [];
-  const phoneLabel = search.device ? (stats?.phones.find((p) => p.key === search.device)?.label ?? search.device) : null;
 
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <header className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex min-w-0 flex-col gap-1">
-            <h1 className="text-2xl font-semibold tracking-tight">Reports</h1>
-            <p className="text-sm text-muted-foreground">
-              What the OneOS app reports about OneiOS{phoneLabel ? ` on ${phoneLabel}` : ""}: problem reports with their GitHub issues, and opt-in
-              performance telemetry.
-            </p>
+    <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-6">
+      <header className="flex flex-col gap-5 rounded-2xl border bg-card p-4 sm:p-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0 space-y-1">
+            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Reports and performance</h1>
+            <p className="max-w-prose text-sm text-muted-foreground">Device benchmarks from opt-in sessions and issues reported by OneOS users.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <select
@@ -112,10 +108,8 @@ function ReportsPage() {
       <Tabs value={tab} onValueChange={(v) => go({ tab: v as Tab })} className="gap-4">
         <TabsList aria-label="Reports views" className="w-full sm:w-fit">
           <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="reports">
-            Reports <span className="text-xs text-muted-foreground tabular-nums">{page.total}</span>
-          </TabsTrigger>
           <TabsTrigger value="performance">Performance</TabsTrigger>
+          <TabsTrigger value="reports">Reports</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview">{stats ? <OverviewCharts stats={stats} /> : null}</TabsContent>
@@ -128,13 +122,10 @@ function ReportsPage() {
             <p className="rounded-[14px] border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">No report matches these filters.</p>
           )}
           <Pager offset={page.offset} total={page.total} limit={REPORTS_PAGE} what="reports" onOffset={(o) => go({ offset: o || undefined })} />
-          <p className="text-xs text-muted-foreground">
-            Reported: the GitHub issue is open. Fixed: it was closed as completed. Log bundles are private and only admins can download them.
-          </p>
         </TabsContent>
 
         <TabsContent value="performance">
-          {stats ? <PerformanceSection stats={stats} summary={telemetry.summary} onPhone={(k) => go({ device: k, offset: undefined })} /> : null}
+          {stats ? <PerformanceSection stats={stats} summary={telemetry.summary} sessions={telemetry.sessions} onPhone={(k) => go({ device: k, offset: undefined })} /> : null}
         </TabsContent>
       </Tabs>
     </div>

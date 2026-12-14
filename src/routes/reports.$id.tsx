@@ -11,6 +11,7 @@ import { ArrowLeft, Download, ExternalLink } from "lucide-react";
 import { StateBadge } from "@/components/ReportsDashboard";
 import { TelemetryCard } from "@/components/ReportTelemetry";
 import { loadReportPage, type ReportDetail } from "@/lib/client";
+import { phoneReportLabel, runtimeEngineLabel } from "@/lib/reportLabels";
 import { seo } from "@/lib/seo";
 import { formatDate, relativeTime } from "@/lib/utils";
 
@@ -62,15 +63,16 @@ function ReportDetailPage() {
       label: "Phone",
       value: report.device_slug ? (
         <Link to="/device/$slug" params={{ slug: report.device_slug }} className="underline-offset-4 hover:underline">
-          {report.device_slug}
+          {phoneReportLabel(report)}
         </Link>
       ) : (
-        "Not tracked"
+        phoneReportLabel(report)
       ),
     },
     { label: "Model", value: report.device_model || "–" },
     { label: "App", value: <span className="font-mono">{report.app_version || "–"}</span> },
     { label: "Runtime", value: <span className="font-mono">{report.runtime_version || "–"}</span> },
+    ...(report.metrics?.runtime_engine ? [{ label: "Engine", value: runtimeEngineLabel(report.metrics.runtime_engine) }] : []),
     {
       label: "Filed",
       value: (
