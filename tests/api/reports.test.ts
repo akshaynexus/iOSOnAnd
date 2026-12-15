@@ -31,6 +31,7 @@ import {
 } from '../../src/lib/reportscan';
 import { scopeFor, scopeAllows } from '../../src/lib/scopes';
 import { bucketFor } from '../../src/lib/ratebuckets';
+import { phoneReportLabel, runtimeEngineLabel } from '../../src/lib/reportLabels';
 
 const BASE = (process.env.TRACKER_URL || 'http://127.0.0.1:3001').replace(/\/+$/, '');
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -62,6 +63,23 @@ test('report metrics accept 300 points per series and reject extra or malformed 
   metrics.fps.samples.push({ t: 200000, v: 120 });
   expect(parseMetrics(JSON.stringify(metrics)).ok).toBe(false);
   expect(parseMetrics('{"temp":{"samples":[{"t":1,"soc":"warm"}]}}').ok).toBe(false);
+});
+
+test('display labels and runtime telemetry use known device and engine values', () => {
+  expect(phoneReportLabel({ device_name: 'OnePlus 15', device_slug: 'oneplus-15', device_model: 'PLK110' })).toBe('OnePlus 15');
+  expect(phoneReportLabel({ device_model: 'SM-S938B (pa3q)' })).toBe('Galaxy S25 Ultra');
+  expect(phoneReportLabel({ device_model: 'SM_S948B' })).toBe('Galaxy S26 Ultra');
+  expect(matchDeviceSlug('SM_S928B', [{ slug: 's24-ultra', model: 'SM-S928' }])).toBe('s24-ultra');
+  expect(phoneReportLabel({ device_slug: 's24-ultra' })).toBe('Galaxy S24 Ultra');
+  expect(phoneReportLabel({ device_model: 'unknown-model' })).toBe('unknown-model');
+  expect(runtimeEngineLabel('ikernel')).toBe('iKernel + xnuhost');
+  expect(runtimeEngineLabel('xnu')).toBe('Hosted XNU');
+  expect(runtimeEngineLabel(null)).toBe('Engine unrecorded');
+  for (const engine of ['xnu', 'gunyah', 'ikernel']) {
+    expect(parseMetrics(JSON.stringify({ fps: { avg: 110 }, runtime_engine: engine })))
+      .toEqual({ ok: true, value: { fps: { avg: 110 }, runtime_engine: engine } });
+  }
+  expect(parseMetrics('{"runtime_engine":"custom"}').ok).toBe(false);
 });
 
 describe('identifier scan', () => {

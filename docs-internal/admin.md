@@ -127,11 +127,17 @@ answers, with an empty list and a note to apply it. To force a refresh, delete t
 - /reports: KPI tiles (installs, sessions, average FPS, open and fixed reports, downloads), a
   phone picker and the 7/30/90-day range, then the tabs Overview (sessions, new installs and
   reports per day, installs per phone, downloads per release), Reports (search, phone, state and
-  sort filters, 25 per page) and Performance (FPS and faults per phone, FPS per runtime, version
-  adoption, the per-phone table and the per-(phone, runtime) summary). The route file is
+  sort filters, 25 per page) and Performance (rank phones by average or minimum FPS, compare
+  engine and runtime versions, and view up to 20 recent session summaries in upload order).
+  Device and engine comparisons aggregate uploaded sessions for the selected phone filter.
+  The date control bounds daily charts and the recent session trend. The route file is
   `src/routes/reports.index.tsx` so that /reports/{id} is its own page, not a child of the list.
-- /reports/{id}: a header card (state, attestation, issue link, phone, versions), the session
-  telemetry charts, then the texts; admins also see the settings and a bundle download.
+- /reports/{id}: a header card (state, attestation, issue link, phone, versions), session
+  telemetry and the report text. Admins also see settings, the bundle download and any sampled
+  session timeline. The chart aligns FPS and temperature on elapsed time. Hover, tap or use the
+  sample slider to compare the nearest recorded readings with their original timestamps. The
+  60/90/120 FPS guide counts sampled readings below the selected value; the count is independent
+  of the full-session minimum and average. Public report details show aggregate telemetry.
 - Admin panel (/profile, Admin tab), "App reports and telemetry": the same KPI tiles and range,
   tabs Overview (the most common failed parts, then the charts), Reports (filters for phone, state,
   bundle, attestation and text; sortable by date, FPS and faults; 20 per page; one-click bundle

@@ -13,6 +13,8 @@ import { env } from '@/lib/auth';
 import { REPORTS_REPO } from '@/lib/reports';
 import { parseCachedReleases, summarizeReleases, type ReleaseDownloads } from '@/lib/releaseCounts';
 import { THERMAL_PEAKS_SQL, thermalPeaks, type ThermalPeaks } from '@/lib/thermalPeaks';
+import { phoneReportLabel, runtimeEngine } from '@/lib/reportLabels';
+import { RUNTIME_ENGINE_SQL } from '@/lib/telemetry';
 
 export type { ReleaseDownloads };
 
@@ -57,6 +59,13 @@ export interface RuntimeStats {
   thermal_peaks: ThermalPeaks;
   faults: number;
   last_at: string;
+}
+
+interface EngineStats {
+  runtime_engine: ReturnType<typeof runtimeEngine>;
+  sessions: number;
+  fps_avg: number | null;
+  fps_min: number | null;
 }
 
 export interface AppStats {
@@ -117,6 +126,7 @@ export interface TelemetryStats {
     downloads: number;
   };
   phones: PhoneStats[];
+  engines: EngineStats[];
   runtimes: RuntimeStats[];
   apps: AppStats[];
   daily: DayStats[];
@@ -163,7 +173,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
   const tel = `(SELECT *, ${PHONE_KEY} AS k FROM telemetry)`;
   const rep = `(SELECT *, ${PHONE_KEY} AS k FROM reports)`;
 
-  const [phoneTel, phoneRep, phoneInst, runtimeTel, runtimeEv, runtimeRep, appEv, dailyTel, dailyInst, dailyRep, tot, inst, repStates, names, failed, downloads] =
+  const [phoneTel, phoneRep, phoneInst, engineTel, runtimeTel, runtimeEv, runtimeRep, appEv, dailyTel, dailyInst, dailyRep, tot, inst, repStates, names, failed, downloads] =
     await Promise.all([
       queryAll<Record<string, unknown>>(
         `SELECT k, MAX(device_slug) AS device_slug, MAX(device_model) AS device_model, COUNT(*) AS sessions,
@@ -185,6 +195,12 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
         dv,
       ),
       queryAll<{ k: string; installs: number }>(`SELECT k, COUNT(DISTINCT device_fp) AS installs FROM (${eventsSql(fk)}) GROUP BY k`, dv),
+      queryAll<{ runtime_engine: string | null; sessions: number; fps_avg: number | null; fps_min: number | null }>(
+        `SELECT ${RUNTIME_ENGINE_SQL} AS runtime_engine, COUNT(*) AS sessions,
+                AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg,
+                MIN(json_extract(metrics, '$.fps.min')) AS fps_min
+           FROM ${tel} ${fk} GROUP BY runtime_engine ORDER BY fps_avg DESC, runtime_engine`, dv,
+      ),
       queryAll<Record<string, unknown>>(
         `SELECT runtime_version, COUNT(*) AS sessions, AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg,
                 MIN(json_extract(metrics, '$.fps.min')) AS fps_min, ${THERMAL_PEAKS_SQL}, ${FAULTS_SUM} AS faults, MAX(created_at) AS last_at
@@ -249,7 +265,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
         key: k,
         device_slug: s,
         device_model: m,
-        label: (s && nameOf.get(s)) || s || m || 'Unknown phone',
+        label: phoneReportLabel({ device_name: s && nameOf.get(s), device_slug: s, device_model: m }),
         installs: 0,
         sessions: 0,
         reports: 0,
@@ -366,6 +382,12 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
       downloads: downloads.total,
     },
     phones: [...phones.values()].sort((a, b) => b.installs - a.installs || b.sessions - a.sessions || b.reports - a.reports || a.label.localeCompare(b.label)),
+    engines: engineTel.map((r) => ({
+      runtime_engine: runtimeEngine(r.runtime_engine),
+      sessions: n(r.sessions),
+      fps_avg: r1(r.fps_avg),
+      fps_min: r1(r.fps_min),
+    })),
     runtimes: [...runtimes.values()].sort((a, b) => b.last_at.localeCompare(a.last_at)),
     apps,
     daily: [...byDay.values()],

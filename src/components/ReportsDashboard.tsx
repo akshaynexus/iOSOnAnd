@@ -11,10 +11,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, Download, ExternalLink, Search } from "lucide-react";
 import { BarChart, ChartCard, DailyColumns, DataTable, KpiGrid, TD, TDN, TH, VIZ, nf, type BarRow, type Kpi, type Series } from "@/components/charts";
-import { TelemetryPills } from "@/components/ReportTelemetry";
+import { TelemetryPills, TelemetryTrends } from "@/components/ReportTelemetry";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { PhoneStats, Report, ReportFilters, ReportIssueState, ReportSort, StatsDays, TelemetryStats, TelemetrySummary } from "@/lib/client";
+import type { PhoneStats, Report, ReportFilters, ReportIssueState, ReportSort, StatsDays, TelemetrySession, TelemetryStats, TelemetrySummary } from "@/lib/client";
+import { phoneReportLabel, runtimeEngineLabel } from "@/lib/reportLabels";
 import { THERMAL_MIN_DEVICES, THERMAL_SENSORS, type ThermalSensor } from "@/lib/thermalPeaks";
 import { cn, formatDate, relativeTime } from "@/lib/utils";
 
@@ -242,20 +243,78 @@ function ThermalCharts({ stats }: { stats: TelemetryStats }) {
   );
 }
 
-export function PerformanceSection({ stats, summary, onPhone }: { stats: TelemetryStats; summary: TelemetrySummary[]; onPhone?: (key: string) => void }) {
-  const withSessions = stats.phones.filter((p) => p.sessions > 0);
-  const fpsRows: BarRow[] = withSessions
+function DeviceFrameRates({ phones, onPhone }: { phones: PhoneStats[]; onPhone?: (key: string) => void }) {
+  const [sort, setSort] = useState<"average" | "minimum">("average");
+  const field = sort === "average" ? "fps_avg" : "fps_min";
+  const rows = phones
     .filter((p) => p.fps_avg != null)
-    .sort((a, b) => (b.fps_avg ?? 0) - (a.fps_avg ?? 0))
-    .slice(0, 12)
-    .map((p) => ({
-      key: p.key,
-      label: <PhoneName p={p} />,
-      text: p.label,
-      values: { v: p.fps_avg ?? 0 },
-      valueLabel: `${p.fps_avg} fps`,
-      detail: `min ${cell(p.fps_min)} fps · ${nf.format(p.sessions)} session${p.sessions === 1 ? "" : "s"}`,
-    }));
+    .sort((a, b) => (b[field] ?? -1) - (a[field] ?? -1) || a.label.localeCompare(b.label))
+    .slice(0, 12);
+  const scale = Math.max(120, ...rows.map((p) => p.fps_avg ?? 0));
+  return (
+    <ChartCard
+      title="Frame rates by device"
+      aside={
+        <label className="flex items-center gap-2">
+          Rank by
+          <select className={SELECT} value={sort} onChange={(e) => setSort(e.target.value === "minimum" ? "minimum" : "average")}>
+            <option value="average">Average FPS</option>
+            <option value="minimum">Minimum FPS</option>
+          </select>
+        </label>
+      }
+      footer="Each bar shows the average and the line marks the lowest recorded FPS. Session workloads and sample counts vary."
+    >
+      {rows.length ? (
+        <ol className="flex flex-col divide-y">
+          {rows.map((p) => (
+            <li key={p.key} className="grid gap-2 py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(9rem,1fr)_minmax(7rem,2fr)_7rem] sm:items-center">
+              <div className="min-w-0">
+                {onPhone ? (
+                  <button type="button" onClick={() => onPhone(p.key)} className="text-left text-sm font-medium hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+                    {p.label}
+                  </button>
+                ) : <span className="text-sm font-medium"><PhoneName p={p} /></span>}
+                <div className="text-xs tabular-nums text-muted-foreground">{nf.format(p.sessions)} {p.sessions === 1 ? "session" : "sessions"}</div>
+              </div>
+              <div className="relative h-2.5 rounded-full bg-muted" aria-hidden>
+                <div className="h-full rounded-full bg-[var(--viz-1)]" style={{ width: `${(p.fps_avg ?? 0) / scale * 100}%` }} />
+                {p.fps_min != null ? (
+                  <div className="absolute top-[-3px] h-4 w-0.5 -translate-x-1/2 rounded bg-foreground ring-1 ring-card" style={{ left: `${Math.min(100, p.fps_min / scale * 100)}%` }} />
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-x-2 text-sm tabular-nums sm:block sm:text-right">
+                <span className="font-semibold">{p.fps_avg} avg FPS</span>
+                {p.fps_min != null ? <span className="text-xs text-muted-foreground sm:block">{p.fps_min} minimum</span> : null}
+              </div>
+            </li>
+          ))}
+        </ol>
+      ) : <p className="py-6 text-sm text-muted-foreground">No frame-rate measurements for these devices yet.</p>}
+    </ChartCard>
+  );
+}
+
+export function PerformanceSection({ stats, summary, sessions, onPhone }: {
+  stats: TelemetryStats;
+  summary: TelemetrySummary[];
+  sessions?: TelemetrySession[];
+  onPhone?: (key: string) => void;
+}) {
+  const withSessions = stats.phones.filter((p) => p.sessions > 0);
+  const recent = sessions?.filter((s) => s.created_at >= stats.since && s.metrics?.fps?.avg != null).slice(0, 20);
+  const engineRows: BarRow[] = (stats.engines ?? []).flatMap((engine) => {
+    if (engine.fps_avg == null) return [];
+    const label = runtimeEngineLabel(engine.runtime_engine);
+    return [{
+      key: engine.runtime_engine ?? "unknown",
+      label,
+      text: label,
+      values: { v: engine.fps_avg },
+      valueLabel: `${engine.fps_avg} FPS`,
+      detail: `min ${cell(engine.fps_min)} FPS · ${nf.format(engine.sessions)} sessions`,
+    }];
+  });
   const faultRows: BarRow[] = withSessions
     .map((p) => ({ p, kernel: p.panics + p.kernel_faults, host: p.host_faults, apps: p.jetsam + p.crashes }))
     .filter((x) => x.kernel + x.host + x.apps > 0)
@@ -287,17 +346,25 @@ export function PerformanceSection({ stats, summary, onPhone }: { stats: Telemet
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid gap-4 lg:grid-cols-2">
-        <ChartCard title="Average FPS per phone" aside="frames per second">
-          <BarChart series={ONE} rows={fpsRows} unit="fps" max={60} caption="Average FPS per phone" empty="No session telemetry yet." />
-        </ChartCard>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <DeviceFrameRates phones={withSessions} onPhone={onPhone} />
         <ChartCard title="Faults per phone" aside="all sessions">
           <BarChart series={FAULT_SERIES} rows={faultRows} unit="faults" caption="Faults per phone by type" empty="No faults recorded." />
+        </ChartCard>
+      </div>
+      {recent ? (
+        <ChartCard title="Recent session performance" aside={`${recent.length} sessions`} footer="Read left to right in upload order. Each point summarizes one session. Select a device to see its runs.">
+          {recent.length ? <TelemetryTrends reports={recent} label="sessions" /> : <p className="py-4 text-sm text-muted-foreground">No sessions with measured FPS in this period.</p>}
+        </ChartCard>
+      ) : null}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <ChartCard title="Average FPS by engine" footer="A run's engine is read from its own log. Older runs may be unrecorded.">
+          <BarChart series={ONE} rows={engineRows} unit="fps" max={120} caption="Average FPS by engine" empty="No engine measurements available." />
         </ChartCard>
         <ChartCard title="Average FPS per runtime" aside="newest first">
           <BarChart series={ONE} rows={runtimeRows} unit="fps" max={60} caption="Average FPS per runtime version" empty="No session telemetry yet." />
         </ChartCard>
-        <ChartCard title="Version adoption" aside="devices per version">
+        <ChartCard title="Version adoption" aside="devices per version" className="lg:col-span-2">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-2">
               <h4 className="text-xs font-medium text-muted-foreground">Runtime</h4>
@@ -384,9 +451,12 @@ export function PerformanceSection({ stats, summary, onPhone }: { stats: Telemet
             }
           >
             {summary.map((g) => (
-              <tr key={`${g.device_slug ?? "?"}-${g.runtime_version}`} className="hover:bg-muted/40">
-                <td className={TD}>{g.device_slug ?? "unknown"}</td>
-                <td className={cn(TD, "font-mono text-xs")}>{g.runtime_version || "–"}</td>
+              <tr key={JSON.stringify([g.device_slug || g.device_model, g.runtime_engine, g.runtime_version])} className="hover:bg-muted/40">
+                <td className={TD}>{phoneReportLabel(g)}</td>
+                <td className={TD}>
+                  <div className="text-sm">{runtimeEngineLabel(g.runtime_engine)}</div>
+                  {g.runtime_version ? <div className="font-mono text-xs text-muted-foreground">{g.runtime_version}</div> : null}
+                </td>
                 <td className={TDN}>
                   {g.sessions}
                   {g.devices > 1 ? <span className="text-muted-foreground"> / {g.devices} devices</span> : null}
@@ -514,7 +584,7 @@ export function ReportFiltersBar({
 }
 
 function reportTitle(r: Report): string {
-  return r.broken_excerpt || r.device_model || `Report #${r.id}`;
+  return r.broken_excerpt || `Report #${r.id}`;
 }
 
 function IssueLink({ r, className }: { r: Report; className?: string }) {
@@ -531,10 +601,10 @@ function IssueLink({ r, className }: { r: Report; className?: string }) {
 function Phone({ r }: { r: Report }) {
   return r.device_slug ? (
     <Link to="/device/$slug" params={{ slug: r.device_slug }} className="hover:text-foreground hover:underline">
-      {r.device_slug}
+      {phoneReportLabel(r)}
     </Link>
   ) : (
-    <span>{r.device_model || "unknown phone"}</span>
+    <span>{phoneReportLabel(r)}</span>
   );
 }
 
@@ -553,8 +623,8 @@ export function ReportCards({ reports }: { reports: Report[] }) {
           <div className="relative z-10 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span className="font-mono">#{r.id}</span>
             <Phone r={r} />
-            {r.runtime_version ? <span className="font-mono">runtime {r.runtime_version}</span> : null}
-            {r.app_version ? <span className="font-mono">app {r.app_version}</span> : null}
+            {r.metrics?.runtime_engine ? <span>{runtimeEngineLabel(r.metrics.runtime_engine)}</span> : null}
+            {r.runtime_version ? <span className="font-mono">{r.runtime_version}</span> : null}
             <IssueLink r={r} />
             <time dateTime={r.created_at} title={formatDate(r.created_at)} suppressHydrationWarning>
               {relativeTime(r.created_at)}

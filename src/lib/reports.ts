@@ -6,6 +6,7 @@
 import { queryFirst, exec } from '@/lib/db';
 import { HttpError, env, nowIso, randomTokenString, sha256Hex } from '@/lib/auth';
 import { clientIp, rateLimitsOff } from '@/lib/ratelimit';
+import { runtimeEngine } from '@/lib/reportLabels';
 import { leadingZeroBits, mapIssueState, type BundleFormat, type IssueState, type ReportAttestation } from '@/lib/reportscan';
 
 /** The repo app reports are filed against. */
@@ -24,6 +25,7 @@ export interface ReportRow {
   app_version: string;
   runtime_version: string;
   device_model: string;
+  device_name?: string | null;
   works: string;
   broken: string;
   changed: string;
@@ -46,13 +48,14 @@ export interface ReportRow {
   updated_at: string;
 }
 
-export const REPORTS_SELECT = 'SELECT * FROM reports';
+export const REPORTS_SELECT = 'SELECT reports.*, (SELECT name FROM devices WHERE slug = reports.device_slug) AS device_name FROM reports';
 
 /** The public shape (never the bundle key, the ip_hash, device_fp or the key id). */
 export interface Report {
   id: number;
   device_slug: string | null;
   device_model: string;
+  device_name: string | null;
   app_version: string;
   runtime_version: string;
   broken_excerpt: string;
@@ -97,6 +100,8 @@ export function publicMetrics(raw: Record<string, unknown> | null): Record<strin
   if (!raw) return null;
   const m = raw as Record<string, any>;
   const out: Record<string, unknown> = {};
+  const engine = runtimeEngine(m.runtime_engine);
+  if (engine) out.runtime_engine = engine;
   if (typeof m.duration_s === 'number') out.duration_s = m.duration_s;
   if (m.fps && typeof m.fps === 'object') {
     const fps: Record<string, unknown> = {};
@@ -135,6 +140,7 @@ export function mapReport(r: ReportRow, excerptOf: (t: string) => string, admin 
     id: r.id,
     device_slug: r.device_slug,
     device_model: r.device_model,
+    device_name: r.device_name ?? null,
     app_version: r.app_version,
     runtime_version: r.runtime_version,
     broken_excerpt: excerptOf(r.broken),

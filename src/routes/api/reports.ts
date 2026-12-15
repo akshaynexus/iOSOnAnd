@@ -56,6 +56,7 @@ import {
   type ReportAttestation,
 } from '@/lib/reportscan';
 import {
+  REPORTS_SELECT,
   bundleContentType,
   bundleKey,
   checkReportRate,
@@ -115,7 +116,7 @@ async function handleGet({ request }: ApiCtx): Promise<Response> {
   if (!order) throw new HttpError(400, 'bad sort', `sort must be one of: ${Object.keys(REPORT_SORTS).join(' | ')}`);
   const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const { rows, page: info } = await paged<ReportRow>(
-    `SELECT * FROM reports ${w} ORDER BY ${order}`,
+    `${REPORTS_SELECT} ${w} ORDER BY ${order}`,
     `SELECT COUNT(*) AS n FROM reports ${w}`,
     vals,
     page,

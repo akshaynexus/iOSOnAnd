@@ -8,6 +8,7 @@ import { queryAll, queryFirst } from '@/lib/db';
 import { HttpError } from '@/lib/auth';
 import { rateLimitsOff } from '@/lib/ratelimit';
 import { publicMetrics } from '@/lib/reports';
+import { runtimeEngine } from '@/lib/reportLabels';
 
 /**
  * The ?device= filter of the report and telemetry lists: a tracked slug, or the
@@ -15,6 +16,9 @@ import { publicMetrics } from '@/lib/reports';
  * both the value). Uses the device_slug indexes for the common slug case.
  */
 export const DEVICE_MATCH = "(device_slug = ? OR (device_slug IS NULL AND COALESCE(NULLIF(TRIM(device_model), ''), 'unknown') = ?))";
+export const TELEMETRY_SELECT = 'SELECT telemetry.*, (SELECT name FROM devices WHERE slug = telemetry.device_slug) AS device_name FROM telemetry';
+export const RUNTIME_ENGINE_SQL = `CASE WHEN json_extract(metrics, '$.runtime_engine') IN ('xnu', 'gunyah', 'ikernel')
+                                        THEN json_extract(metrics, '$.runtime_engine') END`;
 
 /** Quotas: a phone runs a handful of sessions a day; anything past these is a loop or abuse. */
 export const TELEMETRY_PER_DEVICE_PER_DAY = 48;
@@ -25,6 +29,7 @@ export interface TelemetryRow {
   id: number;
   device_slug: string | null;
   device_model: string;
+  device_name?: string | null;
   app_version: string;
   runtime_version: string;
   settings: string;
@@ -42,6 +47,7 @@ export interface TelemetrySession {
   id: number;
   device_slug: string | null;
   device_model: string;
+  device_name: string | null;
   app_version: string;
   runtime_version: string;
   metrics: Record<string, unknown> | null;
@@ -65,6 +71,7 @@ export function mapTelemetry(r: TelemetryRow, admin = false): TelemetrySession {
     id: r.id,
     device_slug: r.device_slug,
     device_model: r.device_model,
+    device_name: r.device_name ?? null,
     app_version: r.app_version,
     runtime_version: r.runtime_version,
     metrics: admin ? full : publicMetrics(full),
@@ -107,7 +114,10 @@ export async function checkTelemetryRate(keyId: number | null, ipHash: string, d
 /** One group of the developer view: sessions of one phone on one runtime version. */
 export interface TelemetrySummary {
   device_slug: string | null;
+  device_model: string;
+  device_name: string | null;
   runtime_version: string;
+  runtime_engine: ReturnType<typeof runtimeEngine>;
   sessions: number;
   devices: number;
   fps_avg: number | null;
@@ -136,7 +146,10 @@ export async function telemetrySummary(device: string | null, limit = 50): Promi
   const where = device ? `WHERE ${DEVICE_MATCH}` : '';
   const vals: unknown[] = device ? [device, device, limit] : [limit];
   const rows = await queryAll<Record<string, unknown>>(
-    `SELECT device_slug, runtime_version,
+    `SELECT device_slug, MAX(device_model) AS device_model,
+            (SELECT name FROM devices WHERE slug = telemetry.device_slug) AS device_name,
+            runtime_version,
+            ${RUNTIME_ENGINE_SQL} AS runtime_engine,
             COUNT(*) AS sessions,
             COUNT(DISTINCT device_fp) AS devices,
             AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg,
@@ -152,7 +165,7 @@ export async function telemetrySummary(device: string | null, limit = 50): Promi
             SUM(COALESCE(json_extract(metrics, '$.duration_s'), 0)) AS duration_s,
             MAX(created_at) AS last_at
        FROM telemetry ${where}
-      GROUP BY device_slug, runtime_version
+      GROUP BY device_slug, CASE WHEN device_slug IS NULL THEN TRIM(device_model) END, runtime_version, runtime_engine
       ORDER BY last_at DESC
       LIMIT ?`,
     vals,
@@ -160,7 +173,10 @@ export async function telemetrySummary(device: string | null, limit = 50): Promi
   const num = (v: unknown): number | null => (v == null ? null : Number(v));
   return rows.map((r) => ({
     device_slug: (r.device_slug as string | null) ?? null,
+    device_model: String(r.device_model ?? ''),
+    device_name: typeof r.device_name === 'string' ? r.device_name : null,
     runtime_version: String(r.runtime_version ?? ''),
+    runtime_engine: runtimeEngine(r.runtime_engine),
     sessions: Number(r.sessions ?? 0),
     devices: Number(r.devices ?? 0),
     fps_avg: round1(num(r.fps_avg)),
