@@ -357,7 +357,7 @@ export function TelemetryCard({ metrics, attested }: { metrics?: ReportMetrics |
         <h2 className="text-base font-semibold">Session telemetry</h2>
         <div className="flex flex-wrap items-center gap-2">
           {metrics.duration_s != null ? <p className="text-xs text-muted-foreground">Session length {clock(metrics.duration_s)}</p> : null}
-          <TelemetryPills attested={attested} />
+          <TelemetryPills metrics={{ faults: metrics.faults }} attested={attested} />
         </div>
       </div>
 
@@ -455,63 +455,5 @@ export function TelemetryCard({ metrics, attested }: { metrics?: ReportMetrics |
 
       <SparkChart title="Battery current" unit="mA" series={[{ label: "Current", color: "var(--viz-1)", points: batMaPts }]} />
     </section>
-  );
-}
-
-/** Aggregate FPS, temperature, battery discharge, and fault trend charts across multiple reports. */
-export function TelemetryTrends({ reports, label = "reports" }: { reports: ReadonlyArray<{ metrics?: ReportMetrics | null }>; label?: string }) {
-  // Oldest first along the x-axis.
-  const ordered = [...reports].reverse();
-  const fpsAvg: Array<{ t: number; v: number }> = [];
-  const fpsMin: Array<{ t: number; v: number }> = [];
-  const socMax: Array<{ t: number; v: number }> = [];
-  const batMax: Array<{ t: number; v: number }> = [];
-  const dischargeAvg: Array<{ t: number; v: number }> = [];
-  const faults: Array<{ t: number; v: number }> = [];
-
-  ordered.forEach((r, idx) => {
-    const m = r.metrics;
-    if (!m) return;
-    const x = idx + 1;
-    if (m.fps?.avg != null) fpsAvg.push({ t: x, v: m.fps.avg });
-    if (m.fps?.min != null) fpsMin.push({ t: x, v: m.fps.min });
-    if (m.temp?.soc_max_c != null) socMax.push({ t: x, v: m.temp.soc_max_c });
-    if (m.temp?.battery_max_c != null) batMax.push({ t: x, v: m.temp.battery_max_c });
-    if (m.battery?.discharge_avg_ma != null) dischargeAvg.push({ t: x, v: m.battery.discharge_avg_ma });
-    if (m.faults) {
-      const f = (m.faults.panics ?? 0) + (m.faults.kernel_faults ?? 0) + (m.faults.host_faults ?? 0);
-      faults.push({ t: x, v: f });
-    }
-  });
-
-  if (!fpsAvg.length && !fpsMin.length && !socMax.length && !batMax.length && !dischargeAvg.length && !faults.length) {
-    return null;
-  }
-
-  return (
-    <div className="grid gap-3 md:grid-cols-2">
-      <SparkChart
-        xLabel={label}
-        title={`Frame rate across ${label}`}
-        unit="FPS"
-        maxHint={60}
-        series={[
-          { label: "Average", color: "var(--viz-1)", points: fpsAvg },
-          { label: "Minimum", color: "var(--viz-2)", points: fpsMin },
-        ]}
-      />
-      <SparkChart
-        xLabel={label}
-        title={`Peak temperature across ${label}`}
-        unit="°C"
-        maxHint={50}
-        series={[
-          { label: "SoC max", color: "var(--viz-1)", points: socMax },
-          { label: "Battery max", color: "var(--viz-2)", points: batMax },
-        ]}
-      />
-      <SparkChart xLabel={label} title={`Battery discharge across ${label}`} unit="mA" maxHint={1000} series={[{ label: "Avg mA", color: "var(--viz-1)", points: dischargeAvg }]} />
-      <SparkChart xLabel={label} title={`Kernel & host faults per ${label.replace(/s$/, "")}`} unit="faults" maxHint={3} series={[{ label: "Faults", color: "var(--viz-1)", points: faults }]} />
-    </div>
   );
 }

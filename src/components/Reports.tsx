@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { TelemetryTrends } from "@/components/ReportTelemetry";
+import { TelemetryTrends } from "@/components/SessionTrends";
 import { ReportCards, StateBadge } from "@/components/ReportsDashboard";
 import { listReports, type Report, type ReportIssueState } from "@/lib/client";
 

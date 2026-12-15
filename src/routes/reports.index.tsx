@@ -7,7 +7,7 @@
 //   Reports      the filterable, paged report list (phone, state, search,
 //                sort); each card shows its state, telemetry pills and issue
 //   Performance  FPS and faults per phone, FPS per runtime, version adoption,
-//                the per-phone table and the per-(phone, runtime) summary
+//                expandable groups by phone, runtime and engine
 // Data: GET /api/telemetry/stats (public aggregates), GET /api/reports and
 // GET /api/telemetry (summary). Read-only; the log bundles are admin-only and
 // never linked here. Search params: tab, days, device, state, q, sort, offset.
@@ -16,6 +16,7 @@ import { RouteError, RoutePending } from "@/components/Page";
 import { DaysTabs, OverviewCharts, Pager, PerformanceSection, ReportCards, ReportFiltersBar, ReportsKpis } from "@/components/ReportsDashboard";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { REPORTS_PAGE, loadReportsPage, loadTelemetryPage, loadTelemetryStats, parseReportFilters, type ReportFilters, type StatsDays } from "@/lib/client";
+import { phoneGroupKey } from "@/lib/reportLabels";
 import { seo } from "@/lib/seo";
 
 type Tab = "overview" | "reports" | "performance";
@@ -29,6 +30,7 @@ export const Route = createFileRoute("/reports/")({
     const f = parseReportFilters(s);
     const out: Search = {};
     for (const [k, v] of Object.entries(f)) if (v !== undefined) (out as Record<string, unknown>)[k] = v;
+    if (out.device) out.device = phoneGroupKey(out.device);
     if (s.tab === "reports" || s.tab === "performance") out.tab = s.tab;
     const d = Number(s.days);
     if (d === 7 || d === 90) out.days = d;
@@ -78,11 +80,10 @@ function ReportsPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-6">
-      <header className="flex flex-col gap-5 rounded-2xl border bg-card p-4 sm:p-6">
+      <header className="flex flex-col gap-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0 space-y-1">
             <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Reports and performance</h1>
-            <p className="max-w-prose text-sm text-muted-foreground">Device benchmarks from opt-in sessions and issues reported by OneOS users.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <select
@@ -99,7 +100,7 @@ function ReportsPage() {
               ))}
               {search.device && !phones.some((p) => p.key === search.device) ? <option value={search.device}>{search.device}</option> : null}
             </select>
-            <DaysTabs days={search.days ?? 30} onChange={(d) => go({ days: d })} />
+            {tab === "overview" && <DaysTabs days={search.days ?? 30} onChange={(d) => go({ days: d })} />}
           </div>
         </div>
         {stats ? <ReportsKpis stats={stats} /> : <p className="text-sm text-muted-foreground">Statistics are not available right now.</p>}
@@ -115,7 +116,7 @@ function ReportsPage() {
         <TabsContent value="overview">{stats ? <OverviewCharts stats={stats} /> : null}</TabsContent>
 
         <TabsContent value="reports" className="flex flex-col gap-3">
-          <ReportFiltersBar value={search} phones={phones} onChange={(f) => go({ ...f, tab: "reports" })} />
+          <ReportFiltersBar value={search} onChange={(f) => go({ ...f, tab: "reports" })} />
           {page.reports.length ? (
             <ReportCards reports={page.reports} />
           ) : (
@@ -125,7 +126,7 @@ function ReportsPage() {
         </TabsContent>
 
         <TabsContent value="performance">
-          {stats ? <PerformanceSection stats={stats} summary={telemetry.summary} sessions={telemetry.sessions} onPhone={(k) => go({ device: k, offset: undefined })} /> : null}
+          {stats ? <PerformanceSection stats={stats} summary={telemetry.summary} sessions={telemetry.sessions} onDays={(days) => go({ days })} onPhone={(k) => go({ device: k, offset: undefined })} /> : null}
         </TabsContent>
       </Tabs>
     </div>

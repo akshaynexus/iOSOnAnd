@@ -29,6 +29,7 @@
 //   token, or GitHub failed) — the report row stays with issue_state
 //   'unknown' and a later sync attaches it.
 
+import { phoneGroupKey } from '@/lib/reportLabels';
 import { createFileRoute } from '@tanstack/react-router';
 import { queryAll, queryFirst } from '@/lib/db';
 import { HttpError, authInfo, json, nowIso, oneOf, paged, pageParams, randomTokenString, readJson, requireUser } from '@/lib/auth';
@@ -84,9 +85,9 @@ async function handleGet({ request }: ApiCtx): Promise<Response> {
   const vals: unknown[] = [];
   const device = sp.get('device')?.trim();
   if (device) {
-    // A tracked slug, or the device model the app sent when the phone is not tracked.
+    // Accept both group keys and legacy model strings.
     where.push(DEVICE_MATCH);
-    vals.push(device, device);
+    vals.push(phoneGroupKey(device));
   }
   const state = sp.get('state')?.trim();
   if (state) {

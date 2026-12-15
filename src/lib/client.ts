@@ -1259,6 +1259,7 @@ export interface TelemetrySession {
 }
 
 export interface TelemetrySummary {
+  device_key: string;
   device_slug: string | null;
   device_model?: string;
   device_name?: string | null;

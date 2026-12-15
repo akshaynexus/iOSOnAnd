@@ -9,13 +9,9 @@ import { HttpError } from '@/lib/auth';
 import { rateLimitsOff } from '@/lib/ratelimit';
 import { publicMetrics } from '@/lib/reports';
 import { runtimeEngine } from '@/lib/reportLabels';
+import { PHONE_KEY, RUNTIME_VERSION } from '@/lib/reportGroups';
 
-/**
- * The ?device= filter of the report and telemetry lists: a tracked slug, or the
- * device model the app sent when the phone is not tracked (two placeholders,
- * both the value). Uses the device_slug indexes for the common slug case.
- */
-export const DEVICE_MATCH = "(device_slug = ? OR (device_slug IS NULL AND COALESCE(NULLIF(TRIM(device_model), ''), 'unknown') = ?))";
+export const DEVICE_MATCH = `${PHONE_KEY} = ?`;
 export const TELEMETRY_SELECT = 'SELECT telemetry.*, (SELECT name FROM devices WHERE slug = telemetry.device_slug) AS device_name FROM telemetry';
 export const RUNTIME_ENGINE_SQL = `CASE WHEN json_extract(metrics, '$.runtime_engine') IN ('xnu', 'gunyah', 'ikernel')
                                         THEN json_extract(metrics, '$.runtime_engine') END`;
@@ -113,6 +109,7 @@ export async function checkTelemetryRate(keyId: number | null, ipHash: string, d
 
 /** One group of the developer view: sessions of one phone on one runtime version. */
 export interface TelemetrySummary {
+  device_key: string;
   device_slug: string | null;
   device_model: string;
   device_name: string | null;
@@ -144,11 +141,11 @@ function round1(v: number | null): number | null {
  */
 export async function telemetrySummary(device: string | null, limit = 50): Promise<TelemetrySummary[]> {
   const where = device ? `WHERE ${DEVICE_MATCH}` : '';
-  const vals: unknown[] = device ? [device, device, limit] : [limit];
+  const vals: unknown[] = device ? [device, limit] : [limit];
   const rows = await queryAll<Record<string, unknown>>(
-    `SELECT device_slug, MAX(device_model) AS device_model,
-            (SELECT name FROM devices WHERE slug = telemetry.device_slug) AS device_name,
-            runtime_version,
+    `SELECT ${PHONE_KEY} AS device_key, MAX(device_slug) AS device_slug, MAX(device_model) AS device_model,
+            MAX((SELECT name FROM devices WHERE slug = telemetry.device_slug)) AS device_name,
+            ${RUNTIME_VERSION} AS release_version,
             ${RUNTIME_ENGINE_SQL} AS runtime_engine,
             COUNT(*) AS sessions,
             COUNT(DISTINCT device_fp) AS devices,
@@ -165,17 +162,18 @@ export async function telemetrySummary(device: string | null, limit = 50): Promi
             SUM(COALESCE(json_extract(metrics, '$.duration_s'), 0)) AS duration_s,
             MAX(created_at) AS last_at
        FROM telemetry ${where}
-      GROUP BY device_slug, CASE WHEN device_slug IS NULL THEN TRIM(device_model) END, runtime_version, runtime_engine
-      ORDER BY last_at DESC
+      GROUP BY device_key, release_version, runtime_engine
+      ORDER BY last_at DESC, device_key, release_version, runtime_engine
       LIMIT ?`,
     vals,
   );
   const num = (v: unknown): number | null => (v == null ? null : Number(v));
   return rows.map((r) => ({
+    device_key: String(r.device_key),
     device_slug: (r.device_slug as string | null) ?? null,
     device_model: String(r.device_model ?? ''),
     device_name: typeof r.device_name === 'string' ? r.device_name : null,
-    runtime_version: String(r.runtime_version ?? ''),
+    runtime_version: String(r.release_version ?? ''),
     runtime_engine: runtimeEngine(r.runtime_engine),
     sessions: Number(r.sessions ?? 0),
     devices: Number(r.devices ?? 0),

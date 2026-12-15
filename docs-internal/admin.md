@@ -127,8 +127,11 @@ answers, with an empty list and a note to apply it. To force a refresh, delete t
 - /reports: KPI tiles (installs, sessions, average FPS, open and fixed reports, downloads), a
   phone picker and the 7/30/90-day range, then the tabs Overview (sessions, new installs and
   reports per day, installs per phone, downloads per release), Reports (search, phone, state and
-  sort filters, 25 per page) and Performance (rank phones by average or minimum FPS, compare
-  engine and runtime versions, and view up to 20 recent session summaries in upload order).
+  sort filters, 25 per page) and Performance (rank phones, runtime releases or engines by FPS or session
+  count, expand a row for the breakdown, and view up to 20 recent sessions in upload order).
+  Recent runs and Temperatures show case, battery and SoC peaks for up to 20 uploads.
+  Toggle sensors or inspect an upload with the pointer, touch or the keyboard slider.
+  Gaps indicate missing readings. A run needs no FPS reading to appear.
   Device and engine comparisons aggregate uploaded sessions for the selected phone filter.
   The date control bounds daily charts and the recent session trend. The route file is
   `src/routes/reports.index.tsx` so that /reports/{id} is its own page, not a child of the list.
@@ -141,8 +144,8 @@ answers, with an empty list and a note to apply it. To force a refresh, delete t
 - Admin panel (/profile, Admin tab), "App reports and telemetry": the same KPI tiles and range,
   tabs Overview (the most common failed parts, then the charts), Reports (filters for phone, state,
   bundle, attestation and text; sortable by date, FPS and faults; 20 per page; one-click bundle
-  download and issue link), Sessions (telemetry sessions with length, FPS, faults, sample counts,
-  failed parts and settings; 20 per page) and Performance.
+  download and issue link), Sessions (expand a session for its full build, samples,
+  failed parts and settings, 20 per page) and Performance.
 
 `GET /api/reports` takes `state` (open, closed, completed, unknown, a comma list; `fixed` =
 completed), `q` (text, versions, `#id` or issue number), `bundle=1|0`, `attested=1|0` and

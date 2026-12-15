@@ -11,7 +11,7 @@ import { ArrowLeft, Download, ExternalLink } from "lucide-react";
 import { StateBadge } from "@/components/ReportsDashboard";
 import { TelemetryCard } from "@/components/ReportTelemetry";
 import { loadReportPage, type ReportDetail } from "@/lib/client";
-import { phoneReportLabel, runtimeEngineLabel } from "@/lib/reportLabels";
+import { modelLabel, phoneReportLabel, runtimeEngineLabel, runtimeLabel } from "@/lib/reportLabels";
 import { seo } from "@/lib/seo";
 import { formatDate, relativeTime } from "@/lib/utils";
 
@@ -69,9 +69,9 @@ function ReportDetailPage() {
         phoneReportLabel(report)
       ),
     },
-    { label: "Model", value: report.device_model || "–" },
+    { label: "Model", value: modelLabel(report.device_model) || "–" },
     { label: "App", value: <span className="font-mono">{report.app_version || "–"}</span> },
-    { label: "Runtime", value: <span className="font-mono">{report.runtime_version || "–"}</span> },
+    { label: "Runtime", value: <span className="font-mono">{runtimeLabel(report.runtime_version)}</span> },
     ...(report.metrics?.runtime_engine ? [{ label: "Engine", value: runtimeEngineLabel(report.metrics.runtime_engine) }] : []),
     {
       label: "Filed",
@@ -135,10 +135,19 @@ function ReportDetailPage() {
           {meta.map((m) => (
             <div key={m.label} className="flex min-w-0 flex-col gap-0.5">
               <dt className="text-xs text-muted-foreground">{m.label}</dt>
-              <dd className="truncate">{m.value}</dd>
+              <dd className="[overflow-wrap:anywhere]">{m.value}</dd>
             </div>
           ))}
         </dl>
+        {(report.device_model.includes(" · Android ") || report.runtime_version.includes(" / iOS ")) && (
+          <details className="text-sm">
+            <summary className="cursor-pointer font-medium">Build details</summary>
+            <div className="mt-2 space-y-1 font-mono text-xs [overflow-wrap:anywhere]">
+              <p>{report.device_model}</p>
+              <p>{report.runtime_version}</p>
+            </div>
+          </details>
+        )}
       </header>
 
       <TelemetryCard metrics={report.metrics} attested={report.attested} />

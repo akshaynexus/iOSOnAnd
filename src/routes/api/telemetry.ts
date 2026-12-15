@@ -1,5 +1,5 @@
 // /api/telemetry — opt-in session performance telemetry from the OneOS app.
-// GET ?device= (slug, or the model of an untracked phone) ?limit= (default 50, max 500) ?offset= (public):
+// GET ?device= (phone group key or legacy model) ?limit= (default 50, max 500) ?offset= (public):
 //   -> {sessions: [TelemetrySession], summary: [TelemetrySummary], total,
 //   limit, offset, next}, newest first. A session's metrics are the public
 //   aggregates (fps avg/min/max, peak temperatures, discharge, fault counts,
@@ -18,6 +18,7 @@
 //   attestation, 403 bad signature or proof, 404 unknown device_slug, 409 used
 //   challenge, 429 quota (48/device/24 h, 30/IP/h).
 
+import { phoneGroupKey } from '@/lib/reportLabels';
 import { createFileRoute } from '@tanstack/react-router';
 import { queryAll, queryFirst } from '@/lib/db';
 import { HttpError, authInfo, isAdmin, json, paged, pageParams, readJson, requireUser } from '@/lib/auth';
@@ -29,9 +30,10 @@ import { DEVICE_MATCH, TELEMETRY_SELECT, checkTelemetryRate, mapTelemetry, telem
 async function handleGet({ request }: ApiCtx): Promise<Response> {
   const sp = new URL(request.url).searchParams;
   const page = pageParams(sp, 50, 500);
-  const device = sp.get('device')?.trim() || null;
+  const filter = sp.get('device')?.trim();
+  const device = filter ? phoneGroupKey(filter) : null;
   const where = device ? `WHERE ${DEVICE_MATCH}` : '';
-  const vals: unknown[] = device ? [device, device] : [];
+  const vals: unknown[] = device ? [device] : [];
   const { user } = await authInfo(request);
   const admin = !!user && isAdmin(user);
   const [{ rows, page: info }, summary] = await Promise.all([

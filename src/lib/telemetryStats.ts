@@ -14,22 +14,20 @@ import { REPORTS_REPO } from '@/lib/reports';
 import { parseCachedReleases, summarizeReleases, type ReleaseDownloads } from '@/lib/releaseCounts';
 import { THERMAL_PEAKS_SQL, thermalPeaks, type ThermalPeaks } from '@/lib/thermalPeaks';
 import { phoneReportLabel, runtimeEngine } from '@/lib/reportLabels';
+import { PHONE_KEY, RUNTIME_VERSION } from '@/lib/reportGroups';
 import { RUNTIME_ENGINE_SQL } from '@/lib/telemetry';
 
 export type { ReleaseDownloads };
-
-/** The group key of a phone: its tracked slug, else the model string the app sent, else 'unknown'. */
-const PHONE_KEY = "COALESCE(device_slug, NULLIF(TRIM(device_model), ''), 'unknown')";
 
 export const STATS_DAYS = [7, 30, 90] as const;
 export type StatsDays = (typeof STATS_DAYS)[number];
 
 export interface PhoneStats {
-  /** The group key: device_slug when tracked, else the device model, else 'unknown'. */
+  /** Stable filter key for the phone family. */
   key: string;
   device_slug: string | null;
   device_model: string;
-  /** The tracker's phone name when device_slug is set, else the model. */
+  /** Display name, with the model as fallback. */
   label: string;
   installs: number;
   sessions: number;
@@ -145,9 +143,9 @@ function r1(v: unknown): number | null {
 /** The union of everything that identifies an install: telemetry rows and attested reports. */
 function eventsSql(filter: string): string {
   return `SELECT * FROM (
-      SELECT ${PHONE_KEY} AS k, device_fp, app_version, runtime_version, created_at, 1 AS is_session FROM telemetry
+      SELECT ${PHONE_KEY} AS k, device_fp, app_version, ${RUNTIME_VERSION} AS runtime_version, created_at, 1 AS is_session FROM telemetry
       UNION ALL
-      SELECT ${PHONE_KEY} AS k, device_fp, app_version, runtime_version, created_at, 0 AS is_session FROM reports WHERE device_fp != ''
+      SELECT ${PHONE_KEY} AS k, device_fp, app_version, ${RUNTIME_VERSION} AS runtime_version, created_at, 0 AS is_session FROM reports WHERE device_fp != ''
     ) ${filter}`;
 }
 
@@ -202,16 +200,16 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
            FROM ${tel} ${fk} GROUP BY runtime_engine ORDER BY fps_avg DESC, runtime_engine`, dv,
       ),
       queryAll<Record<string, unknown>>(
-        `SELECT runtime_version, COUNT(*) AS sessions, AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg,
+        `SELECT ${RUNTIME_VERSION} AS release_version, COUNT(*) AS sessions, AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg,
                 MIN(json_extract(metrics, '$.fps.min')) AS fps_min, ${THERMAL_PEAKS_SQL}, ${FAULTS_SUM} AS faults, MAX(created_at) AS last_at
-           FROM ${tel} ${fk} GROUP BY runtime_version`,
+           FROM ${tel} ${fk} GROUP BY release_version`,
         dv,
       ),
       queryAll<Record<string, unknown>>(
         `SELECT runtime_version, COUNT(DISTINCT device_fp) AS devices, MAX(created_at) AS last_at FROM (${eventsSql(fk)}) GROUP BY runtime_version`,
         dv,
       ),
-      queryAll<Record<string, unknown>>(`SELECT runtime_version, COUNT(*) AS reports FROM ${rep} ${fk} GROUP BY runtime_version`, dv),
+      queryAll<Record<string, unknown>>(`SELECT ${RUNTIME_VERSION} AS release_version, COUNT(*) AS reports FROM ${rep} ${fk} GROUP BY release_version`, dv),
       queryAll<Record<string, unknown>>(
         `SELECT app_version, COUNT(DISTINCT device_fp) AS devices, SUM(is_session) AS sessions, MAX(created_at) AS last_at
            FROM (${eventsSql(fk)}) GROUP BY app_version`,
@@ -283,7 +281,11 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
         last_at: '',
       };
       phones.set(k, p);
-    } else if (!p.device_model && typeof model === 'string') p.device_model = model;
+    } else if (!p.device_slug && typeof slug === 'string' && slug) {
+      p.device_slug = slug;
+      p.label = nameOf.get(slug) || p.label;
+    }
+    if (!p.device_model && typeof model === 'string') p.device_model = model;
     return p;
   };
   for (const r of phoneTel) {
@@ -328,7 +330,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
     x.last_at = String(r.last_at ?? '');
   }
   for (const r of runtimeTel) {
-    const x = runtime(r.runtime_version);
+    const x = runtime(r.release_version);
     x.sessions = n(r.sessions);
     x.fps_avg = r1(r.fps_avg);
     x.fps_min = r1(r.fps_min);
@@ -336,7 +338,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
     x.faults = n(r.faults);
     if (String(r.last_at ?? '') > x.last_at) x.last_at = String(r.last_at);
   }
-  for (const r of runtimeRep) runtime(r.runtime_version).reports = n(r.reports);
+  for (const r of runtimeRep) runtime(r.release_version).reports = n(r.reports);
 
   const apps: AppStats[] = appEv
     .map((r) => ({ app_version: String(r.app_version ?? ''), devices: n(r.devices), sessions: n(r.sessions), reports: 0, last_at: String(r.last_at ?? '') }))
