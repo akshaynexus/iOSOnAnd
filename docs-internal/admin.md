@@ -86,6 +86,15 @@ temperature, average discharge and fault totals. Admins also get the samples, th
 the config and the settings. `?device=` on both lists takes a tracked slug or, for a phone the
 tracker does not know, the device model the app sent.
 
+### Missing telemetry engines
+
+Some older tracker builds omitted `runtime_engine` from stored metrics. Run
+`node scripts/restore-telemetry-engines.mjs --remote` to count exact matches against the
+original attested SHA-256. Add `--apply` to restore only verified missing values. Each batch
+checks the row ID, original hash and absence of an engine again before updating. The script
+does not infer engines from the phone, version or current settings. Legacy uploads without
+an engine and uploads that cannot be reproduced byte for byte remain unchanged.
+
 ## Reports dashboards (`GET /api/telemetry/stats`)
 
 `GET /api/telemetry/stats?days=30&device=KEY&runtime=VERSION` feeds /reports and the admin panel.

@@ -197,10 +197,14 @@ all reports and the subset marked fixed (`reports_fixed`).
 Only sessions contribute to FPS and faults. The available `options.phones`, `options.runtimes`
 and release downloads remain global when filters change.
 
-Overview shows the most active pairs and daily activity for the selected filters.
-Performance ranks pairs, phones, runtime releases or engines by average FPS, minimum FPS or
-session count. Expand a row to compare the underlying groups. The date range applies to daily
-charts and recent runs. Rankings use all sessions matching the device and runtime filters.
+Overview ranks devices by sessions. Select a device to compare its runtimes. The installs
+chart counts each install once per device. Global downloads include app, runtime, tool and
+other assets. Select an asset type to isolate it or switch between most downloaded and newest.
+
+Performance shows one row per device by default. Expand a device to see each runtime once,
+including versions with reports only. Select a version to inspect its engines. The date range
+applies to daily charts and recent runs. Rankings use all sessions matching both filters.
+A session without engine evidence remains unclassified.
 The peak temperature chart uses `temp.case_max_c`, `temp.battery_max_c` and `temp.soc_max_c`
 from each session. A gap means that the session did not report that reading.
 

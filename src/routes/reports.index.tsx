@@ -1,7 +1,7 @@
 // /reports (reports.index.tsx, so that /reports/$id is not nested under it):
 // Overview, Performance and Reports share phone and runtime filters.
-// Overview shows daily activity and the busiest pairs. Performance ranks
-// all pairs and can also compare phones, runtime versions or engines.
+// Overview ranks each phone once. Performance expands each phone into
+// runtime versions and can also compare releases and engines.
 // Data: GET /api/telemetry/stats (public aggregates), GET /api/reports and
 // GET /api/telemetry (summary). Read-only; the log bundles are admin-only and
 // never linked here. Search params: tab, days, device, runtime, state, q, sort, offset.
@@ -93,7 +93,7 @@ function ReportsPage() {
         <TabsContent value="overview">{stats ? <OverviewCharts stats={stats} onDays={(days) => go({ days })} onGroup={setGroup} onCompare={() => go({ tab: "performance" })} /> : null}</TabsContent>
 
         <TabsContent value="reports" className="flex flex-col gap-3">
-          <ReportFiltersBar value={search} onChange={(f) => go({ ...f, tab: "reports" })} />
+          <ReportFiltersBar value={search} totals={stats?.totals} onChange={(f) => go({ ...f, tab: "reports" })} />
           {page.reports.length ? (
             <ReportCards reports={page.reports} />
           ) : (

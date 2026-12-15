@@ -51,24 +51,47 @@ test('aggregate the original sessions, deduplicating installs across build chang
   }
 });
 
-test('performance ranks device and runtime pairs by default and paginates all pairs', () => {
-  const phones = Array.from({ length: 12 }, (_, i) => ({
-    label: `Phone ${i}`, key: String(i), sessions: 4, fps_avg: i, fps_min: 0, installs: 2,
+test('performance ranks one row per phone and expands all matching runtimes independently of recent engine summaries', () => {
+  const phone = {
+    label: 'Galaxy S25', key: 's25', sessions: 29, fps_avg: 80.1, fps_min: 0, installs: 13, reports: 2, reports_fixed: 1,
     panics: 0, kernel_faults: 0, host_faults: 0, jetsam: 0, crashes: 0,
+  };
+  const groups = ['0.1.91', '0.1.90', '0.1.89'].map((runtime_version, i) => ({
+    ...phone, device_key: phone.key, runtime_version, sessions: [20, 9, 0][i], installs: 7, fps_avg: [82, 76, null][i],
   }));
-  const groups = phones.map((p) => ({ ...p, device_key: p.key, runtime_version: '0.1.91' }));
   const render = (device: string | null) => renderToStaticMarkup(createElement(PerformanceSection, {
-    stats: { phones, device, groups: device ? groups.slice(0, 1) : groups, runtimes: [{ runtime_version: '0.1.91', sessions: 4, fps_avg: 0, fps_min: 0 }], totals: { sessions: 48 } } as any,
+    stats: { phones: [phone], device, runtime: null, groups, totals: { sessions: 29 } } as any,
     summary: [],
   }));
   const all = render(null);
-  expect(all).toContain('1–8 of 12 combinations');
-  expect(all.indexOf('Phone 11')).toBeLessThan(all.indexOf('Phone 10'));
-  expect(all).not.toContain('Phone 0');
+  expect(all.match(/Galaxy S25/g)).toHaveLength(1);
+  expect(all).toContain('29 sessions');
+  expect(all).toContain('3 runtimes');
+  expect(all).toContain('80.1 FPS');
+  expect(all).not.toContain('0.1.91');
   expect(all).not.toContain('<table');
-  expect(all).toContain('Device + runtime');
-  expect(render('s25')).toContain('0.1.91');
-  expect(render('s25')).toContain('0 FPS');
+  const selected = render('s25');
+  expect(selected).toContain('13 installs');
+  expect(selected).toContain('0 FPS');
+  for (const g of groups) expect(selected.split(g.runtime_version)).toHaveLength(2);
+  expect(selected).toContain('2 reports (1 fixed)');
+  expect(selected).not.toContain('Recent groups cover');
+});
+
+test('performance paginates devices and keeps distinct models separate', () => {
+  const phones = Array.from({ length: 12 }, (_, i) => ({
+    label: i === 11 ? 'Galaxy S25 Ultra' : i === 10 ? 'Galaxy S25+' : `Phone ${i}`,
+    key: String(i), sessions: 4, fps_avg: i, fps_min: 0, installs: 2,
+    panics: 0, kernel_faults: 0, host_faults: 0, jetsam: 0, crashes: 0,
+  }));
+  const all = renderToStaticMarkup(createElement(PerformanceSection, {
+    stats: { phones, device: null, runtime: null, groups: [], totals: { sessions: 48 } } as any,
+    summary: [],
+  }));
+  expect(all).toContain('1–8 of 12 devices');
+  expect(all).toContain('Galaxy S25+');
+  expect(all.indexOf('Galaxy S25 Ultra')).toBeLessThan(all.indexOf('Galaxy S25+'));
+  expect(all).not.toContain('Phone 0');
 });
 
 test('recent runs include case-only sessions and compare sensor readings for the same upload', () => {

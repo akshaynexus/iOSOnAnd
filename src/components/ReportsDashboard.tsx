@@ -8,7 +8,7 @@
 // fields only arrive in an admin's responses).
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, ChevronDown, Download, ExternalLink, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Download, ExternalLink, Search, ShieldCheck, CircleCheck, CircleDashed, CircleSlash, CircleAlert } from "lucide-react";
 import { BarChart, ChartCard, DataTable, TD, TDN, TH, VIZ, nf, type BarRow, type Series } from "@/components/charts";
 import { TelemetryTrends } from "@/components/SessionTrends";
 import { TelemetryPills } from "@/components/ReportTelemetry";
@@ -25,24 +25,24 @@ import { cn, formatDate, relativeTime } from "@/lib/utils";
 
 export const STATE_TEXT: Record<ReportIssueState, string> = { open: "Reported", completed: "Fixed", closed: "Closed", unknown: "Pending" };
 
-const STATE_BADGE: Record<ReportIssueState, string> = {
-  open: "border-progress/40 bg-progress-soft text-progress-fg",
-  completed: "border-works/40 bg-works-soft text-works-fg",
-  closed: "border-border bg-muted text-muted-foreground",
-  unknown: "border-dashed border-border text-muted-foreground",
+const STATUS = {
+  open: { icon: CircleAlert, color: "text-progress-fg" },
+  completed: { icon: CircleCheck, color: "text-works-fg" },
+  closed: { icon: CircleSlash, color: "text-muted-foreground" },
+  unknown: { icon: CircleDashed, color: "text-muted-foreground" },
 };
-const STATE_DOT: Record<ReportIssueState, string> = { open: "bg-progress", completed: "bg-works", closed: "bg-muted-foreground", unknown: "bg-muted-foreground/50" };
 
 export function StateBadge({ state, className }: { state: ReportIssueState; className?: string }) {
-  const s = STATE_TEXT[state] ? state : "unknown";
+  const s = STATUS[state] ? state : "unknown";
+  const { icon: Icon, color } = STATUS[s];
   return (
-    <span className={cn("inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium whitespace-nowrap", STATE_BADGE[s], className)}>
-      <span aria-hidden className={cn("size-1.5 rounded-full", STATE_DOT[s])} />
-      {STATE_TEXT[s]}
+    <span className={cn("inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap", color, className)}>
+      <Icon className="size-4" aria-hidden />{STATE_TEXT[s]}
     </span>
   );
 }
 
+const ReportDistributionCharts = lazy(() => import("./ReportDistributionCharts"));
 const ReportActivity = lazy(() => import("./ReportActivity"));
 export type GroupSelection = Pick<ReportFilters, "device" | "runtime">;
 
@@ -83,7 +83,7 @@ export function GroupFilters({ stats, value, onChange }: {
 export function ReportsKpis({ stats }: { stats: TelemetryStats }) {
   const t = stats.totals;
   const items = [
-    ["Sessions", nf.format(t.sessions), count(stats.groups.filter((g) => g.sessions).length, "combination")],
+    ["Sessions", nf.format(t.sessions), count(stats.runtimes.filter((r) => r.sessions).length, "runtime")],
     ["Installs", nf.format(t.installs), count(t.phones, "device model")],
     ["Average FPS", cell(t.fps_avg), count(t.faults, "fault")],
     ["Reports", nf.format(t.reports), `${t.reports_open} open · ${t.reports_fixed} fixed`],
@@ -137,7 +137,10 @@ export function OverviewCharts({ stats, onDays, onGroup, onCompare }: {
   onGroup: (group: GroupSelection) => void;
   onCompare: () => void;
 }) {
-  const top = stats.groups.slice(0, 5);
+  const ranked = stats.device
+    ? stats.groups.map((g) => ({ ...g, key: g.runtime_version, label: runtimeLabel(g.runtime_version) }))
+    : [...stats.phones].sort((a, b) => b.sessions - a.sessions || b.installs - a.installs);
+  const top = ranked.slice(0, 5);
   const max = Math.max(1, ...top.map((g) => g.sessions));
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -151,18 +154,18 @@ export function OverviewCharts({ stats, onDays, onGroup, onCompare }: {
         </Suspense>
       </section>
       <section className="flex min-w-0 flex-col rounded-xl border bg-card">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-4">
-          <h3 className="text-base font-semibold">Devices and runtimes</h3>
+        <header className="flex min-h-[61px] flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+          <h3 className="text-base font-semibold">{stats.device ? "Runtime performance" : "Device performance"}</h3>
           <button type="button" className="text-sm font-medium underline-offset-4 hover:underline" onClick={onCompare}>
-            Compare all ({stats.groups.length})
+            Compare all ({ranked.length})
           </button>
         </header>
         {top.length ? <ol className="divide-y px-4">
           {top.map((g) => (
-            <li key={JSON.stringify([g.device_key, g.runtime_version])}>
+            <li key={g.key}>
               <button type="button" className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 py-2.5 text-left text-sm hover:bg-muted/50 focus-visible:ring-2"
-                onClick={() => onGroup({ device: g.device_key, runtime: g.runtime_version })}>
-                <span className="font-medium [overflow-wrap:anywhere]">{g.label} <span className="text-muted-foreground">· {runtimeLabel(g.runtime_version)}</span></span>
+                onClick={() => stats.device && stats.runtime != null ? onCompare() : onGroup(stats.device ? { runtime: g.key } : { device: g.key })}>
+                <span className="font-medium [overflow-wrap:anywhere]">{g.label}</span>
                 <span className="font-semibold tabular-nums">{g.sessions ? cell(g.fps_avg, " FPS") : count(g.reports, "report")}</span>
                 <span className="h-1.5 overflow-hidden rounded-sm bg-muted" aria-hidden>
                   <span className="block h-full rounded-sm bg-viz-1" style={{ width: `${100 * g.sessions / max}%` }} />
@@ -174,76 +177,10 @@ export function OverviewCharts({ stats, onDays, onGroup, onCompare }: {
         </ol> : <p className="p-5 text-sm text-muted-foreground">No uploads for this device and runtime.</p>}
         <p className="mt-auto px-4 py-3 text-xs text-muted-foreground">Ranked by all-time sessions</p>
       </section>
-      <details className="min-w-0 rounded-xl border bg-card lg:col-span-2">
-        <summary className="cursor-pointer px-4 py-3 font-medium">Installs by device</summary>
-        <div className="border-t p-4">
-          <BarChart series={ONE} rows={stats.phones.filter((p) => p.installs > 0).map((p) => ({
-            key: p.key, label: <PhoneName p={p} />, text: p.label, values: { v: p.installs },
-            detail: `${count(p.sessions, "session")} · ${count(p.reports, "report")}`,
-          }))} unit="installs" caption="Installs by device" empty="No installs reported yet." />
-        </div>
-      </details>
-      <details className="min-w-0 rounded-xl border bg-card lg:col-span-2">
-        <summary className="cursor-pointer px-4 py-3 font-medium">Global release downloads
-          <span className="ml-2 text-sm font-normal text-muted-foreground tabular-nums">{stats.downloads.releases.length ? nf.format(stats.downloads.total) : "Unavailable"}</span>
-        </summary>
-        <ReleaseDownloads stats={stats} />
-      </details>
+      <Suspense fallback={<div role="status" aria-label="Loading downloads and installs" className="h-96 animate-pulse rounded-xl bg-muted lg:col-span-2" />}>
+        <ReportDistributionCharts stats={stats} select={(device) => onGroup({ device })} />
+      </Suspense>
     </div>
-  );
-}
-
-function ReleaseDownloads({ stats }: { stats: TelemetryStats }) {
-  const dl = stats.downloads;
-  const dlSeries: Series[] = [
-    { key: "apk", label: "OneOS app (APK)", color: VIZ[0] },
-    { key: "runtime", label: "Runtime package", color: VIZ[1] },
-    { key: "tool", label: "oneios-tool", color: VIZ[2] },
-  ];
-  const dlRows: BarRow[] = dl.releases
-    .filter((r) => r.apk + r.runtime + r.tool > 0)
-    .slice(0, 10)
-    .map((r) => ({
-      key: r.tag,
-      label: r.url ? (
-        <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-mono text-xs hover:underline">
-          {r.tag}
-        </a>
-      ) : (
-        <span className="font-mono text-xs">{r.tag}</span>
-      ),
-      text: r.tag,
-      values: { apk: r.apk, runtime: r.runtime, tool: r.tool },
-      detail: r.published_at ? `Published ${formatDate(r.published_at.slice(0, 10))}` : undefined,
-    }));
-  return (
-      <ChartCard
-        title="Downloads per release"
-        aside={dl.releases.length ? `${nf.format(dl.total)} downloads` : undefined}
-        className="lg:col-span-2"
-        footer={
-          <>
-            GitHub release assets of{" "}
-            <a href={`https://github.com/${dl.repo}/releases`} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-foreground">
-              {dl.repo}
-            </a>
-            , checksums left out{dl.fetched_at ? `; counted ${relativeTime(dl.fetched_at)}` : ""}.{dl.note ? ` ${dl.note}.` : ""}
-          </>
-        }
-      >
-        <div className="grid grid-cols-3 gap-3 text-sm">
-          {dlSeries.map((s) => (
-            <div key={s.key} className="flex min-w-0 flex-col rounded-lg border px-3 py-2">
-              <span className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-                <span aria-hidden className="inline-block size-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: s.color }} />
-                <span className="truncate">{s.label}</span>
-              </span>
-              <span className="text-lg font-semibold tabular-nums">{nf.format(dl[s.key as "apk" | "runtime" | "tool"])}</span>
-            </div>
-          ))}
-        </div>
-        <BarChart series={dlSeries} rows={dlRows} unit="downloads" caption="Downloads per release" empty={dl.note ?? "No release downloads yet."} />
-      </ChartCard>
   );
 }
 
@@ -311,7 +248,7 @@ function ThermalCharts({ stats }: { stats: TelemetryStats }) {
   );
 }
 
-const DIMENSIONS = { pair: "Device + runtime", phone: "Device", runtime: "Runtime", engine: "Engine" };
+const DIMENSIONS = { phone: "Device", runtime: "Runtime", engine: "Engine" };
 type Dimension = keyof typeof DIMENSIONS;
 type Metric = "fps_avg" | "fps_min" | "sessions";
 const METRICS = { fps_avg: "Average FPS", fps_min: "Minimum FPS", sessions: "Sessions" };
@@ -324,7 +261,7 @@ type ComparisonRow = {
   sessions: number;
   fps_avg: number | null;
   fps_min: number | null;
-  pair?: TelemetryStats["groups"][number];
+  versions?: number;
   phone?: PhoneStats;
   reports?: number;
   installs?: number;
@@ -332,12 +269,13 @@ type ComparisonRow = {
 };
 
 function comparisonRows(stats: TelemetryStats, by: Dimension): ComparisonRow[] {
-  if (by === "pair") return stats.groups.map((g) => ({
-    ...g, pair: g, key: JSON.stringify([g.device_key, g.runtime_version]),
-  }));
-  if (by === "phone") return stats.phones.map((p) => ({
-    ...p, phone: p, faults: p.panics + p.kernel_faults + p.host_faults + p.jetsam + p.crashes,
-  }));
+  if (by === "phone") {
+    const versions = new Map<string, number>();
+    for (const g of stats.groups) versions.set(g.device_key, (versions.get(g.device_key) ?? 0) + 1);
+    return stats.phones.map((p) => ({
+      ...p, phone: p, versions: versions.get(p.key), faults: p.panics + p.kernel_faults + p.host_faults + p.jetsam + p.crashes,
+    }));
+  }
   if (by === "runtime") return stats.runtimes.map((r) => ({
     ...r, key: r.runtime_version, label: runtimeLabel(r.runtime_version), installs: r.devices,
   }));
@@ -346,49 +284,71 @@ function comparisonRows(stats: TelemetryStats, by: Dimension): ComparisonRow[] {
   }));
 }
 
-function Breakdown({ row, by, summary, onGroup }: {
+function Breakdown({ row, by, stats, summary, onGroup }: {
   row: ComparisonRow;
   by: Dimension;
+  stats: TelemetryStats;
   summary: TelemetrySummary[];
   onGroup?: (filters: GroupSelection) => void;
 }) {
   const [offset, setOffset] = useState(0);
-  const groups = summary.filter((g) => {
-    if (row.pair) return g.device_key === row.pair.device_key && g.runtime_version === row.pair.runtime_version;
-    if (by === "phone") return g.device_key === row.key;
-    if (by === "runtime") return g.runtime_version === row.key;
-    return engineKey(g.runtime_engine) === row.key;
-  });
+  const phone = row.phone;
+  const singlePair = !!stats.device && stats.runtime != null;
+  // Use the complete aggregates for each release, even when multiple engines
+  // ran it or it falls outside the recent engine summaries.
+  const showEngines = by === "engine" || singlePair;
+  const pairs = showEngines ? [] : stats.groups.filter((g) =>
+    phone ? g.device_key === row.key : g.runtime_version === row.key
+  );
+  const groups = !showEngines ? [] : summary.filter((g) =>
+    by === "engine" ? engineKey(g.runtime_engine) === row.key :
+      g.device_key === stats.device && g.runtime_version === stats.runtime
+  );
   const covered = groups.reduce((total, g) => total + g.sessions, 0);
-  const p = row.phone;
-  const pair = row.pair;
-  const fixed = pair?.reports_fixed ?? p?.reports_fixed;
   return (
     <div className="space-y-3 border-t bg-muted/25 px-4 py-4 sm:px-6">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm tabular-nums empty:hidden">
         {row.installs != null && <span>{count(row.installs, "install")}</span>}
-        {row.reports != null && <span>{count(row.reports, "report")}{row.reports > 0 && fixed != null ? ` (${fixed} fixed)` : ""}</span>}
+        {row.reports != null && <span>{count(row.reports, "report")}{phone && row.reports > 0 ? ` (${phone.reports_fixed} fixed)` : ""}</span>}
         {row.faults != null && <span>{count(row.faults, "fault")}</span>}
-        {p?.device_slug && <Link to="/device/$slug" params={{ slug: p.device_slug }} className="underline underline-offset-4">Phone page</Link>}
-        {p && onGroup && <button type="button" onClick={() => onGroup({ device: p.key })} className="font-medium underline underline-offset-4">Only this phone</button>}
-        {pair && onGroup && <button type="button" onClick={() => onGroup({ device: pair.device_key, runtime: pair.runtime_version })} className="font-medium underline underline-offset-4">Filter to this pair</button>}
-        {by === "runtime" && onGroup && <button type="button" onClick={() => onGroup({ runtime: row.key })} className="font-medium underline underline-offset-4">Only this runtime</button>}
+        {phone?.device_slug && <Link to="/device/$slug" params={{ slug: phone.device_slug }} className="underline underline-offset-4">Phone page</Link>}
+        {phone && !stats.device && onGroup && <button type="button" onClick={() => onGroup({ device: phone.key })} className="font-medium underline underline-offset-4">Only this phone</button>}
+        {by === "runtime" && stats.runtime == null && onGroup && <button type="button" onClick={() => onGroup({ runtime: row.key })} className="font-medium underline underline-offset-4">Only this runtime</button>}
       </div>
-      {p && <p className="text-xs text-muted-foreground tabular-nums">
-        {count(p.panics, "panic")} · {p.kernel_faults} kernel · {p.host_faults} host · {p.jetsam} jetsam · {p.crashes} crashes
+      {phone && !!row.faults && <p className="text-xs text-muted-foreground tabular-nums">
+        {count(phone.panics, "panic")} · {phone.kernel_faults} kernel · {phone.host_faults} host · {phone.jetsam} jetsam · {phone.crashes} crashes
       </p>}
+      {pairs.length > 0 && <>
+        <h4 className="font-medium">{phone ? "Runtime versions" : "Devices"}</h4>
+        <ul className="divide-y border-y">
+          {pairs.slice(offset, offset + 5).map((g) => (
+            <li key={JSON.stringify([g.device_key, g.runtime_version])}>
+              <button type="button" disabled={!onGroup} onClick={() => onGroup?.({ device: g.device_key, runtime: g.runtime_version })}
+                className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 rounded-md py-2.5 text-left tabular-nums enabled:hover:bg-muted sm:px-2">
+                <span className="font-medium [overflow-wrap:anywhere]">{phone ? runtimeLabel(g.runtime_version) : g.label}</span>
+                <span className="text-right font-medium">{g.fps_avg == null ? "No FPS data" : cell(g.fps_avg, " FPS")}</span>
+                {onGroup && <ChevronRight aria-hidden className="row-span-2 size-4 text-muted-foreground" />}
+                <span className="col-span-2 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                  <span>{count(g.sessions, "session")}</span><span>{count(g.installs, "install")}</span>
+                  {g.fps_min != null && <span>Min {cell(g.fps_min, " FPS")}</span>}
+                  {!!g.faults && <span>{count(g.faults, "fault")}</span>}
+                  {!!g.reports && <span>{count(g.reports, "report")} · {g.reports_fixed} fixed</span>}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {pairs.length > 5 && <Pager what={phone ? "versions" : "devices"} offset={offset} total={pairs.length} limit={5} onOffset={setOffset} />}
+      </>}
       {groups.length > 0 && (
         <>
-          <h4 className="font-medium">{by === "pair" ? "Engine breakdown" : by === "phone" ? "Runtime and engine" : by === "runtime" ? "Phone and engine" : "Phone and runtime"}</h4>
+          <h4 className="font-medium">{by === "engine" ? "Phone and runtime" : "Engine breakdown"}</h4>
           <ul className="divide-y border-y">
             {groups.slice(offset, offset + 4).map((g) => (
               <li key={JSON.stringify([g.device_key, g.runtime_version, g.runtime_engine])} className="grid min-w-0 gap-2 py-3 tabular-nums md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:items-center">
                 <div className="min-w-0">
                   <div className="font-medium [overflow-wrap:anywhere]">
-                    {by === "pair" ? runtimeEngineLabel(g.runtime_engine) : <>
-                      {by === "phone" ? runtimeLabel(g.runtime_version) : phoneReportLabel(g)}
-                      <span className="font-normal text-muted-foreground"> · {by === "engine" ? runtimeLabel(g.runtime_version) : runtimeEngineLabel(g.runtime_engine)}</span>
-                    </>}
+                    {by === "engine" ? <>{phoneReportLabel(g)} <span className="font-normal text-muted-foreground">· {runtimeLabel(g.runtime_version)}</span></> : runtimeEngineLabel(g.runtime_engine)}
                   </div>
                   <div className="text-xs text-muted-foreground">
                     {count(g.sessions, "session")} · {count(g.devices, "install")} · <time dateTime={g.last_at} title={formatDate(g.last_at)} suppressHydrationWarning>{relativeTime(g.last_at)}</time>
@@ -407,19 +367,21 @@ function Breakdown({ row, by, summary, onGroup }: {
           {groups.length > 4 && <Pager what="groups" offset={offset} total={groups.length} limit={4} onOffset={setOffset} />}
         </>
       )}
-      {covered < row.sessions && <p className="text-xs text-muted-foreground">Recent groups cover {covered} of {row.sessions} sessions.</p>}
+      {showEngines && covered < row.sessions && <p className="text-xs text-muted-foreground">Recent groups cover {covered} of {row.sessions} sessions.</p>}
       {!row.sessions && <p className="text-sm text-muted-foreground">No sessions recorded.</p>}
     </div>
   );
 }
 
 function PerformanceComparison({ stats, summary, onGroup }: PerformanceProps) {
-  const [by, setBy] = useState<Dimension>("pair");
+  const [by, setBy] = useState<Dimension>("phone");
   const [metric, setMetric] = useState<Metric>("fps_avg");
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(stats.device);
   const [offset, setOffset] = useState(0);
   const reset = (start = 0) => { setOffset(start); setExpanded(null); };
+  const missingEngine = stats.engines?.find((e) => e.runtime_engine == null)?.sessions ?? 0;
   const rows = comparisonRows(stats, by).sort((a, b) =>
+    (by === "engine" ? Number(!a.key) - Number(!b.key) : 0) ||
     (b[metric] ?? -1) - (a[metric] ?? -1) || b.sessions - a.sessions || a.label.localeCompare(b.label)
   );
   const max = Math.max(metric === "sessions" ? 1 : 60, ...rows.map((r) => r[metric] ?? 0));
@@ -443,6 +405,12 @@ function PerformanceComparison({ stats, summary, onGroup }: PerformanceProps) {
           </select>
         </label>
       </div>
+      {by === "engine" && missingEngine > 0 && (
+        <p className="border-b bg-muted/25 px-4 py-3 text-sm text-muted-foreground">
+          {nf.format(stats.totals.sessions - missingEngine)} of {count(stats.totals.sessions, "session")} recorded an engine.
+          Older uploads without that field appear separately.
+        </p>
+      )}
       {!rows.length && <p className="p-6 text-sm text-muted-foreground">No measurements for this selection.</p>}
       <ol className="divide-y">
         {rows.slice(offset, offset + 8).map((r) => {
@@ -453,11 +421,11 @@ function PerformanceComparison({ stats, summary, onGroup }: PerformanceProps) {
               <button type="button" aria-expanded={open} onClick={() => setExpanded(open ? null : r.key)}
                 className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-2 px-4 py-3 text-left tabular-nums transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:bg-muted/50 sm:grid-cols-[minmax(9rem,1fr)_minmax(6rem,2fr)_8rem_auto]">
                 <span className="min-w-0">
-                  <span className="block font-semibold [overflow-wrap:anywhere]">{r.label}{r.pair && <span className="font-normal text-muted-foreground"> · {runtimeLabel(r.pair.runtime_version)}</span>}</span>
-                  <span className="block text-xs text-muted-foreground">{metric === "sessions" ? cell(r.fps_avg, " avg FPS") : count(r.sessions, "session")}</span>
+                  <span className="block font-semibold [overflow-wrap:anywhere]">{r.label}</span>
+                  <span className="block text-xs text-muted-foreground">{metric === "sessions" ? cell(r.fps_avg, " avg FPS") : count(r.sessions, "session")}{r.versions != null && r.versions > 1 && ` · ${count(r.versions, "runtime")}`}</span>
                 </span>
                 <span aria-hidden className="col-span-full row-start-2 h-2 overflow-hidden rounded-sm bg-muted sm:col-span-1 sm:row-auto sm:h-3">
-                  <span className="block h-full rounded-sm bg-viz-1" style={{ width: `${(value ?? 0) / max * 100}%` }} />
+                  <span className={cn("block h-full rounded-sm", by === "engine" && !r.key ? "bg-muted-foreground" : "bg-viz-1")} style={{ width: `${(value ?? 0) / max * 100}%` }} />
                 </span>
                 <span className="text-right">
                   <span className="block font-semibold">{value == null ? "No reading" : metric === "sessions" ? count(value, "session") : `${value} FPS`}</span>
@@ -465,13 +433,13 @@ function PerformanceComparison({ stats, summary, onGroup }: PerformanceProps) {
                 </span>
                 <ChevronDown aria-hidden className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")} />
               </button>
-              {open && <Breakdown row={r} by={by} summary={summary} onGroup={stats.device && stats.runtime !== null ? undefined : onGroup} />}
+              {open && <Breakdown row={r} by={by} stats={stats} summary={summary} onGroup={onGroup} />}
             </li>
           );
         })}
       </ol>
       <div className="space-y-2 border-t px-4 py-3 text-xs text-muted-foreground">
-        {rows.length > 8 && <Pager what={by === "pair" ? "combinations" : by === "runtime" ? "versions" : "phones"} offset={offset} total={rows.length} limit={8} onOffset={reset} />}
+        {rows.length > 8 && <Pager what={by === "runtime" ? "versions" : "devices"} offset={offset} total={rows.length} limit={8} onOffset={reset} />}
         All time · {count(stats.totals.sessions, "session")}. Workloads and sample counts vary.
       </div>
     </section>
@@ -583,44 +551,65 @@ const SELECT =
 export function ReportFiltersBar({
   value,
   admin,
+  totals,
   onChange,
 }: {
   value: ReportFilters;
   admin?: boolean;
+  totals?: TelemetryStats["totals"];
   onChange: (f: ReportFilters) => void;
 }) {
   const [q, setQ] = useState(value.q ?? "");
   useEffect(() => setQ(value.q ?? ""), [value.q]);
-  const set = (patch: Partial<ReportFilters>) => onChange({ ...value, ...patch, offset: undefined });
+  const set = (patch: Partial<ReportFilters>) => onChange({ ...value, q: q.trim() || undefined, ...patch, offset: undefined });
+  const states = [
+    [undefined, "All", totals?.reports],
+    ["open", "Reported", totals?.reports_open],
+    ["completed", "Fixed", totals?.reports_fixed],
+    ["closed", "Closed", totals?.reports_closed],
+    ["unknown", "Pending", totals?.reports_pending],
+  ] as const;
   return (
     <form
       role="search"
-      className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center"
+      className={cn("flex flex-wrap items-center gap-2", !admin && "justify-between gap-y-3")}
       onSubmit={(e) => {
         e.preventDefault();
         set({ q: q.trim() || undefined });
       }}
     >
-      <div className="relative col-span-2 sm:min-w-56 sm:flex-1">
+      {!admin && <div className="flex w-full flex-wrap gap-1 lg:w-auto lg:mr-auto" role="group" aria-label="Report status">
+        {states.map(([state, label, n]) => (n !== 0 || !state || state === value.state) && (
+          <button key={label} type="button" aria-pressed={state === value.state} onClick={() => set({ state })}
+            className="inline-flex h-9 items-center gap-2 rounded-lg px-3 font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+            {label}
+            {!value.q && n != null && <span className="text-xs tabular-nums opacity-75">{nf.format(n)}</span>}
+          </button>
+        ))}
+      </div>}
+      <div className={cn("relative min-w-36 flex-1", !admin && "lg:max-w-xs")}>
         <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           type="search"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setQ(e.target.value);
+            if (!e.target.value && value.q) set({ q: undefined });
+          }}
           onBlur={() => (q.trim() || undefined) !== value.q && set({ q: q.trim() || undefined })}
-          placeholder="Search text, version, #id"
+          placeholder="Search reports"
           aria-label="Search reports"
           className="pl-9"
         />
       </div>
-      <select aria-label="State" className={SELECT} value={value.state ?? ""} onChange={(e) => set({ state: (e.target.value || undefined) as ReportIssueState | undefined })}>
+      {admin && <select aria-label="State" className={SELECT} value={value.state ?? ""} onChange={(e) => set({ state: (e.target.value || undefined) as ReportIssueState | undefined })}>
         <option value="">All states</option>
         {(["open", "completed", "closed", "unknown"] as const).map((s) => (
           <option key={s} value={s}>
             {STATE_TEXT[s]}
           </option>
         ))}
-      </select>
+      </select>}
       {admin ? (
         <>
           <select aria-label="Log bundle" className={SELECT} value={value.bundle ?? ""} onChange={(e) => set({ bundle: (e.target.value || undefined) as "0" | "1" | undefined })}>
@@ -653,7 +642,7 @@ function IssueLink({ r, className }: { r: Report; className?: string }) {
   if (!r.issue_url) return null;
   return (
     <a href={r.issue_url} target="_blank" rel="noopener noreferrer" className={cn("inline-flex items-center gap-1 whitespace-nowrap hover:text-foreground hover:underline", className)}>
-      {r.issue_number ? `#${r.issue_number}` : "Issue"}
+      {r.issue_number ? `Issue #${r.issue_number}` : "GitHub issue"}
       <ExternalLink aria-hidden className="size-3" />
       <span className="sr-only">GitHub issue</span>
     </a>
@@ -670,30 +659,32 @@ function Phone({ r }: { r: Report }) {
   );
 }
 
-/** The public report list: one card per report. */
+/** Public reports share a single list, keeping links to both the report and its GitHub issue. */
 export function ReportCards({ reports }: { reports: Report[] }) {
   return (
-    <ul className="flex flex-col gap-2">
+    <ul className="divide-y overflow-hidden rounded-xl border bg-card">
       {reports.map((r) => (
-        <li key={r.id} className="group relative flex flex-col gap-2 rounded-[14px] border bg-card p-4 transition-colors hover:bg-muted/30">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <Link to="/reports/$id" params={{ id: String(r.id) }} className="min-w-0 flex-1 font-medium break-words after:absolute after:inset-0 after:rounded-[14px] hover:underline">
+        <li key={r.id} className="group relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-4 py-4 transition-colors hover:bg-muted/35 sm:px-5 md:grid-cols-[7rem_minmax(0,1fr)_auto]">
+          <StateBadge state={r.issue_state} className="md:mt-0.5" />
+          <div className="col-span-2 row-start-2 min-w-0 space-y-1.5 md:col-span-1 md:col-start-2 md:row-start-1">
+            <Link to="/reports/$id" params={{ id: String(r.id) }}
+              className="block text-[15px] leading-snug font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0 group-hover:underline group-hover:underline-offset-4">
               {reportTitle(r)}
             </Link>
-            <StateBadge state={r.issue_state} />
+            <div className="relative flex w-fit flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span className="font-medium text-foreground"><Phone r={r} /></span>
+              {r.runtime_version && <span title={r.runtime_version} className="[overflow-wrap:anywhere]">Runtime {runtimeLabel(r.runtime_version)}</span>}
+              {r.metrics?.runtime_engine && <span>{runtimeEngineLabel(r.metrics.runtime_engine)}</span>}
+              {r.attested && <span className="inline-flex items-center gap-1"><ShieldCheck aria-hidden className="size-3.5" />Attested</span>}
+            </div>
+            {r.metrics && <div className="empty:hidden"><TelemetryPills metrics={r.metrics} /></div>}
           </div>
-          <div className="relative z-10 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span className="font-mono">#{r.id}</span>
-            <Phone r={r} />
-            {r.metrics?.runtime_engine ? <span>{runtimeEngineLabel(r.metrics.runtime_engine)}</span> : null}
-            {r.runtime_version ? <span title={r.runtime_version} className="font-mono [overflow-wrap:anywhere]">{runtimeLabel(r.runtime_version)}</span> : null}
-            <IssueLink r={r} />
-            <time dateTime={r.created_at} title={formatDate(r.created_at)} suppressHydrationWarning>
-              {relativeTime(r.created_at)}
-            </time>
-          </div>
-          <div className="relative z-10 empty:hidden">
-            <TelemetryPills metrics={r.metrics} attested={r.attested} />
+          <div className="relative col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-muted-foreground md:col-start-3 md:flex-col md:items-end">
+            <time dateTime={r.created_at} title={formatDate(r.created_at)} suppressHydrationWarning>{relativeTime(r.created_at)}</time>
+            <div className="flex items-center gap-3 tabular-nums">
+              {r.broken_excerpt && <span>#{r.id}</span>}
+              <IssueLink r={r} className="font-medium text-foreground" />
+            </div>
           </div>
         </li>
       ))}
