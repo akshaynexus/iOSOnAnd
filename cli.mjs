@@ -1601,13 +1601,13 @@ async function main() {
     case "report-get": {
       const id = positionals[0];
       if (!id || !/^\d+$/.test(id)) throw usage("usage: report-get <id>");
-      out(await api(`/api/reports/${id}`, { auth: Boolean(readToken()) }));
+      out(await api(`/api/reports/${id}`, { auth: Boolean(tokenSource().token) }));
       return;
     }
     case "report-bundle": {
       const id = positionals[0];
       if (!id || !/^\d+$/.test(id)) throw usage("usage: report-bundle <id> [--out FILE]  (admin only)");
-      const token = readToken();
+      const token = tokenSource().token;
       if (!token) throw new CliError("not logged in: run `node cli.mjs login` or pass TRACKER_TOKEN=<admin key>");
       const res = await fetch(`${TRACKER_URL}/api/reports/${id}/bundle`, {
         headers: { authorization: `Bearer ${token}` },
