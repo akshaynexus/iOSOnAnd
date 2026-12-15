@@ -3,6 +3,8 @@ import { Database } from 'bun:sqlite';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { TelemetryTrends } from "../../src/components/SessionTrends";
+import ReportDistributionCharts from '../../src/components/ReportDistributionCharts';
+import ReportActivity from '../../src/components/ReportActivity';
 import RuntimeFps from '../../src/components/RuntimeFps';
 import { PerformanceSection, ReportFiltersBar } from '../../src/components/ReportsDashboard';
 import { PHONE_KEY, RUNTIME_VERSION, GROUP_STATS_SQL, groupFilter } from '../../src/lib/reportGroups';
@@ -61,7 +63,7 @@ test('performance ranks one row per phone and expands all matching runtimes inde
     ...phone, device_key: phone.key, runtime_version, sessions: [20, 9, 0][i], installs: 7, fps_avg: [82, 76, null][i],
   }));
   const render = (device: string | null) => renderToStaticMarkup(createElement(PerformanceSection, {
-    stats: { phones: [phone], device, runtime: null, groups, totals: { sessions: 29 } } as any,
+    stats: { phones: [phone], device, runtime: null, groups, totals: { sessions: 29, faults: 5 } } as any,
     summary: [],
   }));
   const all = render(null);
@@ -71,6 +73,7 @@ test('performance ranks one row per phone and expands all matching runtimes inde
   expect(all).not.toContain('aria-pressed');
   expect(all.match(/Galaxy S25/g)).toHaveLength(1);
   expect(all).toContain('29 sessions');
+  expect(all).toContain('5 faults');
   expect(all).toContain('3 runtimes');
   expect(all).toContain('80.1 FPS');
   expect(all).not.toContain('0.1.91');
@@ -90,10 +93,10 @@ test('performance paginates devices and keeps distinct models separate', () => {
     panics: 0, kernel_faults: 0, host_faults: 0, jetsam: 0, crashes: 0,
   }));
   const all = renderToStaticMarkup(createElement(PerformanceSection, {
-    stats: { phones, device: null, runtime: null, groups: [], totals: { sessions: 48 } } as any,
+    stats: { phones, device: null, runtime: null, groups: [], totals: { sessions: 48, faults: 0 } } as any,
     summary: [],
   }));
-  expect(all).toContain('1–8 of 12 devices');
+  expect(all).toContain('1–9 of 12 devices');
   expect(all).toContain('Galaxy S25+');
   expect(all.indexOf('Galaxy S25 Ultra')).toBeLessThan(all.indexOf('Galaxy S25+'));
   expect(all).not.toContain('Phone 0');
@@ -170,7 +173,7 @@ test('FPS charts align sparse device readings and preserve genuine zeros', () =>
 
 test('report filters and trend metrics are selects within the main view', () => {
   const filters = renderToStaticMarkup(createElement(ReportFiltersBar, { value: { state: 'completed' }, onChange: () => {} }));
-  expect(filters).toContain('<select aria-label="Report status"');
+  expect(filters).toMatch(/<select\b[^>]*\baria-label="Report status"/);
   expect(filters).toContain('value="completed" selected=""');
   expect(filters).not.toContain('aria-pressed');
   const reports = [{ id: 1, created_at: '2026-12-01T12:00:00Z', device_slug: null, device_model: 'SM-S931B', runtime_version: '1.0',
@@ -179,4 +182,38 @@ test('report filters and trend metrics are selects within the main view', () => 
   expect(trends).toContain('<select');
   expect(trends).toContain('Frame rate</option>');
   expect(trends).not.toContain('role="tablist"');
+});
+
+test('overview uses distinct phone totals and switches to runtimes for a selected phone', () => {
+  const phone = { key: 's25', label: 'Galaxy S25', sessions: 23, installs: 9, fps_avg: 0, fps_max: 60 };
+  const groups = ['0.1.89', '0.1.90'].map((runtime_version) => ({
+    ...phone, device_key: phone.key, runtime_version, installs: 6, sessions: 12,
+  }));
+  const render = (device: string | null) => renderToStaticMarkup(createElement(ReportDistributionCharts, {
+    stats: { phones: [phone, { ...phone, key: 's26', label: 'Galaxy S26', sessions: 1, installs: 1, fps_avg: null }],
+      device, runtime: null, groups, downloads: { repo: 'owner/repo', releases: [] } } as any,
+    onGroup: () => {}, onCompare: () => {},
+  }));
+  const overview = render(null);
+  expect(overview.match(/Galaxy S25/g)).toHaveLength(1);
+  expect(overview.match(/23 sessions/g)).toHaveLength(1);
+  expect(overview).toContain('9 installs');
+  expect(overview).toContain('0 avg FPS');
+  expect(overview).toContain('No FPS data');
+  expect(overview).not.toContain('role="tablist"');
+  const filtered = render('s25');
+  expect(filtered).toContain('Runtime activity');
+  expect(filtered).not.toContain('Galaxy S25');
+  for (const g of groups) expect(filtered.split(g.runtime_version)).toHaveLength(2);
+});
+
+test('daily activity combines all report states and handles an empty period', () => {
+  const daily = [{ day: '2026-12-10', sessions: 13, new_installs: 7,
+    reports_open: 3, reports_fixed: 2, reports_closed: 1, reports_pending: 2 }];
+  const html = renderToStaticMarkup(createElement(ReportActivity, { daily, range: null }));
+  expect(html).toContain('All metrics');
+  expect(html).toContain('>13</dd>');
+  expect(html).toContain('>7</dd>');
+  expect(html).toContain('>8</dd>');
+  expect(renderToStaticMarkup(createElement(ReportActivity, { daily: [], range: null }))).toContain('No activity');
 });

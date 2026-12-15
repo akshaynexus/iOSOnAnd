@@ -3,10 +3,11 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, Download, ExternalLink, Search, ShieldCheck, CircleCheck, CircleDashed, CircleSlash, CircleAlert } from "lucide-react";
-import { BarChart, ChartCard, VIZ, nf, type BarRow, type Series } from "@/components/charts";
+import { BarChart, ChartCard, KpiGrid, VIZ, count, nf, type BarRow, type Series } from "@/components/charts";
 import { TelemetryTrends } from "@/components/SessionTrends";
 import { TelemetryPills } from "@/components/ReportTelemetry";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { NativeSelect } from "@/components/Field";
 import { Input } from "@/components/ui/input";
 import type { PhoneStats, Report, ReportFilters, ReportIssueState, ReportSort, StatsDays, TelemetrySession, TelemetryStats, TelemetrySummary } from "@/lib/client";
 import { phoneReportLabel, runtimeEngineLabel, runtimeLabel } from "@/lib/reportLabels";
@@ -52,21 +53,21 @@ export function GroupFilters({ stats, value, onChange }: {
     <div className="flex min-w-0 flex-wrap items-end gap-2">
       <label className="relative grid min-w-0 flex-1 sm:flex-none">
         <span className="sr-only">Device</span>
-        <select className={cn(SELECT, "w-full text-foreground sm:w-36 md:w-40 lg:w-48")} value={value.device ?? ""}
+        <NativeSelect className={cn(SELECT, "w-full text-foreground sm:w-36 md:w-40 lg:w-48")} value={value.device ?? ""}
           onChange={(e) => onChange({ device: e.target.value || undefined, runtime: value.runtime })}>
           <option value="">All devices</option>
           {phones.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
           {value.device && !phones.some((p) => p.key === value.device) && <option value={value.device}>{value.device}</option>}
-        </select>
+        </NativeSelect>
       </label>
       <label className="relative grid min-w-0 flex-1 sm:flex-none">
         <span className="sr-only">Runtime</span>
-        <select className={cn(SELECT, "w-full text-foreground sm:w-32 md:w-36 lg:w-44")} value={value.runtime === undefined ? "" : "v:" + value.runtime}
+        <NativeSelect className={cn(SELECT, "w-full text-foreground sm:w-32 md:w-36 lg:w-44")} value={value.runtime === undefined ? "" : "v:" + value.runtime}
           onChange={(e) => onChange({ device: value.device, runtime: e.target.value ? e.target.value.slice(2) : undefined })}>
           <option value="">All runtimes</option>
           {runtimes.map((v) => <option key={v} value={"v:" + v}>{runtimeLabel(v)}</option>)}
           {value.runtime !== undefined && !runtimes.includes(value.runtime) && <option value={"v:" + value.runtime}>{runtimeLabel(value.runtime)}</option>}
-        </select>
+        </NativeSelect>
       </label>
       {(value.device || value.runtime !== undefined) && (
         <button type="button" className="h-9 px-2 text-sm font-medium hover:underline" onClick={() => onChange({ device: undefined, runtime: undefined })}>Reset</button>
@@ -77,31 +78,23 @@ export function GroupFilters({ stats, value, onChange }: {
 
 export function ReportsKpis({ stats }: { stats: TelemetryStats }) {
   const t = stats.totals;
-  const items = [
-    ["Sessions", nf.format(t.sessions), count(stats.runtimes.filter((r) => r.sessions).length, "runtime")],
-    ["Installs", nf.format(t.installs), count(t.phones, "device model")],
-    ["Average FPS", cell(t.fps_avg), `High ${cell(t.fps_max, " FPS")} · ${count(t.faults, "fault")}`],
-    ["Reports", nf.format(t.reports), `${t.reports_open} open · ${t.reports_fixed} fixed`],
-  ];
   return (
-    <dl aria-label="All-time totals" className="grid grid-cols-2 gap-y-2 border-y py-1.5 sm:grid-cols-4 short-landscape:order-last">
-      {items.map(([label, value, detail]) => (
-        <div key={label} className="grid min-w-0 grid-cols-[auto_1fr] content-center items-baseline gap-x-2 px-2 even:border-l sm:border-l sm:first:border-l-0 lg:gap-x-3 lg:px-4">
-          <dt className="text-sm text-muted-foreground">{label}</dt>
-          <dd className="col-start-1 row-start-1 text-xl font-semibold tracking-tight tabular-nums md:row-[1/3] md:self-center md:text-2xl lg:text-3xl">{value}</dd>
-          <dd className="col-span-full text-xs text-muted-foreground tabular-nums md:col-span-1">{detail}</dd>
-        </div>
-      ))}
-    </dl>
+    <KpiGrid label="All-time totals" className="sm:grid-cols-4 lg:grid-cols-4 short-landscape:order-last"
+      items={[
+        { label: "Sessions", value: t.sessions, hint: count(stats.runtimes.filter((r) => r.sessions).length, "runtime") },
+        { label: "Installs", value: t.installs, hint: count(t.phones, "device model") },
+        { label: "Average FPS", value: t.fps_avg, hint: t.fps_max == null ? "No peak recorded" : `${cell(t.fps_max)} peak FPS` },
+        { label: "Reports", value: t.reports, hint: `${t.reports_open} open · ${t.reports_fixed} fixed` },
+      ]} />
   );
 }
 
 function DateRange({ days, onChange }: { days: StatsDays; onChange: (d: StatsDays) => void }) {
   return (
-    <select aria-label="Date range" value={days} className={SELECT}
+    <NativeSelect aria-label="Date range" value={days} className={SELECT}
       onChange={(e) => onChange(Number(e.target.value) as StatsDays)}>
       {([7, 30, 90] as const).map((d) => <option key={d} value={d}>Last {d} days</option>)}
-    </select>
+    </NativeSelect>
   );
 }
 
@@ -127,44 +120,13 @@ export function OverviewCharts({ stats, onDays, onGroup, onCompare }: {
   onGroup: (group: GroupSelection) => void;
   onCompare: () => void;
 }) {
-  const ranked = stats.device
-    ? stats.groups.map((g) => ({ ...g, key: g.runtime_version, label: runtimeLabel(g.runtime_version) }))
-    : [...stats.phones].sort((a, b) => b.sessions - a.sessions || b.installs - a.installs);
-  const top = ranked.slice(0, 5);
-  const max = Math.max(1, ...top.map((g) => g.sessions));
   return (
-    <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      <section className="min-w-0 overflow-hidden rounded-xl border bg-card">
-        <Suspense fallback={<div className="h-80 animate-pulse bg-muted" role="status" aria-label="Loading activity" />}>
-          <ReportActivity daily={stats.daily} range={<DateRange days={stats.days} onChange={onDays} />} />
-        </Suspense>
-      </section>
-      <section className="flex min-w-0 flex-col rounded-xl border bg-card">
-        <header className="flex min-h-[49px] flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5">
-          <h3 className="text-base font-semibold">{stats.device ? "Runtime performance" : "Device performance"}</h3>
-          <button type="button" className="text-sm font-medium underline-offset-4 hover:underline" onClick={onCompare}>
-            Compare all ({ranked.length})
-          </button>
-        </header>
-        {top.length ? <ol className="divide-y px-4">
-          {top.map((g) => (
-            <li key={g.key}>
-              <button type="button" className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-1.5 text-left text-sm hover:bg-muted/50 focus-visible:ring-2 xl:grid-cols-[9rem_1fr_5rem_5rem] short-landscape:py-0.5"
-                onClick={() => stats.device && stats.runtime != null ? onCompare() : onGroup(stats.device ? { runtime: g.key } : { device: g.key })}>
-                <span className="font-medium [overflow-wrap:anywhere]">{g.label}</span>
-                <span className="font-semibold tabular-nums xl:col-start-4 xl:row-start-1 xl:text-right">{g.sessions ? cell(g.fps_avg, " FPS") : count(g.reports, "report")}</span>
-                <span className="h-1.5 overflow-hidden rounded-sm bg-muted xl:col-start-2 xl:row-start-1" aria-hidden>
-                  <span className="block h-full rounded-sm bg-viz-1" style={{ width: `${100 * g.sessions / max}%` }} />
-                </span>
-                <span className="text-right text-xs text-muted-foreground tabular-nums xl:col-start-3 xl:row-start-1">{count(g.sessions, "session")}</span>
-              </button>
-            </li>
-          ))}
-        </ol> : <p className="p-5 text-sm text-muted-foreground">No uploads for this device and runtime.</p>}
-        <p className="mt-auto px-4 py-1.5 text-xs text-muted-foreground">Ranked by all-time sessions</p>
-      </section>
-      <Suspense fallback={<div role="status" aria-label="Loading downloads and installs" className="h-96 animate-pulse rounded-xl bg-muted sm:col-span-2" />}>
-        <ReportDistributionCharts stats={stats} select={(device) => onGroup({ device })} />
+    <div className="grid min-w-0 gap-3 md:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] short-landscape:gap-2">
+      <Suspense fallback={<div className="h-56 animate-pulse rounded-xl bg-muted" role="status" aria-label="Loading activity" />}>
+        <ReportActivity daily={stats.daily} range={<DateRange days={stats.days} onChange={onDays} />} />
+      </Suspense>
+      <Suspense fallback={<div role="status" aria-label="Loading downloads and devices" className="h-80 animate-pulse rounded-xl bg-muted" />}>
+        <ReportDistributionCharts stats={stats} onGroup={onGroup} onCompare={onCompare} />
       </Suspense>
     </div>
   );
@@ -216,9 +178,9 @@ function ThermalCharts({ stats }: { stats: TelemetryStats }) {
     >
       <label className="mb-4 flex items-center gap-2 text-sm">
         Sensor
-        <select className={SELECT} value={sensor} onChange={(event) => setSensor(event.target.value as ThermalSensor)}>
+        <NativeSelect className={SELECT} value={sensor} onChange={(event) => setSensor(event.target.value as ThermalSensor)}>
           {THERMAL_SENSORS.map((id) => <option key={id} value={id}>{SENSOR_LABEL[id]}</option>)}
-        </select>
+        </NativeSelect>
       </label>
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-2">
@@ -234,11 +196,11 @@ function ThermalCharts({ stats }: { stats: TelemetryStats }) {
   );
 }
 
+const RANKING_SIZE = 9;
 const DIMENSIONS = { phone: "Device", runtime: "Runtime", engine: "Engine" };
 type Dimension = keyof typeof DIMENSIONS;
 type Metric = "fps_avg" | "fps_max" | "fps_min" | "sessions";
 const METRICS = { fps_avg: "Average FPS", fps_max: "Highest FPS", fps_min: "Minimum FPS", sessions: "Sessions" };
-const count = (n: number, noun: string) => `${nf.format(n)} ${noun}${n === 1 ? "" : "s"}`;
 const engineKey = (engine: unknown) => String(engine ?? "");
 
 type ComparisonRow = {
@@ -383,7 +345,7 @@ function PerformanceComparison({ stats, summary, onGroup, by, metric }: Performa
       )}
       {!rows.length && <p className="p-6 text-sm text-muted-foreground">No measurements for this selection.</p>}
       <ol className="divide-y">
-        {rows.slice(offset, offset + 8).map((r) => {
+        {rows.slice(offset, offset + RANKING_SIZE).map((r) => {
           const value = r[metric];
           const open = expanded === r.key;
           return (
@@ -394,12 +356,12 @@ function PerformanceComparison({ stats, summary, onGroup, by, metric }: Performa
                   <span className="block font-semibold [overflow-wrap:anywhere]">{r.label}</span>
                   <span className="block text-xs text-muted-foreground">{metric === "sessions" ? cell(r.fps_avg, " avg FPS") : count(r.sessions, "session")}{r.versions != null && r.versions > 1 && ` · ${count(r.versions, "runtime")}`}</span>
                 </span>
-                <span aria-hidden className="col-span-full row-start-2 h-2 overflow-hidden rounded-sm bg-muted sm:col-span-1 sm:row-auto sm:h-3">
+                <span aria-hidden className={cn("col-span-full row-start-2 h-2 overflow-hidden rounded-sm bg-muted sm:col-span-1 sm:row-auto sm:h-3", value == null && "invisible max-sm:hidden")}>
                   <span className={cn("block h-full rounded-sm", by === "engine" && !r.key ? "bg-muted-foreground" : "bg-viz-1")} style={{ width: `${(value ?? 0) / max * 100}%` }} />
                 </span>
                 <span className="text-right">
-                  <span className="block font-semibold">{value == null ? "No reading" : metric === "sessions" ? count(value, "session") : `${value} FPS`}</span>
-                  {metric !== "sessions" && <span className="block text-xs text-muted-foreground">{metric === "fps_avg" ? cell(r.fps_max, " high") : cell(r.fps_avg, " average")}</span>}
+                  <span className={value == null ? "text-sm text-muted-foreground" : "block font-semibold"}>{value == null ? "No reading" : metric === "sessions" ? count(value, "session") : `${value} FPS`}</span>
+                  {metric !== "sessions" && value != null && <span className="block text-xs text-muted-foreground">{metric === "fps_avg" ? cell(r.fps_max, " high") : cell(r.fps_avg, " average")}</span>}
                 </span>
                 <ChevronDown aria-hidden className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")} />
               </button>
@@ -409,8 +371,8 @@ function PerformanceComparison({ stats, summary, onGroup, by, metric }: Performa
         })}
       </ol>
       <div className="space-y-1 border-t px-4 py-1.5 text-xs text-muted-foreground">
-        {rows.length > 8 && <Pager what={by === "runtime" ? "versions" : "devices"} offset={offset} total={rows.length} limit={8} onOffset={reset} />}
-        All time · {count(stats.totals.sessions, "session")}. Workloads and sample counts vary.
+        {rows.length > RANKING_SIZE && <Pager what={by === "runtime" ? "versions" : by === "engine" ? "engines" : "devices"} offset={offset} total={rows.length} limit={RANKING_SIZE} onOffset={reset} />}
+        All time · {count(stats.totals.sessions, "session")} · {count(stats.totals.faults, "fault")}. Workloads and sample counts vary.
       </div>
     </section>
   );
@@ -450,30 +412,30 @@ export function PerformanceSection({ stats, summary, sessions, onGroup, onDays }
       .map((x) => ({ key: x.v || "unknown", label: <span className="font-mono text-xs">{x.v || "unknown"}</span>, text: x.v || "unknown", values: { v: x.devices } }));
 
   return (
-    <div className="flex flex-col gap-2 short-landscape:gap-1">
+    <div className="flex min-w-0 flex-col gap-3 short-landscape:gap-1">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="flex items-center gap-2 text-sm font-medium">Analysis
-          <select className={SELECT} value={view} onChange={(e) => setView(e.target.value)}>
+          <NativeSelect className={SELECT} value={view} onChange={(e) => setView(e.target.value)}>
             <option value="compare">FPS comparison</option>
             {sessions && <option value="recent">Recent runs</option>}
             <option value="faults">Faults</option>
             <option value="thermal">Temperatures</option>
             <option value="adoption">Version adoption</option>
-          </select>
+          </NativeSelect>
         </label>
         {view === "compare" && (
           <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
             <label className="flex items-center gap-2 text-sm">
               <span className="max-md:sr-only">Group by</span>
-              <select className={SELECT} value={by} onChange={(e) => setBy(e.target.value as Dimension)}>
+              <NativeSelect className={SELECT} value={by} onChange={(e) => setBy(e.target.value as Dimension)}>
                 {Object.entries(DIMENSIONS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-              </select>
+              </NativeSelect>
             </label>
             <label className="flex items-center gap-2 text-sm">
               <span className="max-md:sr-only">Rank by</span>
-              <select className={SELECT} value={metric} onChange={(e) => setMetric(e.target.value as Metric)}>
+              <NativeSelect className={SELECT} value={metric} onChange={(e) => setMetric(e.target.value as Metric)}>
                 {Object.entries(METRICS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-              </select>
+              </NativeSelect>
             </label>
           </div>
         )}
@@ -488,7 +450,7 @@ export function PerformanceSection({ stats, summary, sessions, onGroup, onDays }
         <PerformanceComparison key={JSON.stringify([stats.device, stats.runtime, by, metric])} by={by} metric={metric} stats={stats} summary={summary} onGroup={onGroup} />
       </div>}
       {view === "faults" && (
-        <ChartCard title="Faults per phone" aside="All sessions">
+        <ChartCard title="Faults per phone" aside={count(stats.totals.faults, "fault")}>
           <BarChart series={FAULT_SERIES} rows={faultRows} unit="faults" caption="Faults per phone by type" empty="No faults recorded." />
         </ChartCard>
       )}
@@ -545,7 +507,7 @@ export function FailedPartsChart({ stats }: { stats: TelemetryStats }) {
 /* ------------------------------------------------------------------ */
 
 const SELECT =
-  "h-9 min-w-0 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30";
+  "w-auto px-2 text-sm pointer-coarse:text-sm";
 
 export function ReportFiltersBar({
   value,
@@ -592,32 +554,32 @@ export function ReportFiltersBar({
           className="pl-9"
         />
       </div>
-      <select aria-label="Report status" className={cn(SELECT, "max-sm:flex-1")}
+      <NativeSelect aria-label="Report status" className={cn(SELECT, "max-sm:flex-1")}
         value={value.state ?? ""} onChange={(e) => set({ state: (e.target.value || undefined) as ReportIssueState | undefined })}>
         {states.map(([state, label, n]) => (n !== 0 || !state || state === value.state) && (
           <option key={label} value={state ?? ""}>{label}{!value.q && n != null ? ` (${nf.format(n)})` : ""}</option>
         ))}
-      </select>
+      </NativeSelect>
       {admin ? (
         <>
-          <select aria-label="Log bundle" className={SELECT} value={value.bundle ?? ""} onChange={(e) => set({ bundle: (e.target.value || undefined) as "0" | "1" | undefined })}>
+          <NativeSelect aria-label="Log bundle" className={SELECT} value={value.bundle ?? ""} onChange={(e) => set({ bundle: (e.target.value || undefined) as "0" | "1" | undefined })}>
             <option value="">Any bundle</option>
             <option value="1">With bundle</option>
             <option value="0">No bundle</option>
-          </select>
-          <select aria-label="Attested" className={SELECT} value={value.attested ?? ""} onChange={(e) => set({ attested: (e.target.value || undefined) as "0" | "1" | undefined })}>
+          </NativeSelect>
+          <NativeSelect aria-label="Attested" className={SELECT} value={value.attested ?? ""} onChange={(e) => set({ attested: (e.target.value || undefined) as "0" | "1" | undefined })}>
             <option value="">Attested or not</option>
             <option value="1">Attested</option>
             <option value="0">Not attested</option>
-          </select>
+          </NativeSelect>
         </>
       ) : null}
-      <select aria-label="Sort" className={SELECT} value={value.sort ?? "newest"} onChange={(e) => set({ sort: e.target.value as ReportSort })}>
+      <NativeSelect aria-label="Sort" className={SELECT} value={value.sort ?? "newest"} onChange={(e) => set({ sort: e.target.value as ReportSort })}>
         <option value="newest">Newest first</option>
         <option value="oldest">Oldest first</option>
         <option value="fps">Top avg FPS</option>
         <option value="faults">Most faults</option>
-      </select>
+      </NativeSelect>
     </form>
   );
 }
@@ -649,32 +611,43 @@ function Phone({ r }: { r: Report }) {
 
 /** Keep the same row order when the columns stack on small screens. */
 export function ReportTable({ reports, admin = false }: { reports: Report[]; admin?: boolean }) {
+  const allAttested = reports.length > 0 && reports.every((r) => r.attested);
+  const attestation = allAttested && <span className="inline-flex items-center gap-1"><ShieldCheck aria-hidden className="size-3.5" />All attested</span>;
   return (
     <div className="@container overflow-hidden rounded-xl border bg-card">
+      {allAttested && <div className="flex border-b bg-muted/50 px-4 py-2 text-xs text-muted-foreground @4xl:hidden">{attestation}</div>}
       <Table aria-label="App reports" className="block table-fixed @4xl:table">
         <TableHeader className="sr-only bg-muted/50 text-xs @4xl:not-sr-only @4xl:table-header-group [&_th]:h-9 [&_th]:text-muted-foreground">
           <TableRow>
             <TableHead scope="col" className="w-32 pl-4">Status</TableHead>
-            <TableHead scope="col">Report</TableHead>
+            <TableHead scope="col">
+              <div className="flex items-center justify-between gap-2">
+                Report
+                {attestation}
+              </div>
+            </TableHead>
             <TableHead scope="col" className="w-44">Device</TableHead>
-            <TableHead scope="col" className="w-36">Runtime</TableHead>
-            <TableHead scope="col" className="w-40 pr-4 text-right">Filed</TableHead>
+            <TableHead scope="col" className="w-32">Runtime</TableHead>
+            <TableHead scope="col" className="w-28">GitHub</TableHead>
+            <TableHead scope="col" className="w-32 pr-4 text-right">Filed</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody className="block @4xl:table-row-group">
           {reports.map((r) => (
-            <TableRow key={r.id} className="group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 px-4 py-3 @4xl:table-row [&>td]:p-0 [&>td]:whitespace-normal @4xl:[&>td]:px-3 @4xl:[&>td]:py-2.5">
+            <TableRow key={r.id} className="group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 px-4 py-3 @4xl:table-row [&>td]:p-0 [&>td]:whitespace-normal @4xl:[&>td]:px-3 @4xl:[&>td]:py-2">
               <TableCell className="@4xl:pl-4!">
                 <StateBadge state={r.issue_state} />
               </TableCell>
               <TableCell className="col-span-2 row-start-2 min-w-0">
                 <Link to="/reports/$id" params={{ id: String(r.id) }}
-                  className="block leading-snug font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0 group-hover:underline group-hover:underline-offset-4">
-                  {reportTitle(r)}
+                  className="block leading-snug font-medium [overflow-wrap:anywhere] after:absolute after:inset-0 group-hover:underline group-hover:underline-offset-4">
+                  <span className="line-clamp-3 @4xl:line-clamp-2" title={r.broken_excerpt || undefined}>
+                    {r.broken_excerpt && <span className="mr-2 text-xs text-muted-foreground tabular-nums">#{r.id}</span>}{reportTitle(r)}
+                  </span>
                 </Link>
-                <div className="relative mt-1 flex w-fit flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground empty:hidden">
+                <div className="relative flex w-fit flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground [&>*]:mt-1">
                   {r.metrics && <TelemetryPills metrics={r.metrics} />}
-                  {r.attested && <span className="inline-flex items-center gap-1"><ShieldCheck aria-hidden className="size-3.5" />Attested</span>}
+                  {!allAttested && r.attested && <span className="inline-flex items-center gap-1"><ShieldCheck aria-hidden className="size-3.5" />Attested</span>}
                   {admin && r.has_bundle && (
                     <a href={`/api/reports/${r.id}/bundle`} className="inline-flex items-center gap-1 font-medium text-foreground hover:underline"
                       aria-label={`Download log bundle of report ${r.id}`}>
@@ -687,17 +660,16 @@ export function ReportTable({ reports, admin = false }: { reports: Report[]; adm
                 <span className="relative"><Phone r={r} /></span>
               </TableCell>
               <TableCell className="max-w-40 text-right text-xs tabular-nums [overflow-wrap:anywhere] @4xl:text-left @4xl:text-sm">
-                <span title={r.runtime_version}>
+                <span className="line-clamp-2" title={r.runtime_version}>
                   <span className="@4xl:sr-only">Runtime </span>{r.runtime_version ? runtimeLabel(r.runtime_version) : "Unknown"}
                 </span>
                 {r.metrics?.runtime_engine && <span className="block text-xs text-muted-foreground">{runtimeEngineLabel(r.metrics.runtime_engine)}</span>}
               </TableCell>
+              <TableCell className="col-span-2 row-start-4 text-xs @max-4xl:empty:hidden">
+                <IssueLink r={r} className="relative font-medium hover:underline" />
+              </TableCell>
               <TableCell className="col-start-2 row-start-1 text-right text-xs text-muted-foreground @4xl:pr-4!">
                 <time dateTime={r.created_at} title={formatDate(r.created_at)} suppressHydrationWarning>{relativeTime(r.created_at)}</time>
-                <div className="relative flex flex-wrap items-center justify-end gap-x-2 tabular-nums">
-                  {r.broken_excerpt && <span>#{r.id}</span>}
-                  <IssueLink r={r} className="font-medium text-foreground" />
-                </div>
               </TableCell>
             </TableRow>
           ))}

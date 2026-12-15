@@ -29,11 +29,11 @@ export const Route = createFileRoute("/reports/")({
     if (out.device) out.device = phoneGroupKey(out.device);
     if (s.tab === "reports" || s.tab === "performance" || s.tab === "sessions") out.tab = s.tab;
     const d = Number(s.days);
-    if (d === 7 || d === 90) out.days = d;
+    if (d === 30 || d === 90) out.days = d;
     return out;
   },
   loaderDeps: ({ search }) => ({
-    days: search.days ?? 30,
+    days: search.days ?? 7,
     device: search.device,
     runtime: search.runtime,
     state: search.state,
@@ -73,15 +73,15 @@ function ReportsPage() {
     const next: Record<string, unknown> = { ...search, ...patch };
     for (const k of Object.keys(next)) if (next[k] === undefined || (k !== "runtime" && next[k] === "")) delete next[k];
     if (next.tab === "overview") delete next.tab;
-    if (next.days === 30) delete next.days;
+    if (next.days === 7) delete next.days;
     void navigate({ to: "/reports", search: next as Search, resetScroll: false, replace: true });
   };
   const setGroup = (group: GroupSelection) => go({ ...group, offset: undefined });
 
   return (
-    <Tabs value={tab} onValueChange={(v) => go({ tab: v as Tab })} className="min-w-0 gap-2 short-landscape:gap-1">
+    <Tabs value={tab} onValueChange={(v) => go({ tab: v as Tab })} className="min-w-0 gap-4 short-landscape:gap-1">
       <header className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight sm:max-xl:sr-only">Reports and performance</h1>
+        <h1 className="text-xl font-semibold tracking-tight sm:max-xl:sr-only">App analytics</h1>
         <TabsList aria-label="Reports views" className={isAdmin ? "grid! h-auto! w-full grid-cols-2 rounded-xl sm:flex! sm:w-fit [&>button]:h-8" : "w-full sm:w-fit [&>button]:px-2 lg:[&>button]:px-3"}>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="performance">Performance</TabsTrigger>
@@ -90,7 +90,7 @@ function ReportsPage() {
         </TabsList>
         <GroupFilters stats={stats} value={search} onChange={setGroup} />
       </header>
-      {stats ? <ReportsKpis stats={stats} /> : <p className="text-sm text-muted-foreground">Statistics are not available right now.</p>}
+      {!stats && <p className="text-sm text-muted-foreground">Statistics are not available right now.</p>}
 
       {isAdmin && tab === "sessions" && (
         <TabsContent value="sessions">
@@ -99,7 +99,12 @@ function ReportsPage() {
           </Suspense>
         </TabsContent>
       )}
-      <TabsContent value="overview">{stats ? <OverviewCharts stats={stats} onDays={(days) => go({ days })} onGroup={setGroup} onCompare={() => go({ tab: "performance" })} /> : null}</TabsContent>
+      <TabsContent value="overview">
+        {stats && <div className="flex min-w-0 flex-col gap-3 short-landscape:gap-2">
+          <ReportsKpis stats={stats} />
+          <OverviewCharts stats={stats} onDays={(days) => go({ days })} onGroup={setGroup} onCompare={() => go({ tab: "performance" })} />
+        </div>}
+      </TabsContent>
 
       <TabsContent value="reports" className="flex flex-col gap-3">
         <ReportFiltersBar admin={isAdmin} value={search} totals={stats?.totals} onChange={(f) => go({ ...f, tab: "reports" })} />

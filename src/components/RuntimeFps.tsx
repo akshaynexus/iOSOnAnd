@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis, type MouseHandlerDataParam } from "recharts";
+import { NativeSelect } from "@/components/Field";
 import { ChartContainer, ChartTooltip } from "@/components/ui/chart";
 import type { PhoneRuntimeGroup } from "@/lib/reportGroups";
 import { runtimeLabel } from "@/lib/reportLabels";
@@ -58,10 +59,10 @@ export default function RuntimeFps({ groups }: { groups: Pair[] }) {
           <h3 className="text-base font-semibold short-landscape:sr-only">FPS by runtime</h3>
           <label className="flex min-w-0 items-center gap-2 text-sm short-landscape:flex-col short-landscape:gap-0">
             Inspect
-            <select aria-label="Inspect runtime" className="h-9 w-full min-w-0 max-w-48 rounded-md border bg-background px-2 tabular-nums"
+            <NativeSelect aria-label="Inspect runtime" className="max-w-48 px-2 text-sm tabular-nums pointer-coarse:text-sm"
               value={selected.version} onChange={(e) => setVersion(e.target.value)}>
               {data.map((d) => <option key={d.version} value={d.version}>{runtimeLabel(d.version)}</option>)}
-            </select>
+            </NativeSelect>
           </label>
         </div>
         <div role="group" aria-label="Visible devices" className="grid grid-cols-2 gap-2 px-3 pt-2 sm:grid-cols-[repeat(auto-fit,minmax(8.75rem,1fr))] short-landscape:min-w-0 short-landscape:flex-1 short-landscape:gap-1 short-landscape:px-1 short-landscape:pt-1 sm:short-landscape:grid-cols-[repeat(auto-fit,minmax(7.25rem,1fr))]">
@@ -94,8 +95,8 @@ export default function RuntimeFps({ groups }: { groups: Pair[] }) {
                   margin={{ top: 6, left: 0, right: 8, bottom: 0 }} onMouseMove={inspect} onTouchMove={inspect} onTouchStart={inspect} onClick={inspect}>
                   <CartesianGrid vertical={false} strokeDasharray="3 4" />
                   <XAxis dataKey="version" tickFormatter={(v: string) => v.length > 12 ? v.slice(0, 11) + "…" : v || "Unknown"}
-                    minTickGap={12} tickLine={false} axisLine={false} tickMargin={8} />
-                  <YAxis width={36} domain={[0, ceiling]} tickLine={false} axisLine={false} allowDecimals={false} />
+                    minTickGap={12} tick={{ fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} tickMargin={8} />
+                  <YAxis width={36} domain={[0, ceiling]} tick={{ fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} allowDecimals={false} />
                   <ReferenceLine x={selected.version} stroke="var(--muted-foreground)" strokeDasharray="3 3" />
                   <ChartTooltip isAnimationActive={false} cursor={{ fill: "var(--muted)" }} content={() => null} />
                   {visible.map((s) => (

@@ -99,7 +99,7 @@ an engine and uploads that cannot be reproduced byte for byte remain unchanged.
 
 `GET /api/telemetry/stats?days=30&device=KEY&runtime=VERSION` feeds /reports.
 Choose a phone, a runtime or both. An empty `runtime=` matches uploads missing a version.
-The 7, 30 (default) and 90 day windows apply to daily activity. Totals cover all time.
+The dashboard starts at 7 days. The API defaults to 30 days and also accepts 7 or 90. Totals cover all time.
 D1 aggregates the data before sending it to the Worker.
 
 - `groups[]` includes report and fixed counts per phone and runtime, including report-only pairs.
@@ -141,7 +141,7 @@ answers, with an empty list and a note to apply it. To force a refresh, delete t
 ### Pages
 
 - /reports uses shared device and runtime filters. Overview shows all-time totals, a daily
-  activity chart, the busiest devices, installs and global release downloads. Performance
+  activity chart, sortable device or runtime rankings and global release downloads. Performance
   compares average and highest FPS across runtimes. Rankings group by device, runtime or engine.
   Reports supports search, state and sort filters with 25 results per page.
   Recent runs and Temperatures show case, battery and SoC peaks for up to 20 uploads.
