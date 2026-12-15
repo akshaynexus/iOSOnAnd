@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { TelemetryTrends } from "../../src/components/SessionTrends";
 import RuntimeFps from '../../src/components/RuntimeFps';
-import { PerformanceSection } from '../../src/components/ReportsDashboard';
+import { PerformanceSection, ReportFiltersBar } from '../../src/components/ReportsDashboard';
 import { PHONE_KEY, RUNTIME_VERSION, GROUP_STATS_SQL, groupFilter } from '../../src/lib/reportGroups';
 import { phoneGroupKey, phoneReportLabel, runtimeLabel } from '../../src/lib/reportLabels';
 
@@ -65,6 +65,10 @@ test('performance ranks one row per phone and expands all matching runtimes inde
     summary: [],
   }));
   const all = render(null);
+  expect(all).toContain('FPS comparison');
+  expect(all).toContain('Device ranking');
+  expect(all).not.toContain('role="tablist"');
+  expect(all).not.toContain('aria-pressed');
   expect(all.match(/Galaxy S25/g)).toHaveLength(1);
   expect(all).toContain('29 sessions');
   expect(all).toContain('3 runtimes');
@@ -162,4 +166,17 @@ test('FPS charts align sparse device readings and preserve genuine zeros', () =>
   expect(html).not.toContain('0.1.11');
   expect(html.match(/Galaxy S25/g)).toHaveLength(1);
   expect(renderToStaticMarkup(createElement(RuntimeFps, { groups: [] }))).toContain('No FPS readings');
+});
+
+test('report filters and trend metrics are selects within the main view', () => {
+  const filters = renderToStaticMarkup(createElement(ReportFiltersBar, { value: { state: 'completed' }, onChange: () => {} }));
+  expect(filters).toContain('<select aria-label="Report status"');
+  expect(filters).toContain('value="completed" selected=""');
+  expect(filters).not.toContain('aria-pressed');
+  const reports = [{ id: 1, created_at: '2026-12-01T12:00:00Z', device_slug: null, device_model: 'SM-S931B', runtime_version: '1.0',
+    metrics: { temp: { case_max_c: 30 }, fps: { avg: 45 } } }];
+  const trends = renderToStaticMarkup(createElement(TelemetryTrends, { reports }));
+  expect(trends).toContain('<select');
+  expect(trends).toContain('Frame rate</option>');
+  expect(trends).not.toContain('role="tablist"');
 });

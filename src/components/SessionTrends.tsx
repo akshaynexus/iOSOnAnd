@@ -57,14 +57,12 @@ export function TelemetryTrends({ reports, label = "reports", temperatureOnly = 
   return (
     <div className="min-w-0 space-y-4">
       {!temperatureOnly && available.length > 1 && (
-        <div role="group" aria-label="Trend" className="flex flex-wrap gap-1">
-          {available.map((t) => (
-            <button key={t.title} type="button" aria-pressed={trend === t} onClick={() => setSelected(t)}
-              className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground">
-              {t.title}
-            </button>
-          ))}
-        </div>
+        <label className="flex items-center gap-2 text-sm">Metric
+          <select className="h-9 min-w-0 rounded-md border bg-background px-2" value={trend.title}
+            onChange={(e) => setSelected(available[e.target.selectedIndex])}>
+            {available.map((t) => <option key={t.title} value={t.title}>{t.title}</option>)}
+          </select>
+        </label>
       )}
       <RunPlot key={trend.title + runs[0].id + ":" + runs[runs.length - 1].id} runs={runs} trend={trend} label={label} />
     </div>

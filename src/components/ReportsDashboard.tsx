@@ -8,7 +8,6 @@ import { TelemetryTrends } from "@/components/SessionTrends";
 import { TelemetryPills } from "@/components/ReportTelemetry";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PhoneStats, Report, ReportFilters, ReportIssueState, ReportSort, StatsDays, TelemetrySession, TelemetryStats, TelemetrySummary } from "@/lib/client";
 import { phoneReportLabel, runtimeEngineLabel, runtimeLabel } from "@/lib/reportLabels";
 import { THERMAL_MIN_DEVICES, THERMAL_SENSORS, type ThermalSensor } from "@/lib/thermalPeaks";
@@ -97,17 +96,12 @@ export function ReportsKpis({ stats }: { stats: TelemetryStats }) {
   );
 }
 
-export function DaysTabs({ days, onChange }: { days: StatsDays; onChange: (d: StatsDays) => void }) {
+function DateRange({ days, onChange }: { days: StatsDays; onChange: (d: StatsDays) => void }) {
   return (
-    <Tabs value={String(days)} onValueChange={(v) => onChange(Number(v) as StatsDays)}>
-      <TabsList aria-label="Range">
-        {([7, 30, 90] as const).map((d) => (
-          <TabsTrigger key={d} value={String(d)}>
-            {d} days
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
+    <select aria-label="Date range" value={days} className={SELECT}
+      onChange={(e) => onChange(Number(e.target.value) as StatsDays)}>
+      {([7, 30, 90] as const).map((d) => <option key={d} value={d}>Last {d} days</option>)}
+    </select>
   );
 }
 
@@ -141,12 +135,8 @@ export function OverviewCharts({ stats, onDays, onGroup, onCompare }: {
   return (
     <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <section className="min-w-0 overflow-hidden rounded-xl border bg-card">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5">
-          <h3 className="text-base font-semibold">Daily activity</h3>
-          <DaysTabs days={stats.days} onChange={onDays} />
-        </header>
         <Suspense fallback={<div className="h-80 animate-pulse bg-muted" role="status" aria-label="Loading activity" />}>
-          <ReportActivity daily={stats.daily} />
+          <ReportActivity daily={stats.daily} range={<DateRange days={stats.days} onChange={onDays} />} />
         </Suspense>
       </section>
       <section className="flex min-w-0 flex-col rounded-xl border bg-card">
@@ -372,10 +362,8 @@ function Breakdown({ row, by, stats, summary, onGroup }: {
   );
 }
 
-function PerformanceComparison({ stats, summary, onGroup }: PerformanceProps) {
-  const [by, setBy] = useState<Dimension>("phone");
-  const [metric, setMetric] = useState<Metric>("fps_avg");
-  const [expanded, setExpanded] = useState<string | null>(stats.device);
+function PerformanceComparison({ stats, summary, onGroup, by, metric }: PerformanceProps & { by: Dimension; metric: Metric }) {
+  const [expanded, setExpanded] = useState<string | null>(by === "phone" ? stats.device : null);
   const [offset, setOffset] = useState(0);
   const reset = (start = 0) => { setOffset(start); setExpanded(null); };
   const missingEngine = stats.engines?.find((e) => e.runtime_engine == null)?.sessions ?? 0;
@@ -386,24 +374,7 @@ function PerformanceComparison({ stats, summary, onGroup }: PerformanceProps) {
   const max = Math.max(metric === "sessions" ? 1 : 60, ...rows.map((r) => r[metric] ?? 0));
   return (
     <section className="min-w-0 overflow-hidden rounded-[14px] border bg-card">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
-        <div className="relative flex flex-wrap items-center gap-3">
-          <h3 className="sr-only">Group by</h3>
-          <div role="group" aria-label="Group by" className="flex flex-wrap rounded-lg bg-muted p-1">
-            {(Object.keys(DIMENSIONS) as Dimension[]).map((d) => (
-              <button key={d} type="button" aria-pressed={by === d} onClick={() => { setBy(d); reset(); }}
-                className="rounded-md px-2 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs">
-                {DIMENSIONS[d]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <label className="flex items-center gap-2 text-sm">Rank by
-          <select className={SELECT} value={metric} onChange={(e) => { setMetric(e.target.value as Metric); reset(); }}>
-            {Object.entries(METRICS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-          </select>
-        </label>
-      </div>
+      <h3 className="border-b px-3 py-3 text-base font-semibold">{DIMENSIONS[by]} ranking</h3>
       {by === "engine" && missingEngine > 0 && (
         <p className="border-b bg-muted/25 px-4 py-3 text-sm text-muted-foreground">
           {nf.format(stats.totals.sessions - missingEngine)} of {count(stats.totals.sessions, "session")} recorded an engine.
@@ -455,6 +426,8 @@ interface PerformanceProps {
 
 export function PerformanceSection({ stats, summary, sessions, onGroup, onDays }: PerformanceProps) {
   const [view, setView] = useState("compare");
+  const [by, setBy] = useState<Dimension>("phone");
+  const [metric, setMetric] = useState<Metric>("fps_avg");
   const withSessions = stats.phones.filter((p) => p.sessions > 0);
   const recent = sessions?.filter((s) => s.created_at >= stats.since && s.metrics != null).slice(0, 20);
   const faultRows: BarRow[] = withSessions
@@ -477,14 +450,34 @@ export function PerformanceSection({ stats, summary, sessions, onGroup, onDays }
       .map((x) => ({ key: x.v || "unknown", label: <span className="font-mono text-xs">{x.v || "unknown"}</span>, text: x.v || "unknown", values: { v: x.devices } }));
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-1 border-b" role="group" aria-label="Performance view">
-        {Object.entries({ compare: "Compare", ...(sessions ? { recent: "Recent runs" } : {}), faults: "Faults", thermal: "Temperatures", adoption: "Version adoption" }).map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}
-            className="border-b-2 border-transparent px-2 py-1.5 text-sm sm:px-3 short-landscape:py-1 font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-foreground aria-pressed:text-foreground">
-            {label}
-          </button>
-        ))}
+    <div className="flex flex-col gap-2 short-landscape:gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="flex items-center gap-2 text-sm font-medium">Analysis
+          <select className={SELECT} value={view} onChange={(e) => setView(e.target.value)}>
+            <option value="compare">FPS comparison</option>
+            {sessions && <option value="recent">Recent runs</option>}
+            <option value="faults">Faults</option>
+            <option value="thermal">Temperatures</option>
+            <option value="adoption">Version adoption</option>
+          </select>
+        </label>
+        {view === "compare" && (
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+            <label className="flex items-center gap-2 text-sm">
+              <span className="max-md:sr-only">Group by</span>
+              <select className={SELECT} value={by} onChange={(e) => setBy(e.target.value as Dimension)}>
+                {Object.entries(DIMENSIONS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <span className="max-md:sr-only">Rank by</span>
+              <select className={SELECT} value={metric} onChange={(e) => setMetric(e.target.value as Metric)}>
+                {Object.entries(METRICS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+          </div>
+        )}
+        {(view === "recent" || view === "thermal") && onDays && <DateRange days={stats.days} onChange={onDays} />}
       </div>
       {view === "compare" && <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[minmax(0,5fr)_minmax(29rem,3fr)]">
         <section className="min-w-0 rounded-xl border bg-card">
@@ -492,7 +485,7 @@ export function PerformanceSection({ stats, summary, sessions, onGroup, onDays }
             <RuntimeFps key={JSON.stringify([stats.device, stats.runtime])} groups={stats.groups} />
           </Suspense>
         </section>
-        <PerformanceComparison key={JSON.stringify([stats.device, stats.runtime])} stats={stats} summary={summary} onGroup={onGroup} />
+        <PerformanceComparison key={JSON.stringify([stats.device, stats.runtime, by, metric])} by={by} metric={metric} stats={stats} summary={summary} onGroup={onGroup} />
       </div>}
       {view === "faults" && (
         <ChartCard title="Faults per phone" aside="All sessions">
@@ -500,13 +493,13 @@ export function PerformanceSection({ stats, summary, sessions, onGroup, onDays }
         </ChartCard>
       )}
       {view === "recent" && recent && (
-        <ChartCard title="Recent session performance" aside={onDays && <DaysTabs days={stats.days} onChange={onDays} />} footer="Each point represents one session in upload order.">
+        <ChartCard title="Recent session performance" footer="Each point represents one session in upload order.">
           {recent.length ? <TelemetryTrends reports={recent} label="sessions" /> : <p className="py-4 text-sm text-muted-foreground">No sessions in this period.</p>}
         </ChartCard>
       )}
       {view === "thermal" && (
         <>
-          {recent && <ChartCard title="Recent runs" aside={onDays && <DaysTabs days={stats.days} onChange={onDays} />}>
+          {recent && <ChartCard title="Recent runs">
             <TelemetryTrends reports={recent} label="sessions" temperatureOnly />
           </ChartCard>}
           <ThermalCharts key={JSON.stringify([stats.device, stats.runtime])} stats={stats} />
@@ -569,7 +562,7 @@ export function ReportFiltersBar({
   useEffect(() => setQ(value.q ?? ""), [value.q]);
   const set = (patch: Partial<ReportFilters>) => onChange({ ...value, q: q.trim() || undefined, ...patch, offset: undefined });
   const states = [
-    [undefined, "All", totals?.reports],
+    [undefined, "All statuses", totals?.reports],
     ["open", "Reported", totals?.reports_open],
     ["completed", "Fixed", totals?.reports_fixed],
     ["closed", "Closed", totals?.reports_closed],
@@ -578,22 +571,13 @@ export function ReportFiltersBar({
   return (
     <form
       role="search"
-      className={cn("flex flex-wrap items-center gap-2", !admin && "justify-between gap-y-3")}
+      className="flex flex-wrap items-center gap-2"
       onSubmit={(e) => {
         e.preventDefault();
         set({ q: q.trim() || undefined });
       }}
     >
-      <div className="flex w-full flex-wrap gap-1 lg:w-auto lg:mr-auto" role="group" aria-label="Report status">
-        {states.map(([state, label, n]) => (n !== 0 || !state || state === value.state) && (
-          <button key={label} type="button" aria-pressed={state === value.state} onClick={() => set({ state })}
-            className="inline-flex h-9 items-center gap-2 rounded-lg px-3 font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground">
-            {label}
-            {!value.q && n != null && <span className="text-xs tabular-nums opacity-75">{nf.format(n)}</span>}
-          </button>
-        ))}
-      </div>
-      <div className={cn("relative min-w-36 flex-1", !admin && "lg:max-w-xs")}>
+      <div className={cn("relative min-w-36 flex-1 mr-auto max-sm:basis-full", !admin && "lg:max-w-sm")}>
         <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           type="search"
@@ -608,6 +592,12 @@ export function ReportFiltersBar({
           className="pl-9"
         />
       </div>
+      <select aria-label="Report status" className={cn(SELECT, "max-sm:flex-1")}
+        value={value.state ?? ""} onChange={(e) => set({ state: (e.target.value || undefined) as ReportIssueState | undefined })}>
+        {states.map(([state, label, n]) => (n !== 0 || !state || state === value.state) && (
+          <option key={label} value={state ?? ""}>{label}{!value.q && n != null ? ` (${nf.format(n)})` : ""}</option>
+        ))}
+      </select>
       {admin ? (
         <>
           <select aria-label="Log bundle" className={SELECT} value={value.bundle ?? ""} onChange={(e) => set({ bundle: (e.target.value || undefined) as "0" | "1" | undefined })}>

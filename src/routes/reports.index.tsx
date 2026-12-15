@@ -79,7 +79,7 @@ function ReportsPage() {
   const setGroup = (group: GroupSelection) => go({ ...group, offset: undefined });
 
   return (
-    <Tabs value={tab} onValueChange={(v) => go({ tab: v as Tab })} className="min-w-0 gap-2">
+    <Tabs value={tab} onValueChange={(v) => go({ tab: v as Tab })} className="min-w-0 gap-2 short-landscape:gap-1">
       <header className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <h1 className="text-2xl font-semibold tracking-tight sm:max-xl:sr-only">Reports and performance</h1>
         <TabsList aria-label="Reports views" className={isAdmin ? "grid! h-auto! w-full grid-cols-2 rounded-xl sm:flex! sm:w-fit [&>button]:h-8" : "w-full sm:w-fit [&>button]:px-2 lg:[&>button]:px-3"}>

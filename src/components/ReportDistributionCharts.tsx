@@ -86,22 +86,27 @@ function Downloads({ downloads: dl }: { downloads: TelemetryStats["downloads"] }
           <h3 className="text-base font-semibold">Global release downloads</h3>
           <span className="text-sm tabular-nums text-muted-foreground">{dl.releases.length ? `${nf.format(dl.total)} total` : "Unavailable"}</span>
         </div>
-        <select aria-label="Release order" className="h-9 rounded-md border bg-background px-2 text-sm"
-          value={order} onChange={(e) => { setOrder(e.target.value); setOffset(0); }}>
-          <option value="top">Most downloaded</option>
-          <option value="latest">Newest first</option>
-        </select>
+        <div className="flex min-w-0 items-center gap-2">
+          <select aria-label="Asset type" className="h-9 min-w-0 rounded-md border bg-background px-2 text-sm"
+            value={kind} onChange={(e) => { setKind(e.target.value as typeof kind); setOffset(0); }}>
+            <option value="total">All assets</option>
+            {assets.map((k) => <option key={k} value={k}>{kinds[k].label}</option>)}
+          </select>
+          <select aria-label="Release order" className="h-9 min-w-0 rounded-md border bg-background px-2 text-sm"
+            value={order} onChange={(e) => { setOrder(e.target.value); setOffset(0); }}>
+            <option value="top">Most downloaded</option>
+            <option value="latest">Newest first</option>
+          </select>
+        </div>
       </header>
-      {dl.releases.length > 0 && <div role="group" aria-label="Filter downloads by asset" className="grid grid-cols-4 border-b">
+      {dl.releases.length > 0 && <dl className="flex flex-wrap gap-x-4 gap-y-1 px-4 py-2 text-xs tabular-nums">
         {assets.map((k) => (
-          <button type="button" aria-pressed={k === kind} key={k} onClick={() => { setKind(k === kind ? "total" : k); setOffset(0); }}
-            className="flex min-w-0 flex-col gap-1 border-b-2 px-2 py-1.5 text-left hover:bg-muted/40 aria-pressed:bg-muted/50 lg:flex-row lg:items-center lg:justify-between lg:px-3"
-            style={{ borderColor: k === kind ? kinds[k].color : "transparent" }}>
-            <span className="border-l-[3px] pl-1.5 text-xs text-muted-foreground" style={{ borderColor: kinds[k].color }}>{kinds[k].label}</span>
-            <span className="text-base font-semibold tabular-nums lg:text-lg">{nf.format(totals[k])}</span>
-          </button>
+          <div key={k} className="flex items-baseline gap-1.5">
+            <dt className="border-l-[3px] pl-1.5 text-muted-foreground" style={{ borderColor: kinds[k].color }}>{kinds[k].label}</dt>
+            <dd className="text-sm font-semibold">{nf.format(totals[k])}</dd>
+          </div>
         ))}
-      </div>}
+      </dl>}
       {rows.length ? (
         <div className="grid grid-cols-[minmax(0,30%)_minmax(0,1fr)_auto] gap-3 px-4 py-1.5 text-sm tabular-nums">
           <div className="min-w-0">{rows.map((r) => (
