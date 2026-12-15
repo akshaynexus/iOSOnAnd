@@ -1,5 +1,5 @@
 // /api/telemetry — opt-in session performance telemetry from the OneOS app.
-// GET ?device= (phone group key or legacy model) ?limit= (default 50, max 500) ?offset= (public):
+// GET ?device= (phone group key or legacy model) ?runtime= (release) ?limit= (default 50, max 500) ?offset= (public):
 //   -> {sessions: [TelemetrySession], summary: [TelemetrySummary], total,
 //   limit, offset, next}, newest first. A session's metrics are the public
 //   aggregates (fps avg/min/max, peak temperatures, discharge, fault counts,
@@ -25,20 +25,21 @@ import { HttpError, authInfo, isAdmin, json, paged, pageParams, readJson, requir
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { REPORT_FIELD_MAX, matchDeviceSlug, parseAttestation, parseMetrics, parseSettings } from '@/lib/reportscan';
 import { reportIpHash, verifyReportAttestation } from '@/lib/reports';
-import { DEVICE_MATCH, TELEMETRY_SELECT, checkTelemetryRate, mapTelemetry, telemetrySummary, type TelemetryRow } from '@/lib/telemetry';
+import { groupFilter } from '@/lib/reportGroups';
+import { TELEMETRY_SELECT, checkTelemetryRate, mapTelemetry, telemetrySummary, type TelemetryRow } from '@/lib/telemetry';
 
 async function handleGet({ request }: ApiCtx): Promise<Response> {
   const sp = new URL(request.url).searchParams;
   const page = pageParams(sp, 50, 500);
   const filter = sp.get('device')?.trim();
   const device = filter ? phoneGroupKey(filter) : null;
-  const where = device ? `WHERE ${DEVICE_MATCH}` : '';
-  const vals: unknown[] = device ? [device] : [];
+  const runtime = sp.get('runtime')?.trim() ?? null;
+  const { where, values: vals } = groupFilter(device, runtime);
   const { user } = await authInfo(request);
   const admin = !!user && isAdmin(user);
   const [{ rows, page: info }, summary] = await Promise.all([
     paged<TelemetryRow>(`${TELEMETRY_SELECT} ${where} ORDER BY id DESC`, `SELECT COUNT(*) AS n FROM telemetry ${where}`, vals, page),
-    telemetrySummary(device),
+    telemetrySummary(device, runtime),
   ]);
   return json({ sessions: rows.map((r) => mapTelemetry(r, admin)), summary, ...info });
 }

@@ -1,6 +1,6 @@
 // /api/reports — app reports: a OneiOS problem with an optional log bundle,
 // filed by the OneOS Android app.
-// GET ?device= (slug, or the device model of an untracked phone) ?state=
+// GET ?device= (slug, or untracked model) ?runtime= (release) ?state=
 //   (open | closed | completed | unknown, comma list; fixed = completed) ?q=
 //   (text, version, #id or issue number) ?bundle=1|0 ?attested=1|0
 //   ?sort=newest|oldest|fps|faults ?limit= (default 50, max 500) ?offset=
@@ -27,13 +27,13 @@
 //   akshaynexus/OneiOS is created with the server-held GITHUB_REPORTS_TOKEN:
 //   201 {report} when it exists, 202 {report, warning} when it does not (no
 //   token, or GitHub failed) — the report row stays with issue_state
-//   'unknown' and a later sync attaches it.
+//   'unknown' until an issue is linked.
 
 import { phoneGroupKey } from '@/lib/reportLabels';
 import { createFileRoute } from '@tanstack/react-router';
 import { queryAll, queryFirst } from '@/lib/db';
 import { HttpError, authInfo, json, nowIso, oneOf, paged, pageParams, randomTokenString, readJson, requireUser } from '@/lib/auth';
-import { DEVICE_MATCH } from '@/lib/telemetry';
+import { groupFilter } from '@/lib/reportGroups';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { MultipartError, boundaryOf, parseMultipart } from '@/lib/multipart';
 import { mediaBucket } from '@/lib/media';
@@ -81,14 +81,8 @@ const REPORT_SORTS: Record<string, string> = {
 async function handleGet({ request }: ApiCtx): Promise<Response> {
   const sp = new URL(request.url).searchParams;
   const page = pageParams(sp, 50, 500);
-  const where: string[] = [];
-  const vals: unknown[] = [];
   const device = sp.get('device')?.trim();
-  if (device) {
-    // Accept both group keys and legacy model strings.
-    where.push(DEVICE_MATCH);
-    vals.push(phoneGroupKey(device));
-  }
+  const { clauses: where, values: vals } = groupFilter(device ? phoneGroupKey(device) : null, sp.get('runtime')?.trim() ?? null);
   const state = sp.get('state')?.trim();
   if (state) {
     const list = state === 'fixed' ? ['completed'] : state.split(',').map((x) => x.trim());

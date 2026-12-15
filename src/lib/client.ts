@@ -15,6 +15,7 @@
  */
 
 import { createServerFn } from "@tanstack/react-start";
+import type { GroupOptions, PhoneRuntimeGroup } from "@/lib/reportGroups";
 import type { ThermalPeaks } from "@/lib/thermalPeaks";
 
 export type AreaState = "works" | "in-progress" | "broken" | "unknown";
@@ -1180,6 +1181,7 @@ export type ReportSort = "newest" | "oldest" | "fps" | "faults";
 /** The filters GET /api/reports takes (all optional). */
 export interface ReportFilters {
   device?: string;
+  runtime?: string;
   state?: ReportIssueState;
   q?: string;
   bundle?: "0" | "1";
@@ -1192,6 +1194,7 @@ export interface ReportFilters {
 function reportQuery(f: ReportFilters): string {
   const q = new URLSearchParams();
   if (f.device) q.set("device", f.device);
+  if (f.runtime !== undefined) q.set("runtime", f.runtime);
   if (f.state) q.set("state", f.state);
   if (f.q) q.set("q", f.q);
   if (f.bundle) q.set("bundle", f.bundle);
@@ -1220,6 +1223,7 @@ export function parseReportFilters(input: unknown): ReportFilters {
   const off = typeof v.offset === "number" ? v.offset : typeof v.offset === "string" ? Number(v.offset) : 0;
   return {
     device: s("device"),
+    runtime: typeof v.runtime === "string" ? v.runtime.trim().slice(0, 120) : undefined,
     state: state && REPORT_STATE_VALUES.includes(state) ? state : undefined,
     q: s("q", 100),
     bundle: flag("bundle"),
@@ -1284,14 +1288,13 @@ export interface TelemetrySummary {
 /** The newest telemetry sessions and per-(phone, runtime) aggregates for the /reports page (SSR loader). */
 export const loadTelemetryPage = createServerFn({ method: "GET" })
   .validator((input: unknown) => {
-    const v = (input ?? {}) as { device?: unknown };
-    return { device: typeof v.device === "string" && v.device ? v.device : undefined };
+    const { device, runtime } = parseReportFilters(input);
+    return { device, runtime };
   })
   .handler(async ({ data }): Promise<{ sessions: TelemetrySession[]; summary: TelemetrySummary[]; total: number }> => {
-    const sep = data.device ? `?device=${encodeURIComponent(data.device)}&` : "?";
     const res = await serverGet<{ sessions: TelemetrySession[]; summary: TelemetrySummary[]; total: number }>(
       import("@/routes/api/telemetry"),
-      `/api/telemetry${sep}limit=100`,
+      `/api/telemetry?${reportQuery({ ...data, limit: 100 })}`,
     );
     if (!res.ok) return { sessions: [], summary: [], total: 0 };
     return res.data;
@@ -1299,14 +1302,10 @@ export const loadTelemetryPage = createServerFn({ method: "GET" })
 
 /** One page of telemetry sessions (admins get samples and settings with their session cookie). */
 export function listTelemetry(
-  filters: { device?: string; limit?: number; offset?: number },
+  filters: { device?: string; runtime?: string; limit?: number; offset?: number },
   opts?: CallOptions,
 ): Promise<{ sessions: TelemetrySession[]; summary: TelemetrySummary[]; total: number; next: number | null }> {
-  const q = new URLSearchParams();
-  if (filters.device) q.set("device", filters.device);
-  if (filters.limit) q.set("limit", String(filters.limit));
-  if (filters.offset) q.set("offset", String(filters.offset));
-  return req(`/api/telemetry?${q}`, undefined, opts);
+  return req(`/api/telemetry?${reportQuery(filters)}`, undefined, opts);
 }
 
 export type StatsDays = 7 | 30 | 90;
@@ -1351,6 +1350,9 @@ export interface TelemetryStats {
   days: StatsDays;
   since: string;
   device: string | null;
+  runtime: string | null;
+  options: GroupOptions;
+  groups: PhoneRuntimeGroup[];
   totals: {
     installs: number;
     sessions: number;
@@ -1373,16 +1375,17 @@ export interface TelemetryStats {
   top_failed?: Array<{ part: string; count: number; devices: number; phones: string[] }>;
 }
 
-function statsQuery(f: { days?: StatsDays; device?: string }): string {
+function statsQuery(f: { days?: StatsDays; device?: string; runtime?: string }): string {
   const q = new URLSearchParams();
   if (f.days && f.days !== 30) q.set("days", String(f.days));
   if (f.device) q.set("device", f.device);
+  if (f.runtime !== undefined) q.set("runtime", f.runtime);
   const s = q.toString();
   return `/api/telemetry/stats${s ? `?${s}` : ""}`;
 }
 
 /** The dashboards from the browser (an admin session also gets top_failed). */
-export function getTelemetryStats(f: { days?: StatsDays; device?: string }, opts?: CallOptions): Promise<{ stats: TelemetryStats }> {
+export function getTelemetryStats(f: { days?: StatsDays; device?: string; runtime?: string }, opts?: CallOptions): Promise<{ stats: TelemetryStats }> {
   return req(statsQuery(f), undefined, opts);
 }
 
@@ -1391,7 +1394,8 @@ export const loadTelemetryStats = createServerFn({ method: "GET" })
   .validator((input: unknown) => {
     const v = (input ?? {}) as { days?: unknown; device?: unknown };
     const days: StatsDays = v.days === 7 || v.days === 90 ? v.days : 30;
-    return { days, device: typeof v.device === "string" && v.device ? v.device.slice(0, 120) : undefined };
+    const { device, runtime } = parseReportFilters(input);
+    return { days, device, runtime };
   })
   .handler(async ({ data }): Promise<TelemetryStats | null> => {
     const res = await serverGet<{ stats: TelemetryStats }>(import("@/routes/api/telemetry.stats"), statsQuery(data));

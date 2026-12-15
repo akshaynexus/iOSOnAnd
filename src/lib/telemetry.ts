@@ -9,9 +9,8 @@ import { HttpError } from '@/lib/auth';
 import { rateLimitsOff } from '@/lib/ratelimit';
 import { publicMetrics } from '@/lib/reports';
 import { runtimeEngine } from '@/lib/reportLabels';
-import { PHONE_KEY, RUNTIME_VERSION } from '@/lib/reportGroups';
+import { groupFilter, PHONE_KEY, RUNTIME_VERSION } from '@/lib/reportGroups';
 
-export const DEVICE_MATCH = `${PHONE_KEY} = ?`;
 export const TELEMETRY_SELECT = 'SELECT telemetry.*, (SELECT name FROM devices WHERE slug = telemetry.device_slug) AS device_name FROM telemetry';
 export const RUNTIME_ENGINE_SQL = `CASE WHEN json_extract(metrics, '$.runtime_engine') IN ('xnu', 'gunyah', 'ikernel')
                                         THEN json_extract(metrics, '$.runtime_engine') END`;
@@ -139,9 +138,8 @@ function round1(v: number | null): number | null {
  * Per (phone, runtime version) aggregates over the newest sessions, computed in
  * D1 with json_extract so no row is shipped to the Worker. Newest groups first.
  */
-export async function telemetrySummary(device: string | null, limit = 50): Promise<TelemetrySummary[]> {
-  const where = device ? `WHERE ${DEVICE_MATCH}` : '';
-  const vals: unknown[] = device ? [device, limit] : [limit];
+export async function telemetrySummary(device: string | null, runtime: string | null, limit = 50): Promise<TelemetrySummary[]> {
+  const { where, values } = groupFilter(device, runtime);
   const rows = await queryAll<Record<string, unknown>>(
     `SELECT ${PHONE_KEY} AS device_key, MAX(device_slug) AS device_slug, MAX(device_model) AS device_model,
             MAX((SELECT name FROM devices WHERE slug = telemetry.device_slug)) AS device_name,
@@ -165,7 +163,7 @@ export async function telemetrySummary(device: string | null, limit = 50): Promi
       GROUP BY device_key, release_version, runtime_engine
       ORDER BY last_at DESC, device_key, release_version, runtime_engine
       LIMIT ?`,
-    vals,
+    [...values, limit],
   );
   const num = (v: unknown): number | null => (v == null ? null : Number(v));
   return rows.map((r) => ({

@@ -4,6 +4,7 @@
 // the issue-state mapping) live in src/lib/reportscan.ts.
 
 import { queryFirst, exec } from '@/lib/db';
+import { syncLinkedIssues } from './reportIssueSync';
 import { HttpError, env, nowIso, randomTokenString, sha256Hex } from '@/lib/auth';
 import { clientIp, rateLimitsOff } from '@/lib/ratelimit';
 import { runtimeEngine } from '@/lib/reportLabels';
@@ -448,6 +449,14 @@ export async function createReportIssue(input: IssueBodyInput): Promise<IssueOut
   return { issue: { number: body.number, url: body.html_url, state: 'open' } };
 }
 
+/** Scheduled refresh for the dashboard and report lists, including reopens. */
+export async function syncReportIssues(): Promise<void> {
+  const headers = githubHeaders(githubToken());
+  await syncLinkedIssues({ queryFirst, exec }, REPORTS_REPO, (url) =>
+    fetch(url, { headers, signal: AbortSignal.timeout(15_000) }),
+  );
+}
+
 /** Fetch one issue's state (with the token when set, to avoid rate limits). */
 export async function fetchIssueState(issueNumber: number): Promise<IssueState | null> {
   const token = githubToken();
@@ -462,7 +471,8 @@ export async function fetchIssueState(issueNumber: number): Promise<IssueState |
   if (!res.ok) return null;
   try {
     const body: any = await res.json();
-    return mapIssueState(body?.state, body?.state_reason);
+    const state = mapIssueState(body?.state, body?.state_reason);
+    return body?.number === issueNumber && !body.pull_request && state !== 'unknown' ? state : null;
   } catch {
     return null;
   }
@@ -479,11 +489,16 @@ export async function syncReportIssue(r: ReportRow): Promise<ReportRow> {
   if (r.issue_number == null) return r;
   const synced = r.issue_synced_at ? Date.parse(r.issue_synced_at) : NaN;
   if (Number.isFinite(synced) && Date.now() - synced < SYNC_EVERY_MS) return r;
+  const at = nowIso();
   const state = await fetchIssueState(r.issue_number);
   if (!state) return r;
-  const at = nowIso();
-  await exec('UPDATE reports SET issue_state = ?, issue_synced_at = ?, updated_at = ? WHERE id = ?', [state, at, at, r.id]);
-  return { ...r, issue_state: state, issue_synced_at: at, updated_at: at };
+  await exec(
+    `UPDATE reports SET issue_state = ?1, issue_synced_at = ?2,
+        updated_at = CASE WHEN issue_state <> ?1 THEN ?2 ELSE updated_at END
+      WHERE id = ?3 AND issue_number = ?4 AND (issue_synced_at IS NULL OR issue_synced_at < ?2)`,
+    [state, at, r.id, r.issue_number],
+  );
+  return loadReport(String(r.id));
 }
 
 /* ------------------------------------------------------------------ */

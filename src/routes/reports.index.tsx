@@ -1,19 +1,13 @@
 // /reports (reports.index.tsx, so that /reports/$id is not nested under it):
-// the OneOS app's reports and opt-in session telemetry as a dashboard. A
-// header with KPI tiles (installs, sessions, average FPS, open
-// and fixed reports, release downloads), then three tabs:
-//   Overview     sessions, new installs and reports (by state) per day,
-//                installs per phone, downloads per release
-//   Reports      the filterable, paged report list (phone, state, search,
-//                sort); each card shows its state, telemetry pills and issue
-//   Performance  FPS and faults per phone, FPS per runtime, version adoption,
-//                expandable groups by phone, runtime and engine
+// Overview, Performance and Reports share phone and runtime filters.
+// Overview shows daily activity and the busiest pairs. Performance ranks
+// all pairs and can also compare phones, runtime versions or engines.
 // Data: GET /api/telemetry/stats (public aggregates), GET /api/reports and
 // GET /api/telemetry (summary). Read-only; the log bundles are admin-only and
-// never linked here. Search params: tab, days, device, state, q, sort, offset.
+// never linked here. Search params: tab, days, device, runtime, state, q, sort, offset.
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { RouteError, RoutePending } from "@/components/Page";
-import { DaysTabs, OverviewCharts, Pager, PerformanceSection, ReportCards, ReportFiltersBar, ReportsKpis } from "@/components/ReportsDashboard";
+import { GroupFilters, type GroupSelection, OverviewCharts, Pager, PerformanceSection, ReportCards, ReportFiltersBar, ReportsKpis } from "@/components/ReportsDashboard";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { REPORTS_PAGE, loadReportsPage, loadTelemetryPage, loadTelemetryStats, parseReportFilters, type ReportFilters, type StatsDays } from "@/lib/client";
 import { phoneGroupKey } from "@/lib/reportLabels";
@@ -39,6 +33,7 @@ export const Route = createFileRoute("/reports/")({
   loaderDeps: ({ search }) => ({
     days: search.days ?? 30,
     device: search.device,
+    runtime: search.runtime,
     state: search.state,
     q: search.q,
     sort: search.sort,
@@ -48,8 +43,8 @@ export const Route = createFileRoute("/reports/")({
     const { days, ...filters } = deps;
     const [page, stats, telemetry] = await Promise.all([
       loadReportsPage({ data: filters }),
-      loadTelemetryStats({ data: { days, device: deps.device } }),
-      loadTelemetryPage({ data: { device: deps.device } }),
+      loadTelemetryStats({ data: { days, device: deps.device, runtime: deps.runtime } }),
+      loadTelemetryPage({ data: { device: deps.device, runtime: deps.runtime } }),
     ]);
     return { page, stats, telemetry };
   },
@@ -71,37 +66,19 @@ function ReportsPage() {
   const tab: Tab = search.tab ?? "overview";
   const go = (patch: Partial<Search>) => {
     const next: Record<string, unknown> = { ...search, ...patch };
-    for (const k of Object.keys(next)) if (next[k] === undefined || next[k] === "") delete next[k];
+    for (const k of Object.keys(next)) if (next[k] === undefined || (k !== "runtime" && next[k] === "")) delete next[k];
     if (next.tab === "overview") delete next.tab;
     if (next.days === 30) delete next.days;
     void navigate({ to: "/reports", search: next as Search, resetScroll: false, replace: true });
   };
-  const phones = stats?.phones.map((p) => ({ key: p.key, label: p.label })) ?? [];
+  const setGroup = (group: GroupSelection) => go({ ...group, offset: undefined });
 
   return (
     <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-6">
       <header className="flex flex-col gap-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0 space-y-1">
-            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Reports and performance</h1>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Phone"
-              className="h-9 max-w-[14rem] min-w-0 rounded-full border border-input bg-background px-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
-              value={search.device ?? ""}
-              onChange={(e) => go({ device: e.target.value || undefined, offset: undefined })}
-            >
-              <option value="">All phones</option>
-              {phones.map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.label}
-                </option>
-              ))}
-              {search.device && !phones.some((p) => p.key === search.device) ? <option value={search.device}>{search.device}</option> : null}
-            </select>
-            {tab === "overview" && <DaysTabs days={search.days ?? 30} onChange={(d) => go({ days: d })} />}
-          </div>
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Reports and performance</h1>
+          <GroupFilters stats={stats} value={search} onChange={setGroup} />
         </div>
         {stats ? <ReportsKpis stats={stats} /> : <p className="text-sm text-muted-foreground">Statistics are not available right now.</p>}
       </header>
@@ -113,7 +90,7 @@ function ReportsPage() {
           <TabsTrigger value="reports">Reports</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="overview">{stats ? <OverviewCharts stats={stats} /> : null}</TabsContent>
+        <TabsContent value="overview">{stats ? <OverviewCharts stats={stats} onDays={(days) => go({ days })} onGroup={setGroup} onCompare={() => go({ tab: "performance" })} /> : null}</TabsContent>
 
         <TabsContent value="reports" className="flex flex-col gap-3">
           <ReportFiltersBar value={search} onChange={(f) => go({ ...f, tab: "reports" })} />
@@ -126,7 +103,7 @@ function ReportsPage() {
         </TabsContent>
 
         <TabsContent value="performance">
-          {stats ? <PerformanceSection stats={stats} summary={telemetry.summary} sessions={telemetry.sessions} onDays={(days) => go({ days })} onPhone={(k) => go({ device: k, offset: undefined })} /> : null}
+          {stats ? <PerformanceSection stats={stats} summary={telemetry.summary} sessions={telemetry.sessions} onDays={(days) => go({ days })} onGroup={setGroup} /> : null}
         </TabsContent>
       </Tabs>
     </div>

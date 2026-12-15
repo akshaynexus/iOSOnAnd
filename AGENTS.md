@@ -31,9 +31,23 @@ README.md describes what exists now.
 - Respect `.gitignore`. Do not add new files that hold secrets.
 - Never touch `/home/akshay/Documents/GitHub/OneiOS` (a separate checkout).
 - Never run `bun install` or `bun add` (the owner manages dependencies).
-- Agents do not `git commit` or `git push` (the owner commits).
 - A schema change is a new `migrations/NNNN_name.sql`. Do not edit a
   migration that has been applied.
+
+## Ship completed changes
+
+Unless the owner requests local work or a different release workflow, finish
+each implementation by shipping it to production. Do not wait for a separate
+deployment request.
+
+1. Run the relevant tests and `bun run typecheck`. Review the diff and commit
+   only the requested changes. Keep unrelated edits out of the release.
+2. Push the tested commit to `origin/main` without force. Verify the remote
+   commit matches the clean checkout used for deployment.
+3. Follow `docs-internal/getting-started.md` for any new migrations, then run
+   `bun run deploy` for changes to the deployed app or published content.
+4. Verify the affected pages or APIs on `https://hackios.appaiproxy.com`.
+   Report the commit and deployment result, including any unresolved blocker.
 
 ## Docs and the API description
 

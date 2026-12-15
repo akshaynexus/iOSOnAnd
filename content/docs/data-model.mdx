@@ -280,8 +280,9 @@ admin session or an admin's key. `key_id` and `key_prefix` name the API key that
 `ip_hash` is a salted hash of the caller IP for the rate limit (the raw IP is never stored).
 `issue_number`, `issue_url` and `issue_state` track the GitHub issue on
 `akshaynexus/OneiOS`: `open` (reported), `completed` (closed as completed: fixed), `closed`
-(closed otherwise) or `unknown` (no issue yet, or the last sync failed); `issue_synced_at` is
-the last refresh (at most every 10 minutes, on `GET /api/reports/{id}`).
+(closed otherwise) or `unknown` (no issue yet). The tracker checks for changes every 10 minutes
+and restores `open` for reopened issues. `issue_synced_at` records the last successful refresh
+of this report. A failed check leaves the previous state intact.
 
 ## telemetry
 

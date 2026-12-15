@@ -14,7 +14,7 @@ import { REPORTS_REPO } from '@/lib/reports';
 import { parseCachedReleases, summarizeReleases, type ReleaseDownloads } from '@/lib/releaseCounts';
 import { THERMAL_PEAKS_SQL, thermalPeaks, type ThermalPeaks } from '@/lib/thermalPeaks';
 import { phoneReportLabel, runtimeEngine } from '@/lib/reportLabels';
-import { PHONE_KEY, RUNTIME_VERSION } from '@/lib/reportGroups';
+import { GROUP_STATS_SQL, groupFilter, PHONE_KEY, RUNTIME_VERSION, type PhoneRuntimeGroup, type GroupOptions } from '@/lib/reportGroups';
 import { RUNTIME_ENGINE_SQL } from '@/lib/telemetry';
 
 export type { ReleaseDownloads };
@@ -110,6 +110,9 @@ export interface TelemetryStats {
   days: StatsDays;
   since: string;
   device: string | null;
+  runtime: string | null;
+  groups: PhoneRuntimeGroup[];
+  options: GroupOptions;
   totals: {
     installs: number;
     sessions: number;
@@ -143,9 +146,9 @@ function r1(v: unknown): number | null {
 /** The union of everything that identifies an install: telemetry rows and attested reports. */
 function eventsSql(filter: string): string {
   return `SELECT * FROM (
-      SELECT ${PHONE_KEY} AS k, device_fp, app_version, ${RUNTIME_VERSION} AS runtime_version, created_at, 1 AS is_session FROM telemetry
+      SELECT ${PHONE_KEY} AS k, device_fp, app_version, ${RUNTIME_VERSION} AS release_key, created_at, 1 AS is_session FROM telemetry
       UNION ALL
-      SELECT ${PHONE_KEY} AS k, device_fp, app_version, ${RUNTIME_VERSION} AS runtime_version, created_at, 0 AS is_session FROM reports WHERE device_fp != ''
+      SELECT ${PHONE_KEY} AS k, device_fp, app_version, ${RUNTIME_VERSION} AS release_key, created_at, 0 AS is_session FROM reports WHERE device_fp != ''
     ) ${filter}`;
 }
 
@@ -160,18 +163,15 @@ function dayList(days: number, now = Date.now()): string[] {
   return out;
 }
 
-export async function telemetryStats(opts: { days: StatsDays; device: string | null; admin: boolean }): Promise<TelemetryStats> {
-  const { days, device, admin } = opts;
+export async function telemetryStats(opts: { days: StatsDays; device: string | null; runtime: string | null; admin: boolean }): Promise<TelemetryStats> {
+  const { days, device, runtime: selectedRelease, admin } = opts;
   const range = dayList(days);
   const since = `${range[0]}T00:00:00.000Z`;
-  // Every query filters on the phone group key when one is asked for.
-  const fk = device ? 'WHERE k = ?' : '';
-  const fkAnd = device ? 'AND k = ?' : '';
-  const dv: unknown[] = device ? [device] : [];
-  const tel = `(SELECT *, ${PHONE_KEY} AS k FROM telemetry)`;
-  const rep = `(SELECT *, ${PHONE_KEY} AS k FROM reports)`;
+  const { where: fk, and: fkAnd, values: dv } = groupFilter(device, selectedRelease, true);
+  const tel = `(SELECT *, ${PHONE_KEY} AS k, ${RUNTIME_VERSION} AS release_key FROM telemetry)`;
+  const rep = `(SELECT *, ${PHONE_KEY} AS k, ${RUNTIME_VERSION} AS release_key FROM reports)`;
 
-  const [phoneTel, phoneRep, phoneInst, engineTel, runtimeTel, runtimeEv, runtimeRep, appEv, dailyTel, dailyInst, dailyRep, tot, inst, repStates, names, failed, downloads] =
+  const [phoneTel, phoneRep, phoneInst, engineTel, runtimeTel, runtimeEv, runtimeRep, appEv, dailyTel, dailyInst, dailyRep, tot, inst, repStates, names, failed, downloads, pairs] =
     await Promise.all([
       queryAll<Record<string, unknown>>(
         `SELECT k, MAX(device_slug) AS device_slug, MAX(device_model) AS device_model, COUNT(*) AS sessions,
@@ -200,16 +200,16 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
            FROM ${tel} ${fk} GROUP BY runtime_engine ORDER BY fps_avg DESC, runtime_engine`, dv,
       ),
       queryAll<Record<string, unknown>>(
-        `SELECT ${RUNTIME_VERSION} AS release_version, COUNT(*) AS sessions, AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg,
+        `SELECT release_key AS release_version, COUNT(*) AS sessions, AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg,
                 MIN(json_extract(metrics, '$.fps.min')) AS fps_min, ${THERMAL_PEAKS_SQL}, ${FAULTS_SUM} AS faults, MAX(created_at) AS last_at
            FROM ${tel} ${fk} GROUP BY release_version`,
         dv,
       ),
       queryAll<Record<string, unknown>>(
-        `SELECT runtime_version, COUNT(DISTINCT device_fp) AS devices, MAX(created_at) AS last_at FROM (${eventsSql(fk)}) GROUP BY runtime_version`,
+        `SELECT release_key AS runtime_version, COUNT(DISTINCT device_fp) AS devices, MAX(created_at) AS last_at FROM (${eventsSql(fk)}) GROUP BY release_key`,
         dv,
       ),
-      queryAll<Record<string, unknown>>(`SELECT ${RUNTIME_VERSION} AS release_version, COUNT(*) AS reports FROM ${rep} ${fk} GROUP BY release_version`, dv),
+      queryAll<Record<string, unknown>>(`SELECT release_key AS release_version, COUNT(*) AS reports FROM ${rep} ${fk} GROUP BY release_version`, dv),
       queryAll<Record<string, unknown>>(
         `SELECT app_version, COUNT(DISTINCT device_fp) AS devices, SUM(is_session) AS sessions, MAX(created_at) AS last_at
            FROM (${eventsSql(fk)}) GROUP BY app_version`,
@@ -242,14 +242,15 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
       admin
         ? queryAll<{ part: string; count: number; devices: number; phones: string }>(
             `SELECT part, COUNT(*) AS count, COUNT(DISTINCT device_fp) AS devices, GROUP_CONCAT(DISTINCT k) AS phones FROM (
-                SELECT CAST(json_extract(f.value, '$.part') AS TEXT) AS part, t.device_fp, t.k FROM ${tel} t, json_each(t.metrics, '$.failed') f
+                SELECT CAST(json_extract(f.value, '$.part') AS TEXT) AS part, t.device_fp, t.k, t.release_key FROM ${tel} t, json_each(t.metrics, '$.failed') f
                 UNION ALL
-                SELECT CAST(json_extract(f.value, '$.part') AS TEXT) AS part, r.device_fp, r.k FROM ${rep} r, json_each(r.metrics, '$.failed') f
+                SELECT CAST(json_extract(f.value, '$.part') AS TEXT) AS part, r.device_fp, r.k, r.release_key FROM ${rep} r, json_each(r.metrics, '$.failed') f
               ) WHERE part IS NOT NULL AND part != '' ${fkAnd} GROUP BY part ORDER BY count DESC, part LIMIT 25`,
             dv,
           )
         : Promise.resolve(null),
       releaseDownloads(),
+      queryAll<Omit<PhoneRuntimeGroup, 'label'> & { slug: string | null; model: string }>(GROUP_STATS_SQL),
     ]);
 
   const nameOf = new Map(names.map((d) => [d.slug, d.name]));
@@ -366,10 +367,28 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
 
   const state = (s: string) => n(repStates.find((x) => x.issue_state === s)?.n);
   const reportsTotal = repStates.reduce((s, x) => s + n(x.n), 0);
+  // Keep both pickers usable after a filter narrows the results to one pair.
+  const choices = new Map<string, string>();
+  const releases = new Set<string>();
+  const groups: PhoneRuntimeGroup[] = [];
+  for (const { slug, model, ...pair } of pairs) {
+    const label = phoneReportLabel({ device_slug: slug, device_name: nameOf.get(pair.device_key), device_model: model });
+    choices.set(pair.device_key, label);
+    releases.add(pair.runtime_version);
+    if (device && pair.device_key !== device) continue;
+    if (selectedRelease !== null && pair.runtime_version !== selectedRelease) continue;
+    groups.push({ ...pair, label, fps_avg: r1(pair.fps_avg), fps_min: r1(pair.fps_min) });
+  }
   const out: TelemetryStats = {
     days,
     since,
     device,
+    runtime: selectedRelease,
+    groups,
+    options: {
+      phones: Array.from(choices, ([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label)),
+      runtimes: [...releases].sort((a, b) => b.localeCompare(a, 'en', { numeric: true })),
+    },
     totals: {
       installs: n(inst?.installs),
       sessions: n(tot?.sessions),

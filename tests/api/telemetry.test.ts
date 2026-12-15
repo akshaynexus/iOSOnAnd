@@ -304,6 +304,26 @@ describe('session telemetry (tracker)', () => {
     expect(none.body.stats.phones).toEqual([]);
   });
 
+  test('device and runtime select the same records in statistics, summaries and session lists', async () => {
+    const query = 'device=s24-ultra&runtime=v0.1.80-test';
+    const { stats } = (await call('GET', '/api/telemetry/stats?' + query)).body;
+    const records = (await call('GET', '/api/telemetry?' + query)).body;
+    expect(stats.runtime).toBe('v0.1.80-test');
+    expect(stats.groups).toHaveLength(1);
+    expect(stats.groups[0]).toMatchObject({ device_key: 's24-ultra', runtime_version: stats.runtime, fps_avg: 58.4, sessions: records.total });
+    expect(stats.totals.sessions).toBe(records.total);
+    expect(records.summary[0].runtime_version).toBe(stats.runtime);
+    expect(stats.options.runtimes).toContain(stats.runtime);
+    const none = 'device=s24-ultra&runtime=missing-' + RUN;
+    const empty = (await call('GET', '/api/telemetry/stats?' + none, { who: admin })).body.stats;
+    expect(empty.groups).toEqual([]);
+    expect(empty.options.runtimes).toContain(stats.runtime);
+    expect(empty.totals.sessions).toBe(0);
+    expect(empty.top_failed).toEqual([]);
+    expect((await call('GET', '/api/telemetry?' + none)).body.sessions).toEqual([]);
+    expect((await call('GET', '/api/reports?' + none)).body.reports).toEqual([]);
+  });
+
   test('report list filters: state, q, bundle, attested, sort; bad values are 400', async () => {
     for (const q of ['state=open', 'state=fixed', 'state=open,completed', 'bundle=1', 'attested=0', 'sort=fps', 'sort=faults', 'sort=oldest', 'q=%25_x', 'device=s24-ultra']) {
       const r = await call('GET', `/api/reports?${q}&limit=5`);

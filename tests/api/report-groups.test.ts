@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { TelemetryTrends } from "../../src/components/SessionTrends";
 import { PerformanceSection } from '../../src/components/ReportsDashboard';
-import { PHONE_KEY, RUNTIME_VERSION } from '../../src/lib/reportGroups';
+import { PHONE_KEY, RUNTIME_VERSION, GROUP_STATS_SQL, groupFilter } from '../../src/lib/reportGroups';
 import { phoneGroupKey, phoneReportLabel, runtimeLabel } from '../../src/lib/reportLabels';
 
 test('model families and legacy filters agree with D1, without guessing unknown model names', () => {
@@ -51,20 +51,22 @@ test('aggregate the original sessions, deduplicating installs across build chang
   }
 });
 
-test('performance comparisons rank rows, paginate and switch to releases for one phone', () => {
+test('performance ranks device and runtime pairs by default and paginates all pairs', () => {
   const phones = Array.from({ length: 12 }, (_, i) => ({
     label: `Phone ${i}`, key: String(i), sessions: 4, fps_avg: i, fps_min: 0, installs: 2,
     panics: 0, kernel_faults: 0, host_faults: 0, jetsam: 0, crashes: 0,
   }));
+  const groups = phones.map((p) => ({ ...p, device_key: p.key, runtime_version: '0.1.91' }));
   const render = (device: string | null) => renderToStaticMarkup(createElement(PerformanceSection, {
-    stats: { phones, device, runtimes: [{ runtime_version: '0.1.91', sessions: 4, fps_avg: 0, fps_min: 0 }], totals: { sessions: 48 } } as any,
+    stats: { phones, device, groups: device ? groups.slice(0, 1) : groups, runtimes: [{ runtime_version: '0.1.91', sessions: 4, fps_avg: 0, fps_min: 0 }], totals: { sessions: 48 } } as any,
     summary: [],
   }));
   const all = render(null);
-  expect(all).toContain('1–8 of 12 phones');
+  expect(all).toContain('1–8 of 12 combinations');
   expect(all.indexOf('Phone 11')).toBeLessThan(all.indexOf('Phone 10'));
   expect(all).not.toContain('Phone 0');
   expect(all).not.toContain('<table');
+  expect(all).toContain('Device + runtime');
   expect(render('s25')).toContain('0.1.91');
   expect(render('s25')).toContain('0 FPS');
 });
@@ -88,4 +90,31 @@ test('recent runs include case-only sessions and compare sensor readings for the
   const single = renderToStaticMarkup(createElement(TelemetryTrends, { reports: [{...base, id: 13, metrics: { temp: { case_max_c: 42 } } }] }));
   expect(single).toContain('42 °C');
   expect(single).not.toContain('type="range"');
+});
+
+test('pair statistics combine original measurements across engines and include report-only releases', () => {
+  const db = new Database(':memory:');
+  try {
+    db.exec(`CREATE TABLE telemetry(device_slug, device_model, runtime_version, device_fp, created_at, metrics);
+      CREATE TABLE reports AS SELECT *, NULL AS issue_state FROM telemetry WHERE 0;
+      INSERT INTO telemetry VALUES
+        ('s25', 'SM-S931B', '1.0', 'a', '2026-01-01', '{"fps":{"avg":60,"min":20},"runtime_engine":"xnu"}'),
+        (NULL, 'SM-S931U', '1.0 / iOS 27', 'b', '2026-01-03', '{"fps":{"avg":0,"min":0},"runtime_engine":"gunyah"}'),
+        ('s25', 'SM-S931B', '1.0', 'a', '2026-01-02', '{"fps":{"avg":60,"min":20},"runtime_engine":"xnu"}'),
+        ('s25', 'SM-S931B', '2.0', 'a', '2026-01-05', '{"fps":{"avg":15}}'),
+        ('s26', 'SM-S942W', '1.0', 'c', '2026-01-06', '{"fps":{"avg":22}}');
+      INSERT INTO reports VALUES
+        (NULL, 'SM-S931U1', '1.0 / iOS 27', 'b', '2026-01-04', '{"fps":{"avg":99}}', 'completed'),
+        ('s25', 'SM-S931B', '', '', '2026-01-08', '{}', 'open');`);
+    const pairs = db.query(GROUP_STATS_SQL).all();
+    expect(pairs).toHaveLength(4);
+    expect(pairs[0]).toMatchObject({ device_key: 's25', runtime_version: '1.0', sessions: 3, installs: 2, fps_avg: 40, fps_min: 0, reports: 1, reports_fixed: 1 });
+    expect(pairs[3]).toMatchObject({ runtime_version: '', sessions: 0, installs: 0, reports: 1, reports_fixed: 0, fps_avg: null });
+    for (const [device, release, n] of [['s25', '1.0', 3], [null, '1.0', 4], ['s25', null, 4], ['s25', '', 0]] as const) {
+      const { where, values } = groupFilter(device, release);
+      expect(db.query(`SELECT COUNT(*) AS n FROM telemetry ${where}`).get(...values)).toEqual({ n });
+    }
+  } finally {
+    db.close();
+  }
 });

@@ -20,8 +20,8 @@
 >   everything (1.4.5 latest, `~/.bun/bin`), UI built under the
 >   **unslop-ui** skill (`~/.agents/skills/unslop-ui`, installed via
 >   `npx skills`). Build runs in waves: scaffold first, then parallel
->   backend / UI / CLI-docs agents on disjoint file scopes, no commits by
->   agents (owner commits).
+>   backend / UI / CLI-docs agents on disjoint file scopes. Follow AGENTS.md
+>   for the current release workflow.
 
 ## 0. Goal
 

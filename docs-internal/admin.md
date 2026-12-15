@@ -55,9 +55,12 @@ What it changes:
   a sync only refreshes the state of a report that already has an issue — attaching a missing
   issue to a stored report is a manual `UPDATE reports SET issue_number = …, issue_url = …,
   issue_state = 'open', issue_synced_at = <now>` until a retry endpoint exists.
-- `GET /api/reports/{id}` refreshes `issue_state` at most every 10 minutes (using the token when
-  set, so the anonymous rate limit is not burned). Closed with `state_reason: completed` maps to
-  `completed` — the reported -> fixed signal on the tracker.
+- The Worker checks GitHub every 10 minutes. Its first run checks historical issues too.
+  Later runs fetch changes since the last successful pass, recorded in `github_cache` under
+  `issues:akshaynexus/OneiOS`. Failed pages retry on the next run. The sync matches by issue
+  number regardless of label and ignores pull requests. It reuses the existing token when set.
+- Closing as completed marks every linked report Fixed. Other closures show Closed.
+  Reopening restores Reported. A detail read also refreshes a link older than 10 minutes.
 - Rotate: put a new token the same way; the old one stops working on GitHub's expiry date.
 
 The log bundles go to the R2 bucket `iosonand-media` under the key prefix `reports/`. That prefix
@@ -85,9 +88,13 @@ tracker does not know, the device model the app sent.
 
 ## Reports dashboards (`GET /api/telemetry/stats`)
 
-`GET /api/telemetry/stats?days=7|30|90&device=KEY` (public; default 30 days) feeds /reports and
-the admin panel. Everything is computed in D1 (GROUP BY, `json_extract`, `json_each`); no
-telemetry or report row goes to the Worker. It returns:
+`GET /api/telemetry/stats?days=30&device=KEY&runtime=VERSION` feeds /reports and the admin panel.
+Choose a phone, a runtime or both. An empty `runtime=` matches uploads missing a version.
+The 7, 30 (default) and 90 day windows apply to daily activity. Totals cover all time.
+D1 aggregates the data before sending it to the Worker.
+
+- `groups[]` includes report and fixed counts per phone and runtime, including report-only pairs.
+  `options` lists all phones and versions for the two filters. Downloads are global.
 
 - `totals`: installs (distinct anonymous `device_fp` across telemetry rows and attested reports),
   sessions, phones, average FPS, faults, reports by state, release downloads.
@@ -124,15 +131,15 @@ answers, with an empty list and a note to apply it. To force a refresh, delete t
 
 ### Pages
 
-- /reports: KPI tiles (installs, sessions, average FPS, open and fixed reports, downloads), a
-  phone picker and the 7/30/90-day range, then the tabs Overview (sessions, new installs and
-  reports per day, installs per phone, downloads per release), Reports (search, phone, state and
-  sort filters, 25 per page) and Performance (rank phones, runtime releases or engines by FPS or session
-  count, expand a row for the breakdown, and view up to 20 recent sessions in upload order).
+- /reports uses shared device and runtime filters. Overview shows all-time totals, a daily
+  activity chart for sessions, new installs or reports, and the five most active combinations.
+  Installs by device and global release downloads expand separately. Performance defaults to
+  device and runtime pairs. It also ranks individual phones, runtimes or engines.
+  Reports supports search, state and sort filters with 25 results per page.
   Recent runs and Temperatures show case, battery and SoC peaks for up to 20 uploads.
   Toggle sensors or inspect an upload with the pointer, touch or the keyboard slider.
   Gaps indicate missing readings. A run needs no FPS reading to appear.
-  Device and engine comparisons aggregate uploaded sessions for the selected phone filter.
+  Device and engine comparisons aggregate uploaded sessions for the selected device and runtime.
   The date control bounds daily charts and the recent session trend. The route file is
   `src/routes/reports.index.tsx` so that /reports/{id} is its own page, not a child of the list.
 - /reports/{id}: a header card (state, attestation, issue link, phone, versions), session
@@ -142,7 +149,7 @@ answers, with an empty list and a note to apply it. To force a refresh, delete t
   60/90/120 FPS guide counts sampled readings below the selected value; the count is independent
   of the full-session minimum and average. Public report details show aggregate telemetry.
 - Admin panel (/profile, Admin tab), "App reports and telemetry": the same KPI tiles and range,
-  tabs Overview (the most common failed parts, then the charts), Reports (filters for phone, state,
+  tabs Overview (charts and the most common failed parts), Reports (filters for phone, state,
   bundle, attestation and text; sortable by date, FPS and faults; 20 per page; one-click bundle
   download and issue link), Sessions (expand a session for its full build, samples,
   failed parts and settings, 20 per page) and Performance.

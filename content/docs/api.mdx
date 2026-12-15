@@ -134,10 +134,10 @@ See [Uploads](/docs/uploads).
 ## Reports
 
 The OneOS Android app files OneiOS problem reports with log bundles here; the tracker stores the
-bundle privately, opens a GitHub issue on `akshaynexus/OneiOS` with a server-held token and
-tracks it: `issue_state` goes `open` (reported) -> `completed` (the issue was closed as
-completed) — the reported -> fixed signal. Reading report metadata is public; the bundles are
-admin-downloadable only and are never linked anywhere.
+bundle privately and opens a GitHub issue on `akshaynexus/OneiOS`. The tracker checks for
+changes every 10 minutes. Closing an issue as completed sets `issue_state` to `completed`
+(Fixed). Other closures show `closed`. Reopening restores `open` (Reported). Report metadata
+is public. Only admins can download bundles.
 
 ```sh
 curl "$BASE/api/reports?device=s24-ultra"                # metadata, newest first, no bundles
@@ -179,7 +179,7 @@ The server decompresses and scans the bundle for surviving identifiers — Luhn-
 categories when one is found (the value is never echoed): redact first. Rate limit: 200 reports per
 key per 24 h and 3 per IP per hour (429 with `Retry-After`). The answer is 201 with the report when
 the GitHub issue was created, 202 with a `warning` when it was not (the report is stored with
-`issue_state: "unknown"` and a later sync attaches it).
+`issue_state: "unknown"` until an issue is linked).
 
 Use `phones[].key` from `GET /api/telemetry/stats` as the `device` filter for reports, sessions
 and stats. A tracked slug takes precedence. For unlinked uploads the tracker groups known regional
@@ -189,9 +189,18 @@ build suffix from other model keys. Older links with the full model string still
 `GET /api/telemetry` returns the 50 most recently active groups in `summary`. Each group has a
 `device_key`, a recorded engine (or null) and a runtime release. Summaries and stats group runtime
 versions without appended iOS and kernel details. Individual records keep the original strings.
-The Performance view ranks phones, runtime releases or engines by average FPS, minimum FPS or
+The `runtime` filter accepts an exact release such as `0.1.91` on reports, sessions and stats.
+Combine it with `device` for a single pairing. Omit it for all releases or pass `runtime=` for
+uploads with no recorded version. The stats response includes all matching pairs in `groups[]`,
+even when a pair has only reports. Each pair counts distinct installs across both sources,
+all reports and the subset marked fixed (`reports_fixed`).
+Only sessions contribute to FPS and faults. The available `options.phones`, `options.runtimes`
+and release downloads remain global when filters change.
+
+Overview shows the most active pairs and daily activity for the selected filters.
+Performance ranks pairs, phones, runtime releases or engines by average FPS, minimum FPS or
 session count. Expand a row to compare the underlying groups. The date range applies to daily
-charts and recent runs. Rankings use all sessions matching the device filter.
+charts and recent runs. Rankings use all sessions matching the device and runtime filters.
 The peak temperature chart uses `temp.case_max_c`, `temp.battery_max_c` and `temp.soc_max_c`
 from each session. A gap means that the session did not report that reading.
 
@@ -204,6 +213,7 @@ single report is `[]` unless you are an admin.
 curl "$BASE/api/reports?state=open&sort=faults&limit=20"
 curl "$BASE/api/telemetry/stats?days=90"                 # the /reports dashboards
 curl "$BASE/api/telemetry/stats?device=s24-ultra"        # one phone
+curl "$BASE/api/telemetry/stats?device=s25&runtime=0.1.91"
 ```
 
 `GET /api/telemetry/stats` (`days` 7, 30 or 90; optional `device`) returns the aggregates the

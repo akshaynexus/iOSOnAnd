@@ -1,9 +1,9 @@
 // /api/telemetry/stats — the aggregates behind /reports and the admin reports
 // panel. GET ?days=7|30|90 (default 30) ?device= (a phone group key: the
-// tracked slug, recognized family or model without Android build) (public):
+// tracked slug, recognized family or model without Android build) ?runtime= (release):
 //   -> {stats: TelemetryStats}: totals (installs = distinct anonymous devices
 //   across telemetry and attested reports, sessions, phones, average FPS,
-//   faults, reports by state, release downloads), phones[] (installs,
+//   faults, reports by state, release downloads), groups[] per phone and runtime, phones[] (installs,
 //   sessions, reports, FPS avg/min, thermal peaks, faults per type), runtimes[] and apps[]
 //   (distinct devices per version, sessions, FPS, faults), daily[] over the
 //   range (sessions, new installs, reports by state) and downloads (the
@@ -25,7 +25,7 @@ async function handleGet({ request }: ApiCtx): Promise<Response> {
   const device = sp.get('device')?.trim().slice(0, 120) || null;
   const { user } = await authInfo(request);
   const admin = !!user && isAdmin(user);
-  return json({ stats: await telemetryStats({ days, device: device ? phoneGroupKey(device) : null, admin }) });
+  return json({ stats: await telemetryStats({ days, device: device ? phoneGroupKey(device) : null, runtime: sp.get('runtime')?.trim() ?? null, admin }) });
 }
 
 export const Route = createFileRoute('/api/telemetry/stats')({

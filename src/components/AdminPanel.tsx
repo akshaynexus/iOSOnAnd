@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/components/auth";
 import { TelemetryCard } from "@/components/ReportTelemetry";
-import { DaysTabs, FailedPartsChart, OverviewCharts, Pager, PerformanceSection, ReportFiltersBar, ReportsKpis, ReportsTable } from "@/components/ReportsDashboard";
+import { GroupFilters, type GroupSelection, FailedPartsChart, OverviewCharts, Pager, PerformanceSection, ReportFiltersBar, ReportsKpis, ReportsTable } from "@/components/ReportsDashboard";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PrimaryAction } from "@/components/common";
 import { phoneReportLabel, runtimeEngineLabel, runtimeLabel } from "@/lib/reportLabels";
@@ -441,13 +441,13 @@ function AdminReportsPanel() {
 
   useEffect(() => {
     let live = true;
-    getTelemetryStats({ days, device: filters.device })
+    getTelemetryStats({ days, device: filters.device, runtime: filters.runtime })
       .then((r) => live && setStats(r.stats))
       .catch(() => live && setStats(null));
     return () => {
       live = false;
     };
-  }, [days, filters.device]);
+  }, [days, filters.device, filters.runtime]);
   useEffect(() => {
     let live = true;
     setReports(null);
@@ -462,7 +462,7 @@ function AdminReportsPanel() {
     let live = true;
     setSessions(null);
     if (!sessionOffset) setRecent([]);
-    listTelemetry({ device: filters.device, limit: ADMIN_SESSIONS_PAGE, offset: sessionOffset })
+    listTelemetry({ device: filters.device, runtime: filters.runtime, limit: ADMIN_SESSIONS_PAGE, offset: sessionOffset })
       .then((r) => {
         if (!live) return;
         setSessions(r);
@@ -473,18 +473,17 @@ function AdminReportsPanel() {
     return () => {
       live = false;
     };
-  }, [filters.device, sessionOffset]);
+  }, [filters.device, filters.runtime, sessionOffset]);
 
-  const phones = stats?.phones.map((p) => ({ key: p.key, label: p.label })) ?? [];
-  const setDevice = (device: string | undefined) => {
-    setFilters((f) => ({ ...f, device, offset: undefined }));
+  const setGroup = (group: GroupSelection) => {
+    setFilters((f) => ({ ...f, ...group, offset: undefined }));
     setSessionOffset(0);
   };
 
   return (
     <Panel
       title="App reports and telemetry"
-      actions={tab === "overview" ? <DaysTabs days={days} onChange={setDays} /> : undefined}
+      actions={<GroupFilters stats={stats} value={filters} onChange={setGroup} />}
     >
       {stats === undefined ? <Skeleton className="h-24" label="Loading statistics" /> : stats ? <ReportsKpis stats={stats} /> : <Empty>Statistics are not available.</Empty>}
       <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="gap-4">
@@ -499,25 +498,19 @@ function AdminReportsPanel() {
             </TabsTrigger>
             <TabsTrigger value="performance">Performance</TabsTrigger>
           </TabsList>
-          {filters.device ? (
-            <button type="button" onClick={() => setDevice(undefined)} className={CHIP}>
-              {phones.find((p) => p.key === filters.device)?.label ?? filters.device} <span aria-hidden className="ml-1.5">×</span>
-              <span className="sr-only">Show all phones</span>
-            </button>
-          ) : null}
         </div>
 
         <TabsContent value="overview" className="flex flex-col gap-4">
           {stats ? (
             <>
+              <OverviewCharts stats={stats} onDays={setDays} onGroup={setGroup} onCompare={() => setTab("performance")} />
               <FailedPartsChart stats={stats} />
-              <OverviewCharts stats={stats} />
             </>
           ) : null}
         </TabsContent>
 
         <TabsContent value="reports" className="flex flex-col gap-3">
-          <ReportFiltersBar value={filters} phones={phones} admin onChange={(f) => { setFilters(f); setSessionOffset(0); }} />
+          <ReportFiltersBar value={filters} admin onChange={(f) => { setFilters(f); setSessionOffset(0); }} />
           {reports === null ? (
             <Skeleton className="h-40" label="Loading app reports" />
           ) : reports.reports.length === 0 ? (
@@ -531,19 +524,6 @@ function AdminReportsPanel() {
         </TabsContent>
 
         <TabsContent value="sessions" className="flex flex-col gap-3">
-          <select
-            aria-label="Phone"
-            className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm sm:w-64"
-            value={filters.device ?? ""}
-            onChange={(e) => setDevice(e.target.value || undefined)}
-          >
-            <option value="">All phones</option>
-            {phones.map((p) => (
-              <option key={p.key} value={p.key}>
-                {p.label}
-              </option>
-            ))}
-          </select>
           {sessions === null ? (
             <Skeleton className="h-40" label="Loading sessions" />
           ) : sessions.sessions.length === 0 ? (
@@ -555,7 +535,7 @@ function AdminReportsPanel() {
         </TabsContent>
 
         <TabsContent value="performance">
-          {stats ? <PerformanceSection stats={stats} summary={sessions?.summary ?? []} sessions={recent} onDays={setDays} onPhone={setDevice} /> : null}
+          {stats ? <PerformanceSection stats={stats} summary={sessions?.summary ?? []} sessions={recent} onDays={setDays} onGroup={setGroup} /> : null}
         </TabsContent>
       </Tabs>
       <Link to="/reports" className="w-fit text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
