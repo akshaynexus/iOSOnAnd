@@ -3,6 +3,7 @@ import { Database } from 'bun:sqlite';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { TelemetryTrends } from "../../src/components/SessionTrends";
+import RuntimeFps from '../../src/components/RuntimeFps';
 import { PerformanceSection } from '../../src/components/ReportsDashboard';
 import { PHONE_KEY, RUNTIME_VERSION, GROUP_STATS_SQL, groupFilter } from '../../src/lib/reportGroups';
 import { phoneGroupKey, phoneReportLabel, runtimeLabel } from '../../src/lib/reportLabels';
@@ -121,18 +122,20 @@ test('pair statistics combine original measurements across engines and include r
     db.exec(`CREATE TABLE telemetry(device_slug, device_model, runtime_version, device_fp, created_at, metrics);
       CREATE TABLE reports AS SELECT *, NULL AS issue_state FROM telemetry WHERE 0;
       INSERT INTO telemetry VALUES
-        ('s25', 'SM-S931B', '1.0', 'a', '2026-01-01', '{"fps":{"avg":60,"min":20},"runtime_engine":"xnu"}'),
-        (NULL, 'SM-S931U', '1.0 / iOS 27', 'b', '2026-01-03', '{"fps":{"avg":0,"min":0},"runtime_engine":"gunyah"}'),
+        ('s25', 'SM-S931B', '1.0', 'a', '2026-01-01', '{"fps":{"avg":60,"min":20,"max":92.5},"runtime_engine":"xnu"}'),
+        (NULL, 'SM-S931U', '1.0 / iOS 27', 'b', '2026-01-03', '{"fps":{"avg":0,"min":0,"max":0},"runtime_engine":"gunyah"}'),
         ('s25', 'SM-S931B', '1.0', 'a', '2026-01-02', '{"fps":{"avg":60,"min":20},"runtime_engine":"xnu"}'),
-        ('s25', 'SM-S931B', '2.0', 'a', '2026-01-05', '{"fps":{"avg":15}}'),
-        ('s26', 'SM-S942W', '1.0', 'c', '2026-01-06', '{"fps":{"avg":22}}');
+        ('s25', 'SM-S931B', '2.0', 'a', '2026-01-05', '{"fps":{"avg":15,"max":"bad"}}'),
+        ('s26', 'SM-S942W', '1.0', 'c', '2026-01-06', '{"fps":{"avg":0,"max":0}}');
       INSERT INTO reports VALUES
-        (NULL, 'SM-S931U1', '1.0 / iOS 27', 'b', '2026-01-04', '{"fps":{"avg":99}}', 'completed'),
+        (NULL, 'SM-S931U1', '1.0 / iOS 27', 'b', '2026-01-04', '{"fps":{"avg":99,"max":200}}', 'completed'),
         ('s25', 'SM-S931B', '', '', '2026-01-08', '{}', 'open');`);
     const pairs = db.query(GROUP_STATS_SQL).all();
     expect(pairs).toHaveLength(4);
-    expect(pairs[0]).toMatchObject({ device_key: 's25', runtime_version: '1.0', sessions: 3, installs: 2, fps_avg: 40, fps_min: 0, reports: 1, reports_fixed: 1 });
-    expect(pairs[3]).toMatchObject({ runtime_version: '', sessions: 0, installs: 0, reports: 1, reports_fixed: 0, fps_avg: null });
+    expect(pairs[0]).toMatchObject({ device_key: 's25', runtime_version: '1.0', sessions: 3, installs: 2, fps_avg: 40, fps_min: 0, fps_max: 92.5, reports: 1, reports_fixed: 1 });
+    expect(pairs[3]).toMatchObject({ runtime_version: '', sessions: 0, installs: 0, reports: 1, reports_fixed: 0, fps_avg: null, fps_max: null });
+    expect(pairs.find((p: any) => p.device_key === 's26')).toMatchObject({ fps_max: 0 });
+    expect(pairs.find((p: any) => p.runtime_version === '2.0')).toMatchObject({ fps_max: null });
     for (const [device, release, n] of [['s25', '1.0', 3], [null, '1.0', 4], ['s25', null, 4], ['s25', '', 0]] as const) {
       const { where, values } = groupFilter(device, release);
       expect(db.query(`SELECT COUNT(*) AS n FROM telemetry ${where}`).get(...values)).toEqual({ n });
@@ -140,4 +143,23 @@ test('pair statistics combine original measurements across engines and include r
   } finally {
     db.close();
   }
+});
+
+test('FPS charts align sparse device readings and preserve genuine zeros', () => {
+  const base = { device_key: 's25', label: 'Galaxy S25', runtime_version: '0.1.10', sessions: 1,
+    installs: 1, reports: 0, reports_fixed: 0, fps_avg: 0, fps_min: 0, fps_max: 120.2, faults: 0, last_at: '' };
+  const html = renderToStaticMarkup(createElement(RuntimeFps, { groups: [
+    base,
+    { ...base, device_key: 's26', label: 'Galaxy S26', runtime_version: '0.1.9' },
+    { ...base, runtime_version: '0.1.9', fps_max: null },
+    { ...base, runtime_version: '0.1.11', sessions: 0, reports: 1, fps_avg: null, fps_max: null },
+  ] }));
+  expect(html).toContain('Average FPS');
+  expect(html).toContain('Highest FPS');
+  expect(html).toContain('120.2');
+  expect(html).toContain('No reading');
+  expect(html.indexOf('0.1.9')).toBeLessThan(html.indexOf('0.1.10'));
+  expect(html).not.toContain('0.1.11');
+  expect(html.match(/Galaxy S25/g)).toHaveLength(1);
+  expect(renderToStaticMarkup(createElement(RuntimeFps, { groups: [] }))).toContain('No FPS readings');
 });

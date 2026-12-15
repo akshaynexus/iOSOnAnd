@@ -233,6 +233,7 @@ describe('session telemetry (tracker)', () => {
     expect(group.runtime_engine).toBe('ikernel');
     expect(group.sessions).toBeGreaterThanOrEqual(1);
     expect(group.fps_avg).toBe(58.4);
+    expect(group.fps_max).toBe(60);
     expect(group.kernel_faults).toBeGreaterThanOrEqual(1);
     expect(group.host_faults).toBe(3);
 
@@ -310,13 +311,17 @@ describe('session telemetry (tracker)', () => {
     const records = (await call('GET', '/api/telemetry?' + query)).body;
     expect(stats.runtime).toBe('v0.1.80-test');
     expect(stats.groups).toHaveLength(1);
-    expect(stats.groups[0]).toMatchObject({ device_key: 's24-ultra', runtime_version: stats.runtime, fps_avg: 58.4, sessions: records.total });
+    expect(stats.groups[0]).toMatchObject({ device_key: 's24-ultra', runtime_version: stats.runtime, fps_avg: 58.4, fps_max: 60, sessions: records.total });
+    for (const item of [stats.totals, stats.phones[0], stats.runtimes[0], stats.engines[0]]) {
+      expect(item.fps_max).toBe(60);
+    }
     expect(stats.totals.sessions).toBe(records.total);
     expect(records.summary[0].runtime_version).toBe(stats.runtime);
     expect(stats.options.runtimes).toContain(stats.runtime);
     const none = 'device=s24-ultra&runtime=missing-' + RUN;
     const empty = (await call('GET', '/api/telemetry/stats?' + none, { who: admin })).body.stats;
     expect(empty.groups).toEqual([]);
+    expect(empty.totals.fps_max).toBeNull();
     expect(empty.options.runtimes).toContain(stats.runtime);
     expect(empty.totals.sessions).toBe(0);
     expect(empty.top_failed).toEqual([]);

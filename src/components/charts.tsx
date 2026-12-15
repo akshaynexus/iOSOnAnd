@@ -1,5 +1,4 @@
-// Small dependency-free charts for the reports dashboards (/reports and the
-// admin reports panel): KPI tiles, horizontal (stacked) bars and per-day
+// Small dependency-free charts for /reports: KPI tiles, horizontal (stacked) bars and per-day
 // (stacked) columns. Colours come from the site tokens: --viz-1..3 for series
 // identity (fixed order, CVD-checked) and the status tokens for report states.
 // Every chart has a visible legend when it has more than one series, value

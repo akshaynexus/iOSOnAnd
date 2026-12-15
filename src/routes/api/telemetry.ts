@@ -5,7 +5,7 @@
 //   aggregates (fps avg/min/max, peak temperatures, discharge, fault counts,
 //   worked parts); admins also get the samples, the failed lines, the config
 //   and the settings. summary groups the newest sessions per (phone, runtime
-//   version): the developer view of how each runtime build performs.
+//   version, engine), including the highest recorded FPS in each group.
 // POST application/json, login; a token needs report:write (the app's key):
 //   {metrics (JSON string or object, required, 64 KiB), attestation (required:
 //   the PoW from GET /api/reports/challenge solved over the metrics' SHA-256 by

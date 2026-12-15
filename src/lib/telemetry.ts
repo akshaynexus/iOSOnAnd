@@ -9,7 +9,7 @@ import { HttpError } from '@/lib/auth';
 import { rateLimitsOff } from '@/lib/ratelimit';
 import { publicMetrics } from '@/lib/reports';
 import { runtimeEngine } from '@/lib/reportLabels';
-import { groupFilter, PHONE_KEY, RUNTIME_VERSION } from '@/lib/reportGroups';
+import { FPS_MAX_SQL, groupFilter, PHONE_KEY, RUNTIME_VERSION } from '@/lib/reportGroups';
 
 export const TELEMETRY_SELECT = 'SELECT telemetry.*, (SELECT name FROM devices WHERE slug = telemetry.device_slug) AS device_name FROM telemetry';
 export const RUNTIME_ENGINE_SQL = `CASE WHEN json_extract(metrics, '$.runtime_engine') IN ('xnu', 'gunyah', 'ikernel')
@@ -118,6 +118,7 @@ export interface TelemetrySummary {
   devices: number;
   fps_avg: number | null;
   fps_min: number | null;
+  fps_max: number | null;
   soc_max_c: number | null;
   battery_max_c: number | null;
   discharge_avg_ma: number | null;
@@ -149,6 +150,7 @@ export async function telemetrySummary(device: string | null, runtime: string | 
             COUNT(DISTINCT device_fp) AS devices,
             AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg,
             MIN(json_extract(metrics, '$.fps.min')) AS fps_min,
+            ${FPS_MAX_SQL},
             MAX(json_extract(metrics, '$.temp.soc_max_c')) AS soc_max_c,
             MAX(json_extract(metrics, '$.temp.battery_max_c')) AS battery_max_c,
             AVG(json_extract(metrics, '$.battery.discharge_avg_ma')) AS discharge_avg_ma,
@@ -177,6 +179,7 @@ export async function telemetrySummary(device: string | null, runtime: string | 
     devices: Number(r.devices ?? 0),
     fps_avg: round1(num(r.fps_avg)),
     fps_min: round1(num(r.fps_min)),
+    fps_max: round1(num(r.fps_max)),
     soc_max_c: round1(num(r.soc_max_c)),
     battery_max_c: round1(num(r.battery_max_c)),
     discharge_avg_ma: round1(num(r.discharge_avg_ma)),

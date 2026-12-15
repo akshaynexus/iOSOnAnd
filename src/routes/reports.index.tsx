@@ -3,8 +3,9 @@
 // Overview ranks each phone once. Performance expands each phone into
 // runtime versions and can also compare releases and engines.
 // Data: GET /api/telemetry/stats (public aggregates), GET /api/reports and
-// GET /api/telemetry (summary). Read-only; the log bundles are admin-only and
-// never linked here. Search params: tab, days, device, runtime, state, q, sort, offset.
+// GET /api/telemetry (summary). Bundle links and private session details are admin-only.
+import { lazy, Suspense } from "react";
+import { useAuth } from "@/components/auth";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { RouteError, RoutePending } from "@/components/Page";
 import { GroupFilters, type GroupSelection, OverviewCharts, Pager, PerformanceSection, ReportCards, ReportFiltersBar, ReportsKpis } from "@/components/ReportsDashboard";
@@ -13,7 +14,8 @@ import { REPORTS_PAGE, loadReportsPage, loadTelemetryPage, loadTelemetryStats, p
 import { phoneGroupKey } from "@/lib/reportLabels";
 import { seo } from "@/lib/seo";
 
-type Tab = "overview" | "reports" | "performance";
+const AdminSessions = lazy(() => import("@/components/AdminSessions"));
+type Tab = "overview" | "reports" | "performance" | "sessions";
 interface Search extends ReportFilters {
   tab?: Tab;
   days?: StatsDays;
@@ -25,7 +27,7 @@ export const Route = createFileRoute("/reports/")({
     const out: Search = {};
     for (const [k, v] of Object.entries(f)) if (v !== undefined) (out as Record<string, unknown>)[k] = v;
     if (out.device) out.device = phoneGroupKey(out.device);
-    if (s.tab === "reports" || s.tab === "performance") out.tab = s.tab;
+    if (s.tab === "reports" || s.tab === "performance" || s.tab === "sessions") out.tab = s.tab;
     const d = Number(s.days);
     if (d === 7 || d === 90) out.days = d;
     return out;
@@ -35,6 +37,8 @@ export const Route = createFileRoute("/reports/")({
     device: search.device,
     runtime: search.runtime,
     state: search.state,
+    bundle: search.bundle,
+    attested: search.attested,
     q: search.q,
     sort: search.sort,
     offset: search.offset,
@@ -63,7 +67,8 @@ function ReportsPage() {
   const { page, stats, telemetry } = Route.useLoaderData();
   const search = Route.useSearch();
   const navigate = useNavigate();
-  const tab: Tab = search.tab ?? "overview";
+  const { isAdmin } = useAuth();
+  const tab: Tab = search.tab === "sessions" && !isAdmin ? "overview" : search.tab ?? "overview";
   const go = (patch: Partial<Search>) => {
     const next: Record<string, unknown> = { ...search, ...patch };
     for (const k of Object.keys(next)) if (next[k] === undefined || (k !== "runtime" && next[k] === "")) delete next[k];
@@ -74,38 +79,41 @@ function ReportsPage() {
   const setGroup = (group: GroupSelection) => go({ ...group, offset: undefined });
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-6">
-      <header className="flex flex-col gap-5">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Reports and performance</h1>
-          <GroupFilters stats={stats} value={search} onChange={setGroup} />
-        </div>
-        {stats ? <ReportsKpis stats={stats} /> : <p className="text-sm text-muted-foreground">Statistics are not available right now.</p>}
-      </header>
-
-      <Tabs value={tab} onValueChange={(v) => go({ tab: v as Tab })} className="gap-4">
-        <TabsList aria-label="Reports views" className="w-full sm:w-fit">
+    <Tabs value={tab} onValueChange={(v) => go({ tab: v as Tab })} className="min-w-0 gap-2">
+      <header className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <h1 className="text-2xl font-semibold tracking-tight sm:max-xl:sr-only">Reports and performance</h1>
+        <TabsList aria-label="Reports views" className={isAdmin ? "grid! h-auto! w-full grid-cols-2 rounded-xl sm:flex! sm:w-fit [&>button]:h-8" : "w-full sm:w-fit [&>button]:px-2 lg:[&>button]:px-3"}>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="performance">Performance</TabsTrigger>
           <TabsTrigger value="reports">Reports</TabsTrigger>
+          {isAdmin && <TabsTrigger value="sessions">Sessions</TabsTrigger>}
         </TabsList>
+        <GroupFilters stats={stats} value={search} onChange={setGroup} />
+      </header>
+      {stats ? <ReportsKpis stats={stats} /> : <p className="text-sm text-muted-foreground">Statistics are not available right now.</p>}
 
-        <TabsContent value="overview">{stats ? <OverviewCharts stats={stats} onDays={(days) => go({ days })} onGroup={setGroup} onCompare={() => go({ tab: "performance" })} /> : null}</TabsContent>
-
-        <TabsContent value="reports" className="flex flex-col gap-3">
-          <ReportFiltersBar value={search} totals={stats?.totals} onChange={(f) => go({ ...f, tab: "reports" })} />
-          {page.reports.length ? (
-            <ReportCards reports={page.reports} />
-          ) : (
-            <p className="rounded-[14px] border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">No report matches these filters.</p>
-          )}
-          <Pager offset={page.offset} total={page.total} limit={REPORTS_PAGE} what="reports" onOffset={(o) => go({ offset: o || undefined })} />
+      {isAdmin && tab === "sessions" && (
+        <TabsContent value="sessions">
+          <Suspense fallback={<p role="status">Loading sessions…</p>}>
+            <AdminSessions key={JSON.stringify([search.device, search.runtime])} device={search.device} runtime={search.runtime} />
+          </Suspense>
         </TabsContent>
+      )}
+      <TabsContent value="overview">{stats ? <OverviewCharts stats={stats} onDays={(days) => go({ days })} onGroup={setGroup} onCompare={() => go({ tab: "performance" })} /> : null}</TabsContent>
 
-        <TabsContent value="performance">
-          {stats ? <PerformanceSection stats={stats} summary={telemetry.summary} sessions={telemetry.sessions} onDays={(days) => go({ days })} onGroup={setGroup} /> : null}
-        </TabsContent>
-      </Tabs>
-    </div>
+      <TabsContent value="reports" className="@container flex flex-col gap-3">
+        <ReportFiltersBar admin={isAdmin} value={search} totals={stats?.totals} onChange={(f) => go({ ...f, tab: "reports" })} />
+        {page.reports.length ? (
+          <ReportCards admin={isAdmin} reports={page.reports} />
+        ) : (
+          <p className="rounded-[14px] border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">No report matches these filters.</p>
+        )}
+        <Pager offset={page.offset} total={page.total} limit={REPORTS_PAGE} what="reports" onOffset={(o) => go({ offset: o || undefined })} />
+      </TabsContent>
+
+      <TabsContent value="performance">
+        {stats ? <PerformanceSection stats={stats} summary={telemetry.summary} sessions={telemetry.sessions} onDays={(days) => go({ days })} onGroup={setGroup} /> : null}
+      </TabsContent>
+    </Tabs>
   );
 }

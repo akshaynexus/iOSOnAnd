@@ -30,6 +30,7 @@ export interface PhoneRuntimeGroup {
   reports_fixed: number;
   fps_avg: number | null;
   fps_min: number | null;
+  fps_max: number | null;
   faults: number;
   last_at: string;
 }
@@ -56,6 +57,11 @@ export function groupFilter(device: string | null, runtime: string | null, proje
   return { clauses, values, where: condition ? 'WHERE ' + condition : '', and: condition ? 'AND ' + condition : '' };
 }
 
+// Use the highest measured session maximum. No peak is inferred from an
+// average or a sampled chart, and a measured zero remains a valid peak.
+export const FPS_MAX_SQL = `MAX(CASE WHEN json_type(metrics, '$.fps.max') IN ('integer', 'real')
+  AND json_extract(metrics, '$.fps.max') >= 0 THEN json_extract(metrics, '$.fps.max') END) AS fps_max`;
+
 // The two event sources share a fingerprint space. Compute the install count
 // after the union, and keep report metrics out of the session measurements.
 export const GROUP_STATS_SQL = `
@@ -65,6 +71,7 @@ export const GROUP_STATS_SQL = `
          SUM(is_fixed) AS reports_fixed,
          AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg,
          MIN(json_extract(metrics, '$.fps.min')) AS fps_min,
+         ${FPS_MAX_SQL},
          SUM(COALESCE(json_extract(metrics, '$.faults.panics'), 0)
            + COALESCE(json_extract(metrics, '$.faults.kernel_faults'), 0)
            + COALESCE(json_extract(metrics, '$.faults.host_faults'), 0)

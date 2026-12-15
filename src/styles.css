@@ -7,6 +7,7 @@
 @import "fumadocs-ui/css/shadcn.css";
 @import "fumadocs-ui/css/preset.css";
 
+@custom-variant short-landscape (@media (orientation: landscape) and (max-height: 540px));
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -261,6 +262,13 @@
   padding-left: max(1rem, env(safe-area-inset-left, 0px));
   padding-right: max(1rem, env(safe-area-inset-right, 0px));
   padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px));
+}
+.reports-main {
+  --report-row: clamp(24px, 3.2vh, 36px);
+  padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+}
+@media (pointer: coarse) {
+  .reports-main { --report-row: 36px; }
 }
 /* Touch screens: the logo, menu button and menu rows are 44 px targets. PillNav
    sets its size tokens inline, so these override them with !important. */

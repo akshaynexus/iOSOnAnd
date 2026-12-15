@@ -34,23 +34,22 @@ function DeviceInstalls({ stats, select }: { stats: TelemetryStats; select: (key
   const [offset, setOffset] = useState(0);
   const phones = stats.phones.filter((p) => p.installs > 0);
   const rows = phones.slice(offset, offset + 9);
-  const height = rows.length * 36;
   return (
     <section className="flex min-w-0 flex-col rounded-xl border bg-card">
-      <header className="flex min-h-[61px] flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+      <header className="flex min-h-[49px] flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5">
         <h3 className="text-base font-semibold">Installs by device</h3>
         <span className="text-sm tabular-nums text-muted-foreground">{nf.format(stats.totals.installs)} total</span>
       </header>
       {rows.length ? (
-        <div className="grid grid-cols-[minmax(0,40%)_minmax(0,1fr)_auto] gap-3 px-4 py-3 text-sm tabular-nums">
+        <div className="grid grid-cols-[minmax(0,40%)_minmax(0,1fr)_auto] gap-3 px-4 py-1.5 text-sm tabular-nums">
           <div className="min-w-0">
             {rows.map((p) => (
               <button key={p.key} type="button" title={p.label} aria-pressed={stats.device === p.key}
                 aria-label={`${p.label}, ${p.installs} installs`} onClick={() => select(stats.device ? undefined : p.key)}
-                className="block h-9 w-full truncate text-left font-medium underline-offset-4 hover:underline">{p.label}</button>
+                className="block h-[var(--report-row)] w-full truncate text-left font-medium underline-offset-4 hover:underline">{p.label}</button>
             ))}
           </div>
-          <ChartContainer config={installs} className="min-w-0 w-full aspect-auto" style={{ height }}>
+          <ChartContainer config={installs} className="min-w-0 w-full aspect-auto" style={{ height: `calc(var(--report-row) * ${rows.length})` }}>
             <BarChart accessibilityLayer aria-label="Installs by device" layout="vertical" data={rows} margin={margin}>
               <XAxis hide type="number" domain={[0, phones[0].installs]} />
               <YAxis hide type="category" dataKey="label" />
@@ -60,10 +59,10 @@ function DeviceInstalls({ stats, select }: { stats: TelemetryStats; select: (key
                 onClick={(_, i) => select(stats.device ? undefined : rows[i].key)} />
             </BarChart>
           </ChartContainer>
-          <div>{rows.map((p) => <div key={p.key} className="flex h-9 items-center justify-end font-semibold">{nf.format(p.installs)}</div>)}</div>
+          <div>{rows.map((p) => <div key={p.key} className="flex h-[var(--report-row)] items-center justify-end font-semibold">{nf.format(p.installs)}</div>)}</div>
         </div>
       ) : <p className="p-5 text-muted-foreground">No installs recorded.</p>}
-      <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3 text-xs text-muted-foreground">
+      <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t px-4 py-1.5 text-xs text-muted-foreground">
         {stats.device ? <button type="button" className="hover:underline" onClick={() => select()}>All devices</button> : <span>All time</span>}
         <Pages label="devices" offset={offset} size={9} total={phones.length} change={setOffset} />
       </footer>
@@ -82,7 +81,7 @@ function Downloads({ downloads: dl }: { downloads: TelemetryStats["downloads"] }
   const visible = kind === "total" ? assets : [kind];
   return (
     <section className="flex min-w-0 flex-col rounded-xl border bg-card">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5">
         <div className="flex flex-wrap items-baseline gap-x-3">
           <h3 className="text-base font-semibold">Global release downloads</h3>
           <span className="text-sm tabular-nums text-muted-foreground">{dl.releases.length ? `${nf.format(dl.total)} total` : "Unavailable"}</span>
@@ -96,22 +95,22 @@ function Downloads({ downloads: dl }: { downloads: TelemetryStats["downloads"] }
       {dl.releases.length > 0 && <div role="group" aria-label="Filter downloads by asset" className="grid grid-cols-4 border-b">
         {assets.map((k) => (
           <button type="button" aria-pressed={k === kind} key={k} onClick={() => { setKind(k === kind ? "total" : k); setOffset(0); }}
-            className="flex min-w-0 flex-col gap-1 border-b-2 px-2 py-3 text-left hover:bg-muted/40 aria-pressed:bg-muted/50 sm:px-4"
+            className="flex min-w-0 flex-col gap-1 border-b-2 px-2 py-1.5 text-left hover:bg-muted/40 aria-pressed:bg-muted/50 lg:flex-row lg:items-center lg:justify-between lg:px-3"
             style={{ borderColor: k === kind ? kinds[k].color : "transparent" }}>
             <span className="border-l-[3px] pl-1.5 text-xs text-muted-foreground" style={{ borderColor: kinds[k].color }}>{kinds[k].label}</span>
-            <span className="text-base font-semibold tabular-nums sm:text-xl">{nf.format(totals[k])}</span>
+            <span className="text-base font-semibold tabular-nums lg:text-lg">{nf.format(totals[k])}</span>
           </button>
         ))}
       </div>}
       {rows.length ? (
-        <div className="grid grid-cols-[minmax(0,30%)_minmax(0,1fr)_auto] gap-3 px-4 py-3 text-sm tabular-nums">
+        <div className="grid grid-cols-[minmax(0,30%)_minmax(0,1fr)_auto] gap-3 px-4 py-1.5 text-sm tabular-nums">
           <div className="min-w-0">{rows.map((r) => (
-            <div key={r.tag} className="flex h-9 items-center">
+            <div key={r.tag} className="flex h-[var(--report-row)] items-center">
               <a href={r.url || undefined} target="_blank" rel="noopener noreferrer" title={r.tag}
                 className="truncate font-medium underline-offset-4 hover:underline">{r.tag}</a>
             </div>
           ))}</div>
-          <ChartContainer config={kinds} className="min-w-0 w-full aspect-auto" style={{ height: rows.length * 36 }}>
+          <ChartContainer config={kinds} className="min-w-0 w-full aspect-auto" style={{ height: `calc(var(--report-row) * ${rows.length})` }}>
             <BarChart accessibilityLayer aria-label="Downloads by release" layout="vertical" data={rows} margin={margin}>
               <XAxis hide type="number" domain={[0, "dataMax"]} />
               <YAxis hide type="category" dataKey="tag" />
@@ -120,10 +119,10 @@ function Downloads({ downloads: dl }: { downloads: TelemetryStats["downloads"] }
                 radius={visible.length === 1 ? 4 : 0} isAnimationActive={false} />)}
             </BarChart>
           </ChartContainer>
-          <div>{rows.map((r) => <div key={r.tag} className="flex h-9 items-center justify-end font-semibold">{nf.format(r[kind])}</div>)}</div>
+          <div>{rows.map((r) => <div key={r.tag} className="flex h-[var(--report-row)] items-center justify-end font-semibold">{nf.format(r[kind])}</div>)}</div>
         </div>
       ) : <p className="p-5 text-muted-foreground">{dl.note || "No downloads for this selection."}</p>}
-      <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3 text-xs text-muted-foreground">
+      <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t px-4 py-1.5 text-xs text-muted-foreground">
         <div className="flex flex-wrap items-center gap-2">
           <a href={`https://github.com/${dl.repo}/releases`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:underline">
             GitHub releases <ExternalLink className="size-3" aria-hidden />

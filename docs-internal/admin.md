@@ -97,7 +97,7 @@ an engine and uploads that cannot be reproduced byte for byte remain unchanged.
 
 ## Reports dashboards (`GET /api/telemetry/stats`)
 
-`GET /api/telemetry/stats?days=30&device=KEY&runtime=VERSION` feeds /reports and the admin panel.
+`GET /api/telemetry/stats?days=30&device=KEY&runtime=VERSION` feeds /reports.
 Choose a phone, a runtime or both. An empty `runtime=` matches uploads missing a version.
 The 7, 30 (default) and 90 day windows apply to daily activity. Totals cover all time.
 D1 aggregates the data before sending it to the Worker.
@@ -106,10 +106,10 @@ D1 aggregates the data before sending it to the Worker.
   `options` lists all phones and versions for the two filters. Downloads are global.
 
 - `totals`: installs (distinct anonymous `device_fp` across telemetry rows and attested reports),
-  sessions, phones, average FPS, faults, reports by state, release downloads.
+  sessions, phones, average and highest FPS, faults, reports by state, release downloads.
 - `phones[]`: per phone group (`key` = the tracked slug, else the device model the app sent, else
   `unknown`; the same value works as `?device=` here and on the report and telemetry lists):
-  installs, sessions, reports (open, fixed), FPS average and minimum, panics, kernel faults, host
+  installs, sessions, reports (open, fixed), average, minimum and highest FPS, panics, kernel faults, host
   faults, jetsam, crashes.
 - `runtimes[]` and `apps[]`: distinct devices per runtime and app version (adoption), sessions,
   reports, and FPS and faults per runtime.
@@ -141,9 +141,8 @@ answers, with an empty list and a note to apply it. To force a refresh, delete t
 ### Pages
 
 - /reports uses shared device and runtime filters. Overview shows all-time totals, a daily
-  activity chart for sessions, new installs or reports, and the five most active combinations.
-  Installs by device and global release downloads expand separately. Performance defaults to
-  device and runtime pairs. It also ranks individual phones, runtimes or engines.
+  activity chart, the busiest devices, installs and global release downloads. Performance
+  compares average and highest FPS across runtimes. Rankings group by device, runtime or engine.
   Reports supports search, state and sort filters with 25 results per page.
   Recent runs and Temperatures show case, battery and SoC peaks for up to 20 uploads.
   Toggle sensors or inspect an upload with the pointer, touch or the keyboard slider.
@@ -157,11 +156,10 @@ answers, with an empty list and a note to apply it. To force a refresh, delete t
   sample slider to compare the nearest recorded readings with their original timestamps. The
   60/90/120 FPS guide counts sampled readings below the selected value; the count is independent
   of the full-session minimum and average. Public report details show aggregate telemetry.
-- Admin panel (/profile, Admin tab), "App reports and telemetry": the same KPI tiles and range,
-  tabs Overview (charts and the most common failed parts), Reports (filters for phone, state,
-  bundle, attestation and text; sortable by date, FPS and faults; 20 per page; one-click bundle
-  download and issue link), Sessions (expand a session for its full build, samples,
-  failed parts and settings, 20 per page) and Performance.
+- Signed-in admins use /reports?tab=reports for bundle and attestation filters, one-click
+  bundle downloads and issue links. /reports?tab=sessions shows common failed parts and
+  20 sessions per page. Expand a session for its build, samples, failed parts and settings.
+  The profile Admin tab handles claims and accounts.
 
 `GET /api/reports` takes `state` (open, closed, completed, unknown, a comma list; `fixed` =
 completed), `q` (text, versions, `#id` or issue number), `bundle=1|0`, `attested=1|0` and

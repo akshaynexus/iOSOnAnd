@@ -35,16 +35,16 @@ export default function ReportActivity({ daily }: { daily: TelemetryStats["daily
       <div className="grid grid-cols-3 border-b" role="group" aria-label="Daily activity">
         {(Object.keys(metrics) as Array<keyof typeof metrics>).map((key) => (
           <button key={key} type="button" aria-pressed={metric === key} onClick={() => setMetric(key)}
-            className="flex min-w-0 flex-col gap-1 border-b-2 border-transparent px-3 py-3 text-left hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset aria-pressed:bg-muted/40 sm:px-5"
+            className="flex min-w-0 flex-col gap-1 border-b-2 border-transparent px-3 py-1.5 text-left hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset aria-pressed:bg-muted/40 lg:flex-row lg:items-center lg:justify-between lg:px-5"
             style={metric === key ? { borderColor: metrics[key].color } : undefined}>
             <span className="text-xs text-muted-foreground">{metrics[key].label}</span>
             <span className="text-xl font-semibold tabular-nums">{total(key).toLocaleString("en")}</span>
           </button>
         ))}
       </div>
-      <div className="p-4 pl-2">
-        {total(metric) === 0 ? <p className="grid h-56 place-items-center text-sm text-muted-foreground">No {metrics[metric].label.toLowerCase()} in this period.</p> :
-          <ChartContainer config={{ ...metrics, ...states }} className="aspect-auto h-56 w-full min-w-0 focus-within:ring-2">
+      <div className="p-2 pr-4">
+        {total(metric) === 0 ? <p className="grid h-[clamp(8.5rem,18vh,16rem)] place-items-center text-sm text-muted-foreground">No {metrics[metric].label.toLowerCase()} in this period.</p> :
+          <ChartContainer config={{ ...metrics, ...states }} className="aspect-auto h-[clamp(8.5rem,18vh,16rem)] w-full min-w-0 focus-within:ring-2">
             {metric === "reports" ? (
               <BarChart accessibilityLayer data={data} margin={{ top: 10, right: 8 }} aria-label="Daily reports by state">
                 {axes}

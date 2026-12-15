@@ -268,11 +268,12 @@ function SiteNav() {
   const mode = useThemeMode();
   const [searchOpen, setSearchOpen] = useState(false);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const reports = REPORTS_INDEX.test(pathname);
   useEffect(() => setSearchOpen(false), [pathname]);
 
   return (
-    <header className="site-header sticky top-0 z-40">
-      <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4">
+    <header className={cn("site-header sticky top-0 z-40", reports && "short-landscape:relative")}>
+      <div className={cn("mx-auto flex items-center gap-2 px-4", reports ? "h-14 sm:pr-6 short-landscape:h-12" : "h-16 max-w-6xl")}>
         <div className="site-nav min-w-0 flex-1">
           <PillNav
             logo={<Mark />}
@@ -322,18 +323,19 @@ function SiteNav() {
   );
 }
 
+const REPORTS_INDEX = /^\/reports\/?$/;
 /** /docs and /api-reference bring their own layout (sidebar, full width). */
 const FULL_WIDTH = /^\/(docs|api-reference)(\/|$)/;
 
 export function Page({ children }: { children: ReactNode }) {
-  const full = useRouterState({ select: (s) => FULL_WIDTH.test(s.location.pathname) });
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   return (
     <>
       <SiteNav />
-      {full ? (
+      {FULL_WIDTH.test(pathname) ? (
         <main>{children}</main>
       ) : (
-        <main className="site-main mx-auto max-w-6xl pt-6">
+        <main className={cn("site-main mx-auto", REPORTS_INDEX.test(pathname) ? "reports-main pt-2 short-landscape:pt-1" : "max-w-6xl pt-6")}>
           <LinkGithubBar />
           {children}
         </main>

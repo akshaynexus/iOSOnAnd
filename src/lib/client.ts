@@ -1273,6 +1273,7 @@ export interface TelemetrySummary {
   devices: number;
   fps_avg: number | null;
   fps_min: number | null;
+  fps_max: number | null;
   soc_max_c: number | null;
   battery_max_c: number | null;
   discharge_avg_ma: number | null;
@@ -1322,6 +1323,7 @@ export interface PhoneStats {
   reports_fixed: number;
   fps_avg: number | null;
   fps_min: number | null;
+  fps_max: number | null;
   thermal_peaks: ThermalPeaks;
   panics: number;
   kernel_faults: number;
@@ -1345,7 +1347,7 @@ export interface ReleaseDownloads {
   total: number;
 }
 
-/** GET /api/telemetry/stats: the reports dashboards (counts and averages; top_failed for admins). */
+/** GET /api/telemetry/stats: the reports dashboard (aggregates plus top_failed for admins). */
 export interface TelemetryStats {
   days: StatsDays;
   since: string;
@@ -1358,6 +1360,7 @@ export interface TelemetryStats {
     sessions: number;
     phones: number;
     fps_avg: number | null;
+    fps_max: number | null;
     faults: number;
     reports: number;
     reports_open: number;
@@ -1367,8 +1370,8 @@ export interface TelemetryStats {
     downloads: number;
   };
   phones: PhoneStats[];
-  engines?: Array<{ runtime_engine: ReportMetrics["runtime_engine"] | null; sessions: number; fps_avg: number | null; fps_min: number | null }>;
-  runtimes: Array<{ runtime_version: string; devices: number; sessions: number; reports: number; fps_avg: number | null; fps_min: number | null; thermal_peaks: ThermalPeaks; faults: number; last_at: string }>;
+  engines?: Array<{ runtime_engine: ReportMetrics["runtime_engine"] | null; sessions: number; fps_avg: number | null; fps_min: number | null; fps_max: number | null }>;
+  runtimes: Array<{ runtime_version: string; devices: number; sessions: number; reports: number; fps_avg: number | null; fps_min: number | null; fps_max: number | null; thermal_peaks: ThermalPeaks; faults: number; last_at: string }>;
   apps: Array<{ app_version: string; devices: number; sessions: number; reports: number; last_at: string }>;
   daily: Array<{ day: string; sessions: number; new_installs: number; reports_open: number; reports_fixed: number; reports_closed: number; reports_pending: number }>;
   downloads: { repo: string; releases: ReleaseDownloads[]; total: number; apk: number; runtime: number; tool: number; fetched_at: string; note?: string };

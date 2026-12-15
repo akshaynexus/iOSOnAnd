@@ -1,6 +1,5 @@
 // The admin tab of /profile: pending device claims and repo claims with
-// Approve and Reject, the app reports and telemetry dashboard
-// (AdminReportsPanel), and every account. Admins only (the API checks too).
+// Approve and Reject, and every account. Admins only (the API checks too).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -9,18 +8,11 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/components/auth";
-import { TelemetryCard } from "@/components/ReportTelemetry";
-import { GroupFilters, type GroupSelection, FailedPartsChart, OverviewCharts, Pager, PerformanceSection, ReportFiltersBar, ReportsKpis, ReportsTable } from "@/components/ReportsDashboard";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PrimaryAction } from "@/components/common";
-import { phoneReportLabel, runtimeEngineLabel, runtimeLabel } from "@/lib/reportLabels";
 import { CountUp, Skeleton } from "@/components/motion";
 import { Panel } from "@/components/ProfileParts";
 import { useAction } from "@/components/useAction";
 import {
-  getTelemetryStats,
-  listReports,
-  listTelemetry,
   listClaims,
   listDeviceNames,
   listRepoClaims,
@@ -30,12 +22,6 @@ import {
   type AdminUser,
   type Claim,
   type RepoClaim,
-  type Report,
-  type ReportFilters,
-  type StatsDays,
-  type TelemetrySession,
-  type TelemetryStats,
-  type TelemetrySummary,
 } from "@/lib/client";
 import { cn, formatDate, relativeTime } from "@/lib/utils";
 
@@ -413,188 +399,7 @@ export function AdminPanel() {
         )}
       </Panel>
 
-      <AdminReportsPanel />
-
       <Accounts users={users} phoneName={phoneName} />
     </div>
-  );
-}
-
-const ADMIN_REPORTS_PAGE = 20;
-const ADMIN_SESSIONS_PAGE = 20;
-
-/**
- * App reports and telemetry for admins: KPI tiles and charts (with the most
- * common failed parts, admin only), a filterable, sortable and paged report
- * table with one-click bundle downloads and issue links, the telemetry
- * sessions with their samples and settings, and performance comparisons.
- */
-function AdminReportsPanel() {
-  const [tab, setTab] = useState<"overview" | "reports" | "sessions" | "performance">("overview");
-  const [days, setDays] = useState<StatsDays>(30);
-  const [filters, setFilters] = useState<ReportFilters>({});
-  const [stats, setStats] = useState<TelemetryStats | null | undefined>(undefined);
-  const [reports, setReports] = useState<{ reports: Report[]; total: number } | null>(null);
-  const [sessions, setSessions] = useState<{ sessions: TelemetrySession[]; summary: TelemetrySummary[]; total: number } | null>(null);
-  const [sessionOffset, setSessionOffset] = useState(0);
-  const [recent, setRecent] = useState<TelemetrySession[]>([]);
-
-  useEffect(() => {
-    let live = true;
-    getTelemetryStats({ days, device: filters.device, runtime: filters.runtime })
-      .then((r) => live && setStats(r.stats))
-      .catch(() => live && setStats(null));
-    return () => {
-      live = false;
-    };
-  }, [days, filters.device, filters.runtime]);
-  useEffect(() => {
-    let live = true;
-    setReports(null);
-    listReports({ ...filters, limit: ADMIN_REPORTS_PAGE })
-      .then((r) => live && setReports({ reports: r.reports, total: r.total ?? r.reports.length }))
-      .catch(() => live && setReports({ reports: [], total: 0 }));
-    return () => {
-      live = false;
-    };
-  }, [filters]);
-  useEffect(() => {
-    let live = true;
-    setSessions(null);
-    if (!sessionOffset) setRecent([]);
-    listTelemetry({ device: filters.device, runtime: filters.runtime, limit: ADMIN_SESSIONS_PAGE, offset: sessionOffset })
-      .then((r) => {
-        if (!live) return;
-        setSessions(r);
-        // The charts always use the latest uploads, even on later admin pages.
-        if (!sessionOffset) setRecent(r.sessions);
-      })
-      .catch(() => live && setSessions({ sessions: [], summary: [], total: 0 }));
-    return () => {
-      live = false;
-    };
-  }, [filters.device, filters.runtime, sessionOffset]);
-
-  const setGroup = (group: GroupSelection) => {
-    setFilters((f) => ({ ...f, ...group, offset: undefined }));
-    setSessionOffset(0);
-  };
-
-  return (
-    <Panel
-      title="App reports and telemetry"
-      actions={<GroupFilters stats={stats} value={filters} onChange={setGroup} />}
-    >
-      {stats === undefined ? <Skeleton className="h-24" label="Loading statistics" /> : stats ? <ReportsKpis stats={stats} /> : <Empty>Statistics are not available.</Empty>}
-      <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <TabsList aria-label="Reports admin views" className="max-w-full overflow-x-auto">
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="reports">
-              Reports <span className="text-xs text-muted-foreground tabular-nums">{reports?.total ?? ""}</span>
-            </TabsTrigger>
-            <TabsTrigger value="sessions">
-              Sessions <span className="text-xs text-muted-foreground tabular-nums">{sessions?.total ?? ""}</span>
-            </TabsTrigger>
-            <TabsTrigger value="performance">Performance</TabsTrigger>
-          </TabsList>
-        </div>
-
-        <TabsContent value="overview" className="flex flex-col gap-4">
-          {stats ? (
-            <>
-              <OverviewCharts stats={stats} onDays={setDays} onGroup={setGroup} onCompare={() => setTab("performance")} />
-              <FailedPartsChart stats={stats} />
-            </>
-          ) : null}
-        </TabsContent>
-
-        <TabsContent value="reports" className="flex flex-col gap-3">
-          <ReportFiltersBar value={filters} admin onChange={(f) => { setFilters(f); setSessionOffset(0); }} />
-          {reports === null ? (
-            <Skeleton className="h-40" label="Loading app reports" />
-          ) : reports.reports.length === 0 ? (
-            <Empty>No report matches these filters.</Empty>
-          ) : (
-            <ReportsTable reports={reports.reports} sort={filters.sort ?? "newest"} onSort={(sort) => setFilters((f) => ({ ...f, sort, offset: undefined }))} />
-          )}
-          {reports ? (
-            <Pager offset={filters.offset ?? 0} total={reports.total} limit={ADMIN_REPORTS_PAGE} what="reports" onOffset={(o) => setFilters((f) => ({ ...f, offset: o || undefined }))} />
-          ) : null}
-        </TabsContent>
-
-        <TabsContent value="sessions" className="flex flex-col gap-3">
-          {sessions === null ? (
-            <Skeleton className="h-40" label="Loading sessions" />
-          ) : sessions.sessions.length === 0 ? (
-            <Empty>No telemetry session yet.</Empty>
-          ) : (
-            <SessionList sessions={sessions.sessions} />
-          )}
-          {sessions ? <Pager offset={sessionOffset} total={sessions.total} limit={ADMIN_SESSIONS_PAGE} what="sessions" onOffset={setSessionOffset} /> : null}
-        </TabsContent>
-
-        <TabsContent value="performance">
-          {stats ? <PerformanceSection stats={stats} summary={sessions?.summary ?? []} sessions={recent} onDays={setDays} onGroup={setGroup} /> : null}
-        </TabsContent>
-      </Tabs>
-      <Link to="/reports" className="w-fit text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-        Public reports page
-      </Link>
-    </Panel>
-  );
-}
-
-/** Keep the raw build and session settings in the admin-only details. */
-function SessionList({ sessions }: { sessions: TelemetrySession[] }) {
-  const [expanded, setExpanded] = useState<number | null>(null);
-  return (
-    <ul className="min-w-0 divide-y rounded-xl border">
-      {sessions.map((s) => {
-        const m = s.metrics;
-        const f = m?.faults;
-        const faults = (f?.panics ?? 0) + (f?.kernel_faults ?? 0) + (f?.host_faults ?? 0) + (f?.jetsam ?? 0) + (f?.crashes ?? 0);
-        const samples = (m?.fps?.samples?.length ?? 0) + (m?.temp?.samples?.length ?? 0) + (m?.battery?.samples?.length ?? 0);
-        const open = expanded === s.id;
-        return (
-          <li key={s.id} className="min-w-0 space-y-3 p-4 text-sm">
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-              <div className="min-w-0 flex-1 basis-52 [overflow-wrap:anywhere]">
-                <div className="font-semibold">
-                  {s.device_slug ? <Link to="/device/$slug" params={{ slug: s.device_slug }} className="hover:underline">{phoneReportLabel(s)}</Link> : phoneReportLabel(s)}
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  {runtimeLabel(s.runtime_version)} · {runtimeEngineLabel(m?.runtime_engine)} · <When iso={s.created_at} />
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums">
-                {m?.fps?.avg != null && <span className="font-semibold">{m.fps.avg} avg FPS</span>}
-                {m?.fps?.min != null && <span>{m.fps.min} min FPS</span>}
-                {m?.temp?.soc_max_c != null && <span>{m.temp.soc_max_c} °C</span>}
-                {f && <span>{faults} {faults === 1 ? "fault" : "faults"}</span>}
-                {m?.duration_s != null && <span>{Math.round(m.duration_s / 60)} min</span>}
-              </div>
-              <Button variant="outline" size="sm" aria-expanded={open} onClick={() => setExpanded(open ? null : s.id)}>
-                {open ? "Hide" : "Details"} #{s.id}
-              </Button>
-            </div>
-            {open && (
-              <>
-                <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                  {s.device_model || phoneReportLabel(s)} · {s.runtime_version || "Version unrecorded"} · App {s.app_version || "unknown"} · {samples} samples
-                </div>
-                <TelemetryCard metrics={m} />
-                {s.settings?.length ? (
-                  <details>
-                    <summary className="cursor-pointer">Session settings</summary>
-                    <pre className="mt-1 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{s.settings.join("\n")}</pre>
-                  </details>
-                ) : null}
-              </>
-            )}
-          </li>
-        );
-      })}
-    </ul>
   );
 }

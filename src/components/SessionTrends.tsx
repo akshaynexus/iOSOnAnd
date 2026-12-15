@@ -30,6 +30,7 @@ const trends: Trend[] = [
   ] },
   { title: "Frame rate", unit: "FPS", lines: [
     { label: "Average", color: "--viz-1", read: (m) => m.fps?.avg },
+    { label: "Highest", color: "--viz-3", dash: [3, 3], read: (m) => m.fps?.max },
     { label: "Minimum", color: "--viz-2", dash: [8, 4], read: (m) => m.fps?.min },
   ] },
   { title: "Battery discharge", unit: "mA", lines: [

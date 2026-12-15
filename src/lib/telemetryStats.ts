@@ -1,10 +1,9 @@
-// src/lib/telemetryStats.ts — the aggregates behind /reports and the admin
-// reports panel (GET /api/telemetry/stats): installs, sessions, FPS, thermal peaks and faults
+// src/lib/telemetryStats.ts — the aggregates behind /reports (GET /api/telemetry/stats): installs, sessions, FPS, thermal peaks and faults
 // per phone, runtime and app version adoption, sessions and reports per day,
 // and the OneiOS release download counts from GitHub (cached in D1, table
 // github_cache, migration 0026). Every number is computed in D1 (GROUP BY,
 // json_extract, json_each); no telemetry or report row is shipped to the
-// Worker. Public output is counts and averages only: never a device_fp, an
+// Worker. Public output contains aggregates only: never a device_fp, an
 // ip_hash, a key, a bundle key, settings, failed lines or samples. Admins also
 // get the most common failed parts (metrics.failed[].part).
 
@@ -14,7 +13,7 @@ import { REPORTS_REPO } from '@/lib/reports';
 import { parseCachedReleases, summarizeReleases, type ReleaseDownloads } from '@/lib/releaseCounts';
 import { THERMAL_PEAKS_SQL, thermalPeaks, type ThermalPeaks } from '@/lib/thermalPeaks';
 import { phoneReportLabel, runtimeEngine } from '@/lib/reportLabels';
-import { GROUP_STATS_SQL, groupFilter, PHONE_KEY, RUNTIME_VERSION, type PhoneRuntimeGroup, type GroupOptions } from '@/lib/reportGroups';
+import { FPS_MAX_SQL, GROUP_STATS_SQL, groupFilter, PHONE_KEY, RUNTIME_VERSION, type PhoneRuntimeGroup, type GroupOptions } from '@/lib/reportGroups';
 import { RUNTIME_ENGINE_SQL } from '@/lib/telemetry';
 
 export type { ReleaseDownloads };
@@ -36,6 +35,7 @@ export interface PhoneStats {
   reports_fixed: number;
   fps_avg: number | null;
   fps_min: number | null;
+  fps_max: number | null;
   thermal_peaks: ThermalPeaks;
   panics: number;
   kernel_faults: number;
@@ -54,6 +54,7 @@ export interface RuntimeStats {
   reports: number;
   fps_avg: number | null;
   fps_min: number | null;
+  fps_max: number | null;
   thermal_peaks: ThermalPeaks;
   faults: number;
   last_at: string;
@@ -64,6 +65,7 @@ interface EngineStats {
   sessions: number;
   fps_avg: number | null;
   fps_min: number | null;
+  fps_max: number | null;
 }
 
 export interface AppStats {
@@ -118,6 +120,7 @@ export interface TelemetryStats {
     sessions: number;
     phones: number;
     fps_avg: number | null;
+    fps_max: number | null;
     faults: number;
     reports: number;
     reports_open: number;
@@ -175,7 +178,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
     await Promise.all([
       queryAll<Record<string, unknown>>(
         `SELECT k, MAX(device_slug) AS device_slug, MAX(device_model) AS device_model, COUNT(*) AS sessions,
-                AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg, MIN(json_extract(metrics, '$.fps.min')) AS fps_min,
+                AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg, MIN(json_extract(metrics, '$.fps.min')) AS fps_min, ${FPS_MAX_SQL},
                 ${THERMAL_PEAKS_SQL},
                 SUM(COALESCE(json_extract(metrics, '$.faults.panics'), 0)) AS panics,
                 SUM(COALESCE(json_extract(metrics, '$.faults.kernel_faults'), 0)) AS kernel_faults,
@@ -193,15 +196,15 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
         dv,
       ),
       queryAll<{ k: string; installs: number }>(`SELECT k, COUNT(DISTINCT device_fp) AS installs FROM (${eventsSql(fk)}) GROUP BY k`, dv),
-      queryAll<{ runtime_engine: string | null; sessions: number; fps_avg: number | null; fps_min: number | null }>(
+      queryAll<{ runtime_engine: string | null; sessions: number; fps_avg: number | null; fps_min: number | null; fps_max: number | null }>(
         `SELECT ${RUNTIME_ENGINE_SQL} AS runtime_engine, COUNT(*) AS sessions,
                 AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg,
-                MIN(json_extract(metrics, '$.fps.min')) AS fps_min
+                MIN(json_extract(metrics, '$.fps.min')) AS fps_min, ${FPS_MAX_SQL}
            FROM ${tel} ${fk} GROUP BY runtime_engine ORDER BY fps_avg DESC, runtime_engine`, dv,
       ),
       queryAll<Record<string, unknown>>(
         `SELECT release_key AS release_version, COUNT(*) AS sessions, AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg,
-                MIN(json_extract(metrics, '$.fps.min')) AS fps_min, ${THERMAL_PEAKS_SQL}, ${FAULTS_SUM} AS faults, MAX(created_at) AS last_at
+                MIN(json_extract(metrics, '$.fps.min')) AS fps_min, ${FPS_MAX_SQL}, ${THERMAL_PEAKS_SQL}, ${FAULTS_SUM} AS faults, MAX(created_at) AS last_at
            FROM ${tel} ${fk} GROUP BY release_version`,
         dv,
       ),
@@ -229,7 +232,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
         [since, ...dv],
       ),
       queryFirst<Record<string, unknown>>(
-        `SELECT COUNT(*) AS sessions, COUNT(DISTINCT k) AS phones, AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg, ${FAULTS_SUM} AS faults
+        `SELECT COUNT(*) AS sessions, COUNT(DISTINCT k) AS phones, AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg, ${FPS_MAX_SQL}, ${FAULTS_SUM} AS faults
            FROM ${tel} ${fk}`,
         dv,
       ),
@@ -272,6 +275,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
         reports_fixed: 0,
         fps_avg: null,
         fps_min: null,
+        fps_max: null,
         thermal_peaks: thermalPeaks(),
         panics: 0,
         kernel_faults: 0,
@@ -294,6 +298,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
     p.sessions = n(r.sessions);
     p.fps_avg = r1(r.fps_avg);
     p.fps_min = r1(r.fps_min);
+    p.fps_max = r1(r.fps_max);
     p.thermal_peaks = thermalPeaks(r);
     p.panics = n(r.panics);
     p.kernel_faults = n(r.kernel_faults);
@@ -320,7 +325,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
     const key = String(v ?? '');
     let r = runtimes.get(key);
     if (!r) {
-      r = { runtime_version: key, devices: 0, sessions: 0, reports: 0, fps_avg: null, fps_min: null, thermal_peaks: thermalPeaks(), faults: 0, last_at: '' };
+      r = { runtime_version: key, devices: 0, sessions: 0, reports: 0, fps_avg: null, fps_min: null, fps_max: null, thermal_peaks: thermalPeaks(), faults: 0, last_at: '' };
       runtimes.set(key, r);
     }
     return r;
@@ -335,6 +340,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
     x.sessions = n(r.sessions);
     x.fps_avg = r1(r.fps_avg);
     x.fps_min = r1(r.fps_min);
+    x.fps_max = r1(r.fps_max);
     x.thermal_peaks = thermalPeaks(r);
     x.faults = n(r.faults);
     if (String(r.last_at ?? '') > x.last_at) x.last_at = String(r.last_at);
@@ -377,7 +383,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
     releases.add(pair.runtime_version);
     if (device && pair.device_key !== device) continue;
     if (selectedRelease !== null && pair.runtime_version !== selectedRelease) continue;
-    groups.push({ ...pair, label, fps_avg: r1(pair.fps_avg), fps_min: r1(pair.fps_min) });
+    groups.push({ ...pair, label, fps_avg: r1(pair.fps_avg), fps_min: r1(pair.fps_min), fps_max: r1(pair.fps_max) });
   }
   const out: TelemetryStats = {
     days,
@@ -394,6 +400,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
       sessions: n(tot?.sessions),
       phones: phones.size,
       fps_avg: r1(tot?.fps_avg),
+      fps_max: r1(tot?.fps_max),
       faults: n(tot?.faults),
       reports: reportsTotal,
       reports_open: state('open'),
@@ -408,6 +415,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
       sessions: n(r.sessions),
       fps_avg: r1(r.fps_avg),
       fps_min: r1(r.fps_min),
+      fps_max: r1(r.fps_max),
     })),
     runtimes: [...runtimes.values()].sort((a, b) => b.last_at.localeCompare(a.last_at)),
     apps,
