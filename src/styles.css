@@ -263,6 +263,12 @@
   padding-right: max(1rem, env(safe-area-inset-right, 0px));
   padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px));
 }
+/* Keep the navigation, filters and charts aligned as the dashboard widens. */
+.reports-gutters {
+  --gutter: clamp(min(5vw, 1.5rem), 8vw - 3rem, 7rem);
+  padding-left: max(var(--gutter), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--gutter), env(safe-area-inset-right, 0px));
+}
 .reports-main {
   --report-row: clamp(24px, 3.2vh, 36px);
   padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));

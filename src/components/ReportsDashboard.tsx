@@ -391,7 +391,7 @@ function PerformanceComparison({ stats, summary, onGroup }: PerformanceProps) {
           <div role="group" aria-label="Group by" className="flex flex-wrap rounded-lg bg-muted p-1">
             {(Object.keys(DIMENSIONS) as Dimension[]).map((d) => (
               <button key={d} type="button" aria-pressed={by === d} onClick={() => { setBy(d); reset(); }}
-                className="rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs">
+                className="rounded-md px-2 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs">
                 {DIMENSIONS[d]}
               </button>
             ))}

@@ -272,8 +272,8 @@ function SiteNav() {
   useEffect(() => setSearchOpen(false), [pathname]);
 
   return (
-    <header className={cn("site-header sticky top-0 z-40", reports && "short-landscape:relative")}>
-      <div className={cn("mx-auto flex items-center gap-2 px-4", reports ? "h-14 sm:pr-6 short-landscape:h-12" : "h-16 max-w-6xl")}>
+    <header className={cn("site-header sticky top-0 z-40", reports && "reports-gutters short-landscape:relative")}>
+      <div className={cn("mx-auto flex items-center gap-2", reports ? "h-14 short-landscape:h-12" : "h-16 max-w-6xl px-4")}>
         <div className="site-nav min-w-0 flex-1">
           <PillNav
             logo={<Mark />}
@@ -315,7 +315,7 @@ function SiteNav() {
         </div>
       </div>
       {searchOpen ? (
-        <div className="mx-auto max-w-6xl px-4 pb-3 md:hidden">
+        <div className={cn("mx-auto max-w-6xl pb-3 md:hidden", !reports && "px-4")}>
           <SiteSearch autoFocus />
         </div>
       ) : null}
@@ -335,7 +335,7 @@ export function Page({ children }: { children: ReactNode }) {
       {FULL_WIDTH.test(pathname) ? (
         <main>{children}</main>
       ) : (
-        <main className={cn("site-main mx-auto", REPORTS_INDEX.test(pathname) ? "reports-main pt-2 short-landscape:pt-1" : "max-w-6xl pt-6")}>
+        <main className={cn("site-main mx-auto", REPORTS_INDEX.test(pathname) ? "reports-gutters reports-main pt-2 short-landscape:pt-1" : "max-w-6xl pt-6")}>
           <LinkGithubBar />
           {children}
         </main>

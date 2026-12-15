@@ -64,7 +64,7 @@ export default function RuntimeFps({ groups }: { groups: Pair[] }) {
             </select>
           </label>
         </div>
-        <div role="group" aria-label="Visible devices" className="grid grid-cols-2 gap-2 px-3 pt-2 sm:grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] short-landscape:min-w-0 short-landscape:flex-1 short-landscape:gap-1 short-landscape:px-1 short-landscape:pt-1 sm:short-landscape:grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))]">
+        <div role="group" aria-label="Visible devices" className="grid grid-cols-2 gap-2 px-3 pt-2 sm:grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] short-landscape:min-w-0 short-landscape:flex-1 short-landscape:gap-1 short-landscape:px-1 short-landscape:pt-1 sm:short-landscape:grid-cols-[repeat(auto-fit,minmax(7.25rem,1fr))]">
           {series.map((s) => {
             const pair = selected.pairs.get(s.key);
             const active = !hidden.includes(s.key);
@@ -89,7 +89,7 @@ export default function RuntimeFps({ groups }: { groups: Pair[] }) {
           <figure key={key} className="min-w-0">
             <figcaption className="mb-1 pl-1 text-sm font-medium">{title}</figcaption>
             {data.some((d) => visible.some((s) => d.pairs.get(s.key)?.[key] != null)) ? (
-              <ChartContainer config={config} className="h-[clamp(9rem,26vh,18rem)] xl:h-[clamp(12rem,38vh,25rem)] short-landscape:h-[clamp(7rem,33vh,10rem)] w-full min-w-0 touch-pan-y aspect-auto focus-within:ring-2">
+              <ChartContainer config={config} className="h-[clamp(9rem,26vh,18rem)] xl:h-[clamp(12rem,38vh,25rem)] short-landscape:h-[clamp(7rem,30vh,10rem)] w-full min-w-0 touch-pan-y aspect-auto focus-within:ring-2">
                 <BarChart data={data} accessibilityLayer aria-label={`${title} by device and runtime`} barGap={0} barCategoryGap="10%"
                   margin={{ top: 6, left: 0, right: 8, bottom: 0 }} onMouseMove={inspect} onTouchMove={inspect} onTouchStart={inspect} onClick={inspect}>
                   <CartesianGrid vertical={false} strokeDasharray="3 4" />
