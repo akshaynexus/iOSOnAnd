@@ -6,6 +6,7 @@ import { ChevronDown, ChevronRight, Download, ExternalLink, Search, ShieldCheck,
 import { BarChart, ChartCard, VIZ, nf, type BarRow, type Series } from "@/components/charts";
 import { TelemetryTrends } from "@/components/SessionTrends";
 import { TelemetryPills } from "@/components/ReportTelemetry";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PhoneStats, Report, ReportFilters, ReportIssueState, ReportSort, StatsDays, TelemetrySession, TelemetryStats, TelemetrySummary } from "@/lib/client";
@@ -624,7 +625,7 @@ export function ReportFiltersBar({
       <select aria-label="Sort" className={SELECT} value={value.sort ?? "newest"} onChange={(e) => set({ sort: e.target.value as ReportSort })}>
         <option value="newest">Newest first</option>
         <option value="oldest">Oldest first</option>
-        <option value="fps">Highest average FPS</option>
+        <option value="fps">Top avg FPS</option>
         <option value="faults">Most faults</option>
       </select>
     </form>
@@ -656,42 +657,63 @@ function Phone({ r }: { r: Report }) {
   );
 }
 
-/** Public reports share a single list, keeping links to both the report and its GitHub issue. */
-export function ReportCards({ reports, admin = false }: { reports: Report[]; admin?: boolean }) {
+/** Keep the same row order when the columns stack on small screens. */
+export function ReportTable({ reports, admin = false }: { reports: Report[]; admin?: boolean }) {
   return (
-    <ul className="grid gap-px overflow-hidden rounded-xl border bg-border @min-[72rem]:grid-cols-2 @min-[72rem]:[&>li:last-child:nth-child(odd)]:col-span-full">
-      {reports.map((r) => (
-        <li key={r.id} className="group relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 bg-card px-4 py-3 transition-colors hover:bg-muted md:grid-cols-[6rem_minmax(0,1fr)_auto]">
-          <StateBadge state={r.issue_state} className="md:mt-0.5" />
-          <div className="col-span-2 row-start-2 min-w-0 space-y-1.5 md:col-span-1 md:col-start-2 md:row-start-1">
-            <Link to="/reports/$id" params={{ id: String(r.id) }}
-              className="block text-[15px] leading-snug font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0 group-hover:underline group-hover:underline-offset-4">
-              {reportTitle(r)}
-            </Link>
-            <div className="relative flex w-fit flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              <span className="font-medium text-foreground"><Phone r={r} /></span>
-              {r.runtime_version && <span title={r.runtime_version} className="[overflow-wrap:anywhere]">Runtime {runtimeLabel(r.runtime_version)}</span>}
-              {r.metrics?.runtime_engine && <span>{runtimeEngineLabel(r.metrics.runtime_engine)}</span>}
-              {admin && r.has_bundle && (
-                <a href={`/api/reports/${r.id}/bundle`} className="inline-flex items-center gap-1 font-medium text-foreground hover:underline"
-                  aria-label={`Download log bundle of report ${r.id}`}>
-                  <Download aria-hidden className="size-3.5" />Bundle
-                </a>
-              )}
-              {r.attested && <span className="inline-flex items-center gap-1"><ShieldCheck aria-hidden className="size-3.5" />Attested</span>}
-            </div>
-            {r.metrics && <div className="empty:hidden"><TelemetryPills metrics={r.metrics} /></div>}
-          </div>
-          <div className="relative col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-muted-foreground md:col-start-3 md:flex-col md:items-end">
-            <time dateTime={r.created_at} title={formatDate(r.created_at)} suppressHydrationWarning>{relativeTime(r.created_at)}</time>
-            <div className="flex items-center gap-3 tabular-nums">
-              {r.broken_excerpt && <span>#{r.id}</span>}
-              <IssueLink r={r} className="font-medium text-foreground" />
-            </div>
-          </div>
-        </li>
-      ))}
-    </ul>
+    <div className="@container overflow-hidden rounded-xl border bg-card">
+      <Table aria-label="App reports" className="block table-fixed @4xl:table">
+        <TableHeader className="sr-only bg-muted/50 text-xs @4xl:not-sr-only @4xl:table-header-group [&_th]:h-9 [&_th]:text-muted-foreground">
+          <TableRow>
+            <TableHead scope="col" className="w-32 pl-4">Status</TableHead>
+            <TableHead scope="col">Report</TableHead>
+            <TableHead scope="col" className="w-44">Device</TableHead>
+            <TableHead scope="col" className="w-36">Runtime</TableHead>
+            <TableHead scope="col" className="w-40 pr-4 text-right">Filed</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody className="block @4xl:table-row-group">
+          {reports.map((r) => (
+            <TableRow key={r.id} className="group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 px-4 py-3 @4xl:table-row [&>td]:p-0 [&>td]:whitespace-normal @4xl:[&>td]:px-3 @4xl:[&>td]:py-2.5">
+              <TableCell className="@4xl:pl-4!">
+                <StateBadge state={r.issue_state} />
+              </TableCell>
+              <TableCell className="col-span-2 row-start-2 min-w-0">
+                <Link to="/reports/$id" params={{ id: String(r.id) }}
+                  className="block leading-snug font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0 group-hover:underline group-hover:underline-offset-4">
+                  {reportTitle(r)}
+                </Link>
+                <div className="relative mt-1 flex w-fit flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground empty:hidden">
+                  {r.metrics && <TelemetryPills metrics={r.metrics} />}
+                  {r.attested && <span className="inline-flex items-center gap-1"><ShieldCheck aria-hidden className="size-3.5" />Attested</span>}
+                  {admin && r.has_bundle && (
+                    <a href={`/api/reports/${r.id}/bundle`} className="inline-flex items-center gap-1 font-medium text-foreground hover:underline"
+                      aria-label={`Download log bundle of report ${r.id}`}>
+                      <Download aria-hidden className="size-3.5" />Bundle
+                    </a>
+                  )}
+                </div>
+              </TableCell>
+              <TableCell className="text-xs font-medium [overflow-wrap:anywhere] @4xl:text-sm">
+                <span className="relative"><Phone r={r} /></span>
+              </TableCell>
+              <TableCell className="max-w-40 text-right text-xs tabular-nums [overflow-wrap:anywhere] @4xl:text-left @4xl:text-sm">
+                <span title={r.runtime_version}>
+                  <span className="@4xl:sr-only">Runtime </span>{r.runtime_version ? runtimeLabel(r.runtime_version) : "Unknown"}
+                </span>
+                {r.metrics?.runtime_engine && <span className="block text-xs text-muted-foreground">{runtimeEngineLabel(r.metrics.runtime_engine)}</span>}
+              </TableCell>
+              <TableCell className="col-start-2 row-start-1 text-right text-xs text-muted-foreground @4xl:pr-4!">
+                <time dateTime={r.created_at} title={formatDate(r.created_at)} suppressHydrationWarning>{relativeTime(r.created_at)}</time>
+                <div className="relative flex flex-wrap items-center justify-end gap-x-2 tabular-nums">
+                  {r.broken_excerpt && <span>#{r.id}</span>}
+                  <IssueLink r={r} className="font-medium text-foreground" />
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   );
 }
 

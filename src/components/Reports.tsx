@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { TelemetryTrends } from "@/components/SessionTrends";
-import { ReportCards, StateBadge } from "@/components/ReportsDashboard";
+import { ReportTable, StateBadge } from "@/components/ReportsDashboard";
 import { listReports, type Report, type ReportIssueState } from "@/lib/client";
 
 /* App reports: what the OneOS app filed about a phone. Read-only and public;
@@ -42,7 +42,7 @@ export function RecentReports({ deviceSlug }: { deviceSlug: string }) {
         </Link>
       </div>
       <TelemetryTrends reports={reports} />
-      <ReportCards reports={reports} />
+      <ReportTable reports={reports} />
     </section>
   );
 }

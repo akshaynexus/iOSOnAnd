@@ -8,7 +8,7 @@ import { lazy, Suspense } from "react";
 import { useAuth } from "@/components/auth";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { RouteError, RoutePending } from "@/components/Page";
-import { GroupFilters, type GroupSelection, OverviewCharts, Pager, PerformanceSection, ReportCards, ReportFiltersBar, ReportsKpis } from "@/components/ReportsDashboard";
+import { GroupFilters, type GroupSelection, OverviewCharts, Pager, PerformanceSection, ReportTable, ReportFiltersBar, ReportsKpis } from "@/components/ReportsDashboard";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { REPORTS_PAGE, loadReportsPage, loadTelemetryPage, loadTelemetryStats, parseReportFilters, type ReportFilters, type StatsDays } from "@/lib/client";
 import { phoneGroupKey } from "@/lib/reportLabels";
@@ -101,10 +101,10 @@ function ReportsPage() {
       )}
       <TabsContent value="overview">{stats ? <OverviewCharts stats={stats} onDays={(days) => go({ days })} onGroup={setGroup} onCompare={() => go({ tab: "performance" })} /> : null}</TabsContent>
 
-      <TabsContent value="reports" className="@container flex flex-col gap-3">
+      <TabsContent value="reports" className="flex flex-col gap-3">
         <ReportFiltersBar admin={isAdmin} value={search} totals={stats?.totals} onChange={(f) => go({ ...f, tab: "reports" })} />
         {page.reports.length ? (
-          <ReportCards admin={isAdmin} reports={page.reports} />
+          <ReportTable admin={isAdmin} reports={page.reports} />
         ) : (
           <p className="rounded-[14px] border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">No report matches these filters.</p>
         )}

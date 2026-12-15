@@ -265,7 +265,8 @@
 }
 /* Keep the navigation, filters and charts aligned as the dashboard widens. */
 .reports-gutters {
-  --gutter: clamp(min(5vw, 1.5rem), 8vw - 3rem, 7rem);
+  /* Grow the margins on desktop and keep the content within 1,584px. */
+  --gutter: max(clamp(min(5vw, 1.5rem), 12.5vw - 5rem, 7.5vw), (100% - 99rem) / 2);
   padding-left: max(var(--gutter), env(safe-area-inset-left, 0px));
   padding-right: max(var(--gutter), env(safe-area-inset-right, 0px));
 }

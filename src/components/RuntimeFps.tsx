@@ -64,14 +64,14 @@ export default function RuntimeFps({ groups }: { groups: Pair[] }) {
             </select>
           </label>
         </div>
-        <div role="group" aria-label="Visible devices" className="grid grid-cols-2 gap-2 px-3 pt-2 sm:grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] short-landscape:min-w-0 short-landscape:flex-1 short-landscape:gap-1 short-landscape:px-1 short-landscape:pt-1 sm:short-landscape:grid-cols-[repeat(auto-fit,minmax(7.25rem,1fr))]">
+        <div role="group" aria-label="Visible devices" className="grid grid-cols-2 gap-2 px-3 pt-2 sm:grid-cols-[repeat(auto-fit,minmax(8.75rem,1fr))] short-landscape:min-w-0 short-landscape:flex-1 short-landscape:gap-1 short-landscape:px-1 short-landscape:pt-1 sm:short-landscape:grid-cols-[repeat(auto-fit,minmax(7.25rem,1fr))]">
           {series.map((s) => {
             const pair = selected.pairs.get(s.key);
             const active = !hidden.includes(s.key);
             return (
               <button type="button" key={s.key} aria-pressed={active} disabled={active && visible.length === 1}
                 onClick={() => { setHidden(active ? [...hidden, s.key] : hidden.filter((k) => k !== s.key)); setVersion(undefined); }}
-                className="min-w-0 rounded-lg border px-2 py-1.5 text-left enabled:hover:bg-muted/50 aria-[pressed=false]:opacity-60 lg:px-3 short-landscape:px-1 short-landscape:py-1">
+                className="min-w-0 rounded-lg border px-2 py-1.5 text-left enabled:hover:bg-muted/50 aria-[pressed=false]:opacity-60 2xl:px-3 short-landscape:px-1 short-landscape:py-1">
                 <span className="block border-l-[3px] pl-2 text-sm font-medium [overflow-wrap:anywhere] short-landscape:text-xs" style={{ borderColor: active ? s.color : "var(--border)" }}>{s.label}</span>
                 <span className="mt-1 flex flex-wrap gap-x-2 text-xs short-landscape:gap-x-1 short-landscape:text-[12px] text-muted-foreground tabular-nums">
                   {!active ? "Hidden" : pair?.fps_avg == null && pair?.fps_max == null ? "No reading" : <>
