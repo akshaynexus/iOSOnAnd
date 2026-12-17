@@ -9,6 +9,9 @@
 //   Report is id, device_slug, device_model, app_version, runtime_version,
 //   broken_excerpt, has_bundle, issue_state (open | closed | completed |
 //   unknown), issue_url, issue_number, created_at.
+// POST application/zip with X-OneiOS-Report metadata; automatic upgrades
+//   accept only {kind: "upgrade_failure", cause, attestation}. One scanned
+//   upgrade.txt, private. No environment, free text, or public audit event.
 // POST multipart/form-data (text fields BEFORE the optional file part) or
 //   application/json (text-only report without a bundle):
 //   works?, broken?, changed? (2000 characters each), app_version?,
@@ -32,7 +35,8 @@
 import { phoneGroupKey } from '@/lib/reportLabels';
 import { createFileRoute } from '@tanstack/react-router';
 import { queryAll, queryFirst } from '@/lib/db';
-import { HttpError, authInfo, json, nowIso, oneOf, paged, pageParams, randomTokenString, readJson, requireUser } from '@/lib/auth';
+import { HttpError, authInfo, json, nowIso, oneOf, paged, pageParams, randomTokenString, readJson, requireUser, sha256Hex } from '@/lib/auth';
+import { UPGRADE_MAX, canFileUpgrade, checkUpgradeZip, isUpgradeField, upgradeMetadata } from '@/lib/upgradeReport';
 import { groupFilter } from '@/lib/reportGroups';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { MultipartError, boundaryOf, parseMultipart } from '@/lib/multipart';
@@ -183,6 +187,7 @@ async function checkFields(fields: Record<string, string>): Promise<ParsedReport
 
 /** Normalize a JSON report body into the same string field map as multipart. */
 function jsonBodyToFields(raw: Record<string, unknown>): Record<string, string> {
+  if (Object.keys(raw).some(isUpgradeField)) throw new HttpError(400, 'upgrade reports require raw ZIP');
   const out: Record<string, string> = {};
   for (const key of ['works', 'broken', 'changed', 'app_version', 'runtime_version', 'device_model', 'device_slug']) {
     const v = raw[key];
@@ -215,6 +220,7 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
   const a = await authInfo(request);
   const ipHash = await reportIpHash(request);
 
+  let upgradeId: string | null = null;
   let parsed: ParsedReport | null = null;
   let bundle: Uint8Array | null = null;
   let format: BundleFormat | null = null;
@@ -252,7 +258,16 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
       if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {
         throw new HttpError(400, 'invalid ZIP report metadata');
       }
-      parsed = await checkFields(jsonBodyToFields(fields as Record<string, unknown>));
+      const raw = fields as Record<string, unknown>;
+      if (Object.keys(raw).some(isUpgradeField)) {
+        if (!canFileUpgrade(a)) throw new HttpError(403, 'use an app report upload key');
+        if (declared > UPGRADE_MAX) throw new HttpError(413, 'upgrade report exceeds 64 KiB');
+        const { broken, attestation } = upgradeMetadata(raw);
+        upgradeId = await sha256Hex(`upgrade_failure:${attestation.device_fp}`);
+        parsed = await checkFields({ broken, attestation: JSON.stringify(attestation) });
+      } else {
+        parsed = await checkFields(jsonBodyToFields(raw));
+      }
       await checkReportRate(a.tokenId, ipHash);
       bundle = new Uint8Array(declared);
       let at = 0;
@@ -280,6 +295,7 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
       try {
         await parseMultipart(request.body, boundary, {
           field(name, value) {
+            if (isUpgradeField(name)) throw new HttpError(400, 'upgrade reports require raw ZIP');
             if (name in fields) throw new HttpError(400, `duplicate field ${name}`, 'send each field once');
             fields[name] = value.trim();
           },
@@ -340,6 +356,7 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
     // Defense in depth: scan the decompressed text for surviving identifiers.
     let hits: string[];
     try {
+      if (upgradeId) checkUpgradeZip(bundle);
       hits = await scanBundleArchive(bundle, format);
     } catch (e) {
       if (e instanceof ReportScanLimitError) {
@@ -383,8 +400,9 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
     row = await queryFirst<ReportRow & { id: number }>(
       `INSERT INTO reports (device_slug, app_version, runtime_version, device_model, works, broken, changed,
                             settings, bundle_key, bundle_bytes, bundle_sha256, redactions, key_id, key_prefix, ip_hash,
-                            metrics, device_fp, attested)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+                            metrics, device_fp, attested, upgrade_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(upgrade_id) WHERE upgrade_id IS NOT NULL DO NOTHING RETURNING *`,
       [
         p.device_slug,
         p.app_version,
@@ -402,8 +420,10 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
         await keyPrefix(a.tokenId),
         ipHash,
         JSON.stringify(p.metrics),
-        deviceFp,
+        // A random upgrade incident is not an installation for telemetry.
+        upgradeId ? '' : deviceFp,
         attested,
+        upgradeId,
       ],
     );
   } catch (e) {
@@ -412,6 +432,16 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
   }
   if (!row) {
     if (key) await mediaBucket().delete(key);
+    if (upgradeId) {
+      // A fresh challenge may retry an acknowledged-or-lost POST. Only the
+      // insert winner files an issue. Never replace its bundle on a mismatch.
+      const prior = await queryFirst<ReportRow>(
+        'SELECT * FROM reports WHERE upgrade_id = ? AND broken = ? AND bundle_sha256 = ?',
+        [upgradeId, p.broken, sha256],
+      );
+      if (!prior) throw new HttpError(409, 'upgrade incident already filed with different content');
+      return json({ report: mapReportDetail(prior, excerpt), duplicate: true }, prior.issue_number ? 201 : 202);
+    }
     throw new HttpError(500, 'report creation failed', 'retry');
   }
 
@@ -430,6 +460,7 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
     metrics: p.metrics,
     attested: Boolean(attested),
     hasBundle: Boolean(key),
+    upgradeFailure: Boolean(upgradeId),
     reportUrl,
   });
   if (outcome.issue) {
@@ -439,11 +470,15 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
     );
     row = { ...row, issue_number: outcome.issue.number, issue_url: outcome.issue.url, issue_state: outcome.issue.state };
   }
-  const bundleLabel = key ? `${Math.ceil(bundleBytes / 1024)} KB ${format} bundle` : 'no bundle';
-  await appendChangelog(
-    user.github_login ? `@${user.github_login}` : user.display_name || `user#${user.id}`,
-    `app report #${row.id} filed${p.device_slug ? ` for ${p.device_slug}` : ''} (${bundleLabel}${outcome.issue ? `, issue #${outcome.issue.number}` : ', issue pending'})`,
-  );
+  // The public audit feed includes the account and bundle size for
+  // manual reports. Automatic failures must publish neither.
+  if (!upgradeId) {
+    const bundleLabel = key ? `${Math.ceil(bundleBytes / 1024)} KB ${format} bundle` : 'no bundle';
+    await appendChangelog(
+      user.github_login ? `@${user.github_login}` : user.display_name || `user#${user.id}`,
+      `app report #${row.id} filed${p.device_slug ? ` for ${p.device_slug}` : ''} (${bundleLabel}${outcome.issue ? `, issue #${outcome.issue.number}` : ', issue pending'})`,
+    );
+  }
   const body: Record<string, unknown> = { report: mapReportDetail(row, (t) => excerpt(t)) };
   if (outcome.warning) body.warning = outcome.warning;
   return json(body, outcome.issue ? 201 : 202);
