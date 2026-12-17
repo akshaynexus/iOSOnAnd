@@ -1,12 +1,11 @@
 // /api/reports/$id/bundle — GET the log bundle (admin only: an admin session,
-// or an API key whose owner is an admin — requireAdmin checks both, and the
-// scope rule already limits every token GET to the read scope). The bundle is
+// or an explicitly read-scoped API key whose owner is an admin). The bundle is
 // private: it is never served by the public /media/<key> route, only here,
 // streamed from R2 with its SHA-256 (of the stored gzip bytes) in the
 // X-Bundle-SHA256 header.
 
 import { createFileRoute } from '@tanstack/react-router';
-import { requireAdmin } from '@/lib/auth';
+import { HttpError, authInfo, canReadPrivateReports, requireAdmin } from '@/lib/auth';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { mediaBucket } from '@/lib/media';
 import { bundleContentType, bundleFilename, loadReport } from '@/lib/reports';
@@ -17,6 +16,7 @@ function notFound(): Response {
 
 async function handleGet({ request, params }: ApiCtx): Promise<Response> {
   await requireAdmin(request);
+  if (!canReadPrivateReports(await authInfo(request))) throw new HttpError(403, 'token scope', 'needs read or all');
   const row = await loadReport(params.id);
   if (!row.bundle_key) return notFound();
   const bucket = mediaBucket();

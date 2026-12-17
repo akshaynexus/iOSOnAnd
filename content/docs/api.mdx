@@ -137,7 +137,8 @@ The OneOS Android app files OneiOS problem reports with log bundles here; the tr
 bundle privately and opens a GitHub issue on `akshaynexus/OneiOS`. The tracker checks for
 changes every 10 minutes. Closing an issue as completed sets `issue_state` to `completed`
 (Fixed). Other closures show `closed`. Reopening restores `open` (Reported). Report metadata
-is public. Only admins can download bundles.
+is public. Bundles and private report and telemetry fields require an admin session or
+an admin bearer key with explicit `read` or `all`. An upload-only app key cannot read them.
 
 ```sh
 curl "$BASE/api/reports?device=s24-ultra"                # metadata, newest first, no bundles
@@ -181,6 +182,29 @@ categories when one is found (the value is never echoed): redact first. Rate lim
 key per 24 h and 3 per IP per hour (429 with `Retry-After`). The answer is 201 with the report when
 the GitHub issue was created, 202 with a `warning` when it was not (the report is stored with
 `issue_state: "unknown"` until an issue is linked).
+
+### Automatic upgrade failures
+
+Only send after the user opts in to upgrade diagnostics. Request a fresh signed challenge at
+`GET /api/reports/challenge` with an app bearer key (`report:write`, no `read` or `all`).
+Require `upgrade_failure: true`; if absent, do **not** fall back to a manual report.
+
+Post a raw ZIP as above, at most 64 KiB, with a single uncompressed UTF-8 `upgrade.txt`.
+Include only the redacted upgrade trace, never a session log. The metadata header must encode
+**exactly** `kind: "upgrade_failure"`, `cause` and `attestation`. Cause is one of
+`storage`, `timeout`, `network`, `integrity`, `companion`, `blocked`, `unsupported`, `root`,
+`interrupted`, `installer`, `other`. The server generates the public report and GitHub issue
+from that cause, with the normal report link and tracking status. No public changelog entry,
+reporter, version, device or diagnostic text is added.
+
+Use the challenge's `nonce`, `sig`, `expires_at`, `difficulty` plus `device_fp` and `counter`
+as the attestation object. Here `device_fp` is 32 random lowercase hex characters **per failure**,
+not an install ID. Solve SHA-256 over `oneios-report-v1:NONCE:DEVICE_FP:ZIP_SHA256::COUNTER`
+with the required leading zero bits, lowercase hex ZIP digest and decimal counter. Retry the
+same ZIP, cause and incident with a fresh proof. A matching retry returns the original report
+with `duplicate: true`; conflicting content or a used challenge returns 409.
+
+### Device and runtime filters
 
 Use `phones[].key` from `GET /api/telemetry/stats` as the `device` filter for reports, sessions
 and stats. A tracked slug takes precedence. For unlinked uploads the tracker groups known regional

@@ -700,6 +700,12 @@ export interface AuthInfo {
   error: HttpError | null;
 }
 
+/** Ordinary GETs permit any scope, but a shipping app key is not a private reader. */
+export function canReadPrivateReports(auth: AuthInfo): boolean {
+  return isAdmin(auth.user) && (auth.via === 'session' ||
+    (auth.via === 'token' && !!auth.scopes?.some((s) => s === 'read' || s === 'all')));
+}
+
 const AUTH_CACHE = new WeakMap<Request, Promise<AuthInfo>>();
 const LAST_USED_EVERY_MS = 60_000;
 

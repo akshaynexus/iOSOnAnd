@@ -21,7 +21,7 @@
 import { phoneGroupKey } from '@/lib/reportLabels';
 import { createFileRoute } from '@tanstack/react-router';
 import { queryAll, queryFirst } from '@/lib/db';
-import { HttpError, authInfo, isAdmin, json, paged, pageParams, readJson, requireUser } from '@/lib/auth';
+import { HttpError, authInfo, canReadPrivateReports, json, paged, pageParams, readJson, requireUser } from '@/lib/auth';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { REPORT_FIELD_MAX, matchDeviceSlug, parseAttestation, parseMetrics, parseSettings } from '@/lib/reportscan';
 import { reportIpHash, verifyReportAttestation } from '@/lib/reports';
@@ -35,8 +35,7 @@ async function handleGet({ request }: ApiCtx): Promise<Response> {
   const device = filter ? phoneGroupKey(filter) : null;
   const runtime = sp.get('runtime')?.trim() ?? null;
   const { where, values: vals } = groupFilter(device, runtime);
-  const { user } = await authInfo(request);
-  const admin = !!user && isAdmin(user);
+  const admin = canReadPrivateReports(await authInfo(request));
   const [{ rows, page: info }, summary] = await Promise.all([
     paged<TelemetryRow>(`${TELEMETRY_SELECT} ${where} ORDER BY id DESC`, `SELECT COUNT(*) AS n FROM telemetry ${where}`, vals, page),
     telemetrySummary(device, runtime),
@@ -106,9 +105,10 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
 
   const metricsSha = await sha256Hex(metricsRaw);
   const deviceFp = att.value.device_fp;
-  const { tokenId, user } = await authInfo(request);
+  const auth = await authInfo(request);
+  const { tokenId } = auth;
   const ipHash = await reportIpHash(request);
-  const admin = !!user && isAdmin(user);
+  const admin = canReadPrivateReports(auth);
 
   // A re-send of the same session (same device, same metrics) is answered with the stored row before any quota.
   const dup = await queryFirst<TelemetryRow>('SELECT * FROM telemetry WHERE device_fp = ? AND metrics_sha256 = ?', [deviceFp, metricsSha]);

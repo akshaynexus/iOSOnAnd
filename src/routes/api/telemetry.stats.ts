@@ -14,7 +14,7 @@
 
 import { phoneGroupKey } from '@/lib/reportLabels';
 import { createFileRoute } from '@tanstack/react-router';
-import { authInfo, isAdmin, json } from '@/lib/auth';
+import { authInfo, canReadPrivateReports, json } from '@/lib/auth';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { STATS_DAYS, telemetryStats, type StatsDays } from '@/lib/telemetryStats';
 
@@ -23,8 +23,7 @@ async function handleGet({ request }: ApiCtx): Promise<Response> {
   const d = Number(sp.get('days') || 30);
   const days: StatsDays = (STATS_DAYS as readonly number[]).includes(d) ? (d as StatsDays) : 30;
   const device = sp.get('device')?.trim().slice(0, 120) || null;
-  const { user } = await authInfo(request);
-  const admin = !!user && isAdmin(user);
+  const admin = canReadPrivateReports(await authInfo(request));
   return json({ stats: await telemetryStats({ days, device: device ? phoneGroupKey(device) : null, runtime: sp.get('runtime')?.trim() ?? null, admin }) });
 }
 

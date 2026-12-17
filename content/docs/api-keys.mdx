@@ -19,7 +19,10 @@ you, but only for what its scopes allow, and it can expire. Send it as
 | `media:write` | `/api/media...`: uploads and their deletion |
 | `report:write` | file an app report with a log bundle: `POST /api/reports` (the OneOS app's key) |
 
-Every scope includes reading. Anything not listed (keys, device claims, users, device create and
+Every scope includes ordinary reads. Private bundles, report settings and full telemetry require
+an admin session or an admin key with explicit `read` or `all`. The app uses `report:write`
+without those scopes for [automatic upgrade failures](/docs/api#automatic-upgrade-failures).
+Anything not listed (keys, device claims, users, device create and
 delete, areas) needs `all`.
 
 **A key never exceeds its owner.** The scope only narrows what the key may be used for; your trust

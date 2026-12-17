@@ -203,6 +203,9 @@ describe('OpenAPI document structure', () => {
     const content = doc.paths['/api/reports'].post.requestBody.content;
     expect(content['application/zip'].schema.description).toContain('X-OneiOS-Report');
     expect(content['application/json'].schema).toBeDefined();
+    expect(doc.paths['/api/reports'].post.responses['409']).toBeDefined();
+    const capability = doc.paths['/api/reports/challenge'].get.responses['200'].content['application/json'].schema;
+    expect(capability.properties.upgrade_failure.type).toBe('boolean');
     expect(content['multipart/form-data'].encoding.file.contentType).toContain('application/zip');
   });
 

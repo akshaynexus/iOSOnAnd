@@ -338,6 +338,7 @@ export interface IssueBodyInput {
   metrics?: Record<string, unknown>;
   attested?: boolean;
   hasBundle: boolean;
+  upgradeFailure?: boolean;
   reportUrl: string;
 }
 
@@ -381,6 +382,7 @@ function telemetryMarkdown(metrics: Record<string, unknown> | undefined): string
 /** The issue body: the three sections, the environment, telemetry, redaction counts
  * and the note that logs live on the tracker (admin-downloadable). */
 export function issueBody(input: IssueBodyInput): string {
+  if (input.upgradeFailure) return `${input.broken}\n\nReport: ${input.reportUrl}`;
   const section = (heading: string, text: string): string => `## ${heading}\n\n${text.trim() || '_not stated_'}\n`;
   const env = [
     `- Device model: ${input.deviceModel || 'not stated'}`,
