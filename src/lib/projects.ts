@@ -72,17 +72,14 @@ export const PROJECTS: Project[] = [
     "runs": "iOS 27.2.1 (24B156) & 27.0.1 (24A446), Apple's binaries unchanged, on XNU 12377",
     "boot": "Nothing is flashed: get temp root from temproot.rootmygalaxy or the Root My Galaxy S24 apps, install the latest OneiOS OneOS APK, then run and install OneiOS inside the app. A key chord returns to One UI and Android's data stays.",
     "works": [
-      "Home Screen, lock screen and swipe unlock",
-      "GPU compositing (40-58 fps on the idle lock screen)",
-      "Touch, buttons, keyboard, S Pen",
-      "Battery readings, Wi-Fi join and DHCP",
-      "Sound and volume keys, keyboard haptics, HEVC encode",
+      "Home Screen, lock screen, Control Center and swipe unlock",
+      "GPU compositing at 120 Hz on metal2vulkan-rt",
+      "Touch, buttons, keyboard, S Pen and auto-brightness",
+      "Battery readings, Wi-Fi join, DHCP, Bluetooth, AirDrop and AirPlay to TV",
+      "Sound and volume keys, keyboard haptics, flashlight, camera preview and HEVC encode",
       "Return to One UI"
     ],
     "missing": [
-      "Lag in app launches and Control Center (fixes merged, not yet booted)",
-      "Camera preview is black (fixed on main, not yet booted)",
-      "Auto-brightness readings",
       "Not goals: passcode, Face ID, Wallet, calls, SMS"
     ],
     "startAPort": "Don't fork for a new Galaxy: add the phone to the host device table (runtime/bridges/hw/host_device.rs), a host profile and a device record (docs/s25.md is the template), prove its backend against the stand-in tests, and run scripts/port/verify-host.sh. The S25, S25 Ultra, S26 Ultra and A56 forks are listed in docs/forks.md.",
