@@ -412,8 +412,6 @@ export async function loadDashboardData(feedPage = 50) {
     maintainersRaw,
     accelRaw,
     portingRaw,
-    postsRaw,
-    postsCountRaw,
     changelogRaw,
     changelogCountRaw,
   ] = await queryBatch([
@@ -430,8 +428,6 @@ export async function loadDashboardData(feedPage = 50) {
     { sql: `SELECT DISTINCT m.device_slug, u.id AS user_id, u.display_name, u.github_login FROM (${MAINTAINERS_SQL}) m JOIN users u ON u.id = m.uid ORDER BY u.id` },
     { sql: 'SELECT device_slug, method, fps_low, fps_high FROM gpu_accel' },
     { sql: 'SELECT device_slug, n_device, n_host, n_impl, n_planned FROM porting_records WHERE device_slug IS NOT NULL' },
-    { sql: 'SELECT * FROM reddit_posts ORDER BY id DESC LIMIT ?', params: [feedPage] },
-    { sql: 'SELECT COUNT(*) AS n FROM reddit_posts' },
     { sql: `SELECT * FROM changelog ${PUBLIC_CHANGELOG_WHERE} ORDER BY id DESC LIMIT ?`, params: [feedPage] },
     { sql: `SELECT COUNT(*) AS n FROM changelog ${PUBLIC_CHANGELOG_WHERE}` },
   ]);
@@ -526,8 +522,6 @@ export async function loadDashboardData(feedPage = 50) {
     };
   });
 
-  const posts = postsRaw as RedditPost[];
-  const postsTotal = Number((postsCountRaw as Array<{ n: number }>)[0]?.n ?? posts.length);
   const changelog = changelogRaw as ChangelogEntry[];
   const changelogTotal = Number((changelogCountRaw as Array<{ n: number }>)[0]?.n ?? changelog.length);
 
@@ -535,9 +529,9 @@ export async function loadDashboardData(feedPage = 50) {
     areas,
     devices: dashboardDevices,
     forks,
-    posts,
-    postsTotal,
-    postsNext: posts.length < postsTotal ? posts.length : null,
+    posts: [] as RedditPost[],
+    postsTotal: 0,
+    postsNext: null,
     changelog,
     changelogTotal,
     changelogNext: changelog.length < changelogTotal ? changelog.length : null,

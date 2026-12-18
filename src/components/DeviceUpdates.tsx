@@ -1,8 +1,8 @@
-import { SkeletonFeedRows } from "@/components/motion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { ArrowRight, X } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, ExternalLink, X } from "lucide-react";
 import { toast } from "sonner";
+import { ListCardSkeleton } from "@/components/Shimmer";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { PrimaryAction } from "@/components/common";
@@ -140,7 +140,7 @@ interface ChangeGroup {
 }
 type Entry = ChangeGroup | { kind: "update"; key: string; created: string; update: DeviceUpdate };
 
-const GROUP_WINDOW_MS = 10 * 60 * 1000;
+const GROUP_WINDOW_MS = 6 * 60 * 60 * 1000;
 const time = (iso: string) => parseDate(iso)?.getTime() ?? 0;
 
 /** Newest first: status changes grouped by who and when, and the posted updates between them. */
@@ -243,6 +243,149 @@ function ChangesCard({ g }: { g: ChangeGroup }) {
   );
 }
 
+/** Reddit-style media post card for photo and video updates. */
+function MediaUpdateCard({
+  update,
+  canDelete,
+  onRemove,
+}: {
+  update: DeviceUpdate;
+  canDelete: boolean;
+  onRemove: () => void;
+}) {
+  const [idx, setIdx] = useState(0);
+  const items = update.media;
+  const current = items[Math.min(idx, items.length - 1)];
+  const lines = (update.body || "").split("\n");
+  const headline = lines[0]?.trim() || "";
+  const rest = lines.slice(1).join("\n").trim();
+  const photos = items.filter((m) => m.kind !== "video").length;
+  const videos = items.length - photos;
+  const mediaLabel = [
+    photos ? `${photos} ${photos === 1 ? "photo" : "photos"}` : "",
+    videos ? `${videos} ${videos === 1 ? "video" : "videos"}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <article className="overflow-hidden rounded-lg border bg-card text-card-foreground">
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-3 pb-2 text-xs text-muted-foreground">
+        <span className="font-semibold text-foreground">{who(update.user)}</span>
+        <span aria-hidden>·</span>
+        <When iso={update.created} />
+        {mediaLabel ? (
+          <>
+            <span aria-hidden>·</span>
+            <span>{mediaLabel}</span>
+          </>
+        ) : null}
+        {canDelete ? (
+          <Button variant="ghost" size="xs" className="ml-auto h-6 px-2 text-xs" onClick={onRemove}>
+            Remove
+          </Button>
+        ) : null}
+      </header>
+
+      {headline ? (
+        <div className="space-y-1 px-4 pb-3">
+          <p className="text-base leading-snug font-medium break-words">
+            <LinkedText text={headline} />
+          </p>
+          {rest ? (
+            <p className="whitespace-pre-wrap text-sm break-words text-muted-foreground">
+              <LinkedText text={rest} />
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="relative border-t bg-black/95">
+        {current.kind === "video" ? (
+          <video
+            key={current.id}
+            src={current.url}
+            controls
+            preload="metadata"
+            className="mx-auto max-h-[30rem] w-full object-contain"
+          />
+        ) : (
+          <a href={current.url} target="_blank" rel="noopener noreferrer" className="block">
+            <img
+              key={current.id}
+              src={current.url}
+              alt={current.caption || headline || "Update photo"}
+              loading="lazy"
+              className="mx-auto max-h-[30rem] w-full object-contain"
+            />
+          </a>
+        )}
+
+        {items.length > 1 ? (
+          <>
+            <span className="pointer-events-none absolute top-3 right-3 rounded-md bg-black/70 px-2 py-0.5 text-xs font-medium text-white tabular-nums">
+              {idx + 1} / {items.length}
+            </span>
+            <button
+              type="button"
+              aria-label="Previous media"
+              onClick={() => setIdx((i) => (i - 1 + items.length) % items.length)}
+              className="absolute top-1/2 left-2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/65 text-white transition-colors hover:bg-black/85"
+            >
+              <ChevronLeft className="size-4" aria-hidden />
+            </button>
+            <button
+              type="button"
+              aria-label="Next media"
+              onClick={() => setIdx((i) => (i + 1) % items.length)}
+              className="absolute top-1/2 right-2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/65 text-white transition-colors hover:bg-black/85"
+            >
+              <ChevronRight className="size-4" aria-hidden />
+            </button>
+          </>
+        ) : null}
+      </div>
+
+      <footer className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2 text-xs text-muted-foreground">
+        {items.length > 1 ? (
+          <div className="flex items-center gap-1.5 overflow-x-auto">
+            {items.map((m, i) => (
+              <button
+                key={m.id}
+                type="button"
+                aria-label={`Show media ${i + 1}`}
+                aria-pressed={i === idx}
+                onClick={() => setIdx(i)}
+                className={cn(
+                  "h-10 w-12 shrink-0 overflow-hidden rounded border transition-opacity",
+                  i === idx ? "border-foreground opacity-100" : "border-transparent opacity-55 hover:opacity-90",
+                )}
+              >
+                {m.kind === "video" ? (
+                  <span className="grid size-full place-items-center bg-muted text-[10px] font-medium text-foreground">Video</span>
+                ) : (
+                  <img src={m.url} alt="" loading="lazy" className="size-full object-cover" />
+                )}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span className="truncate">{current.caption && current.caption !== headline ? current.caption : "Proof media"}</span>
+        )}
+        <a
+          href={current.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex shrink-0 items-center gap-1 hover:text-foreground hover:underline"
+        >
+          Open original
+          <ExternalLink className="size-3" aria-hidden />
+        </a>
+      </footer>
+    </article>
+  );
+}
+
 /**
  * What changed on a phone, newest first: its status changes (from every
  * write: the site, the CLI, agents and syncs) and its maintainers' posted
@@ -309,7 +452,7 @@ export function DeviceUpdates({ deviceSlug, editable, onPosted }: { deviceSlug: 
         />
       ) : null}
       {!loaded ? (
-        <SkeletonFeedRows count={3} label="Loading what changed" className="rounded-[14px] border bg-card" />
+        <ListCardSkeleton rows={3} label="Loading what changed" />
       ) : entries.length === 0 ? (
         <p className="text-muted-foreground">
           Nothing yet. Status changes show here as they are made; post what changed with photos, or let your agent run node cli.mjs update.
@@ -321,8 +464,16 @@ export function DeviceUpdates({ deviceSlug, editable, onPosted }: { deviceSlug: 
               <li key={e.key}>
                 <ChangesCard g={e} />
               </li>
+            ) : e.update.media.length > 0 ? (
+              <li key={e.key}>
+                <MediaUpdateCard
+                  update={e.update}
+                  canDelete={Boolean(user && (isAdmin || e.update.user?.id === user.id))}
+                  onRemove={() => void remove(e.update.id)}
+                />
+              </li>
             ) : (
-              <li key={e.key} className="flex flex-col gap-3 rounded-[14px] border bg-card p-4">
+              <li key={e.key} className="flex flex-col gap-2.5 rounded-lg border bg-card p-4">
                 <div className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
                   <span className="font-medium text-foreground">{who(e.update.user)}</span>
                   <span>posted an update</span>
@@ -333,22 +484,7 @@ export function DeviceUpdates({ deviceSlug, editable, onPosted }: { deviceSlug: 
                     </Button>
                   ) : null}
                 </div>
-                {e.update.body ? <p className="whitespace-pre-wrap break-words">{e.update.body}</p> : null}
-                {e.update.media.length ? (
-                  <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    {e.update.media.map((m) => (
-                      <li key={m.id} className="overflow-hidden rounded-lg border bg-muted">
-                        {m.kind === "video" ? (
-                          <video src={m.url} controls preload="metadata" className="aspect-video w-full bg-black object-contain" />
-                        ) : (
-                          <a href={m.url} target="_blank" rel="noopener noreferrer">
-                            <img src={m.url} alt={m.caption || "Update photo"} loading="lazy" className="aspect-[4/3] w-full object-cover" />
-                          </a>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
+                {e.update.body ? <p className="whitespace-pre-wrap break-words text-sm"><LinkedText text={e.update.body} /></p> : null}
               </li>
             ),
           )}

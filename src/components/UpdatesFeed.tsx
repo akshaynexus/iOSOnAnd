@@ -509,12 +509,12 @@ interface LogRow {
   repeat?: number;
 }
 
-const REPEAT_WINDOW_MS = 30 * 60 * 1000;
+const REPEAT_WINDOW_MS = 6 * 60 * 60 * 1000;
 
-const BATCH_WINDOW_MS = 10 * 60 * 1000;
+const BATCH_WINDOW_MS = 6 * 60 * 60 * 1000;
 const ms = (iso: string) => Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`) || 0;
 
-/** Merge runs of status writes a sync or a session made to one phone with one detail. */
+/** Merge runs of status writes from the same user within 6 hours on one phone. */
 function toRows(entries: ChangelogEntry[]): LogRow[] {
   const rows: LogRow[] = [];
   for (const e of entries) {
@@ -537,10 +537,12 @@ function toRows(entries: ChangelogEntry[]): LogRow[] {
       last?.batch &&
       last.who === e.who &&
       last.batch.device === st.device &&
-      Math.abs(ms(last.created) - ms(e.created)) <= BATCH_WINDOW_MS &&
-      !last.batch.items.some((i) => i.area === st.area)
+      Math.abs(ms(last.created) - ms(e.created)) <= BATCH_WINDOW_MS
     ) {
-      last.batch.items.push({ area: st.area, state: st.state, detail: st.detail });
+      // Entries are newest-first: if the same area was edited twice in one window, keep the newest state.
+      if (!last.batch.items.some((i) => i.area === st.area)) {
+        last.batch.items.push({ area: st.area, state: st.state, detail: st.detail });
+      }
       continue;
     }
     rows.push({

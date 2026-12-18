@@ -7,7 +7,7 @@
 // ip_hash, a key, a bundle key, settings, failed lines or samples. Admins also
 // get the most common failed parts (metrics.failed[].part).
 
-import { exec, queryAll, queryFirst } from '@/lib/db';
+import { exec, queryBatch, queryFirst, type BatchQuery } from '@/lib/db';
 import { env } from '@/lib/auth';
 import { REPORTS_REPO } from '@/lib/reports';
 import { parseCachedReleases, summarizeReleases, type ReleaseDownloads } from '@/lib/releaseCounts';
@@ -174,10 +174,9 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
   const tel = `(SELECT *, ${PHONE_KEY} AS k, ${RUNTIME_VERSION} AS release_key FROM telemetry)`;
   const rep = `(SELECT *, ${PHONE_KEY} AS k, ${RUNTIME_VERSION} AS release_key FROM reports)`;
 
-  const [phoneTel, phoneRep, phoneInst, engineTel, runtimeTel, runtimeEv, runtimeRep, appEv, dailyTel, dailyInst, dailyRep, tot, inst, repStates, names, failed, downloads, pairs] =
-    await Promise.all([
-      queryAll<Record<string, unknown>>(
-        `SELECT k, MAX(device_slug) AS device_slug, MAX(device_model) AS device_model, COUNT(*) AS sessions,
+  const batchQueries: BatchQuery[] = [
+    {
+      sql: `SELECT k, MAX(device_slug) AS device_slug, MAX(device_model) AS device_model, COUNT(*) AS sessions,
                 AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg, MIN(json_extract(metrics, '$.fps.min')) AS fps_min, ${FPS_MAX_SQL},
                 ${THERMAL_PEAKS_SQL},
                 SUM(COALESCE(json_extract(metrics, '$.faults.panics'), 0)) AS panics,
@@ -187,74 +186,93 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
                 SUM(COALESCE(json_extract(metrics, '$.faults.crashes'), 0)) AS crashes,
                 SUM(COALESCE(json_extract(metrics, '$.duration_s'), 0)) AS duration_s, MAX(created_at) AS last_at
            FROM ${tel} ${fk} GROUP BY k`,
-        dv,
-      ),
-      queryAll<Record<string, unknown>>(
-        `SELECT k, MAX(device_slug) AS device_slug, MAX(device_model) AS device_model, COUNT(*) AS reports,
+      params: dv,
+    },
+    {
+      sql: `SELECT k, MAX(device_slug) AS device_slug, MAX(device_model) AS device_model, COUNT(*) AS reports,
                 SUM(issue_state = 'open') AS open, SUM(issue_state = 'completed') AS fixed, MAX(created_at) AS last_at
            FROM ${rep} ${fk} GROUP BY k`,
-        dv,
-      ),
-      queryAll<{ k: string; installs: number }>(`SELECT k, COUNT(DISTINCT device_fp) AS installs FROM (${eventsSql(fk)}) GROUP BY k`, dv),
-      queryAll<{ runtime_engine: string | null; sessions: number; fps_avg: number | null; fps_min: number | null; fps_max: number | null }>(
-        `SELECT ${RUNTIME_ENGINE_SQL} AS runtime_engine, COUNT(*) AS sessions,
+      params: dv,
+    },
+    { sql: `SELECT k, COUNT(DISTINCT device_fp) AS installs FROM (${eventsSql(fk)}) GROUP BY k`, params: dv },
+    {
+      sql: `SELECT ${RUNTIME_ENGINE_SQL} AS runtime_engine, COUNT(*) AS sessions,
                 AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg,
                 MIN(json_extract(metrics, '$.fps.min')) AS fps_min, ${FPS_MAX_SQL}
-           FROM ${tel} ${fk} GROUP BY runtime_engine ORDER BY fps_avg DESC, runtime_engine`, dv,
-      ),
-      queryAll<Record<string, unknown>>(
-        `SELECT release_key AS release_version, COUNT(*) AS sessions, AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg,
+           FROM ${tel} ${fk} GROUP BY runtime_engine ORDER BY fps_avg DESC, runtime_engine`,
+      params: dv,
+    },
+    {
+      sql: `SELECT release_key AS release_version, COUNT(*) AS sessions, AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg,
                 MIN(json_extract(metrics, '$.fps.min')) AS fps_min, ${FPS_MAX_SQL}, ${THERMAL_PEAKS_SQL}, ${FAULTS_SUM} AS faults, MAX(created_at) AS last_at
            FROM ${tel} ${fk} GROUP BY release_version`,
-        dv,
-      ),
-      queryAll<Record<string, unknown>>(
-        `SELECT release_key AS runtime_version, COUNT(DISTINCT device_fp) AS devices, MAX(created_at) AS last_at FROM (${eventsSql(fk)}) GROUP BY release_key`,
-        dv,
-      ),
-      queryAll<Record<string, unknown>>(`SELECT release_key AS release_version, COUNT(*) AS reports FROM ${rep} ${fk} GROUP BY release_version`, dv),
-      queryAll<Record<string, unknown>>(
-        `SELECT app_version, COUNT(DISTINCT device_fp) AS devices, SUM(is_session) AS sessions, MAX(created_at) AS last_at
+      params: dv,
+    },
+    {
+      sql: `SELECT release_key AS runtime_version, COUNT(DISTINCT device_fp) AS devices, MAX(created_at) AS last_at FROM (${eventsSql(fk)}) GROUP BY release_key`,
+      params: dv,
+    },
+    { sql: `SELECT release_key AS release_version, COUNT(*) AS reports FROM ${rep} ${fk} GROUP BY release_version`, params: dv },
+    {
+      sql: `SELECT app_version, COUNT(DISTINCT device_fp) AS devices, SUM(is_session) AS sessions, MAX(created_at) AS last_at
            FROM (${eventsSql(fk)}) GROUP BY app_version`,
-        dv,
-      ),
-      queryAll<{ day: string; sessions: number }>(
-        `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS sessions FROM ${tel} WHERE created_at >= ? ${fkAnd} GROUP BY day`,
-        [since, ...dv],
-      ),
-      queryAll<{ day: string; n: number }>(
-        `SELECT day, COUNT(*) AS n FROM (SELECT substr(MIN(created_at), 1, 10) AS day FROM (${eventsSql(fk)}) GROUP BY device_fp)
+      params: dv,
+    },
+    {
+      sql: `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS sessions FROM ${tel} WHERE created_at >= ? ${fkAnd} GROUP BY day`,
+      params: [since, ...dv],
+    },
+    {
+      sql: `SELECT day, COUNT(*) AS n FROM (SELECT substr(MIN(created_at), 1, 10) AS day FROM (${eventsSql(fk)}) GROUP BY device_fp)
           WHERE day >= ? GROUP BY day`,
-        [...dv, range[0]],
-      ),
-      queryAll<{ day: string; issue_state: string; n: number }>(
-        `SELECT substr(created_at, 1, 10) AS day, issue_state, COUNT(*) AS n FROM ${rep} WHERE created_at >= ? ${fkAnd} GROUP BY day, issue_state`,
-        [since, ...dv],
-      ),
-      queryFirst<Record<string, unknown>>(
-        `SELECT COUNT(*) AS sessions, COUNT(DISTINCT k) AS phones, AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg, ${FPS_MAX_SQL}, ${FAULTS_SUM} AS faults
+      params: [...dv, range[0]],
+    },
+    {
+      sql: `SELECT substr(created_at, 1, 10) AS day, issue_state, COUNT(*) AS n FROM ${rep} WHERE created_at >= ? ${fkAnd} GROUP BY day, issue_state`,
+      params: [since, ...dv],
+    },
+    {
+      sql: `SELECT COUNT(*) AS sessions, COUNT(DISTINCT k) AS phones, AVG(json_extract(metrics, '$.fps.avg')) AS fps_avg, ${FPS_MAX_SQL}, ${FAULTS_SUM} AS faults
            FROM ${tel} ${fk}`,
-        dv,
-      ),
-      queryFirst<{ installs: number; phones: number }>(`SELECT COUNT(DISTINCT device_fp) AS installs, COUNT(DISTINCT k) AS phones FROM (${eventsSql(fk)})`, dv),
-      queryAll<{ issue_state: string; n: number }>(`SELECT issue_state, COUNT(*) AS n FROM ${rep} ${fk} GROUP BY issue_state`, dv),
-      queryAll<{ slug: string; name: string }>(
-        `SELECT slug, name FROM devices WHERE slug IN (SELECT DISTINCT device_slug FROM telemetry WHERE device_slug IS NOT NULL
+      params: dv,
+    },
+    { sql: `SELECT COUNT(DISTINCT device_fp) AS installs, COUNT(DISTINCT k) AS phones FROM (${eventsSql(fk)})`, params: dv },
+    { sql: `SELECT issue_state, COUNT(*) AS n FROM ${rep} ${fk} GROUP BY issue_state`, params: dv },
+    {
+      sql: `SELECT slug, name FROM devices WHERE slug IN (SELECT DISTINCT device_slug FROM telemetry WHERE device_slug IS NOT NULL
            UNION SELECT DISTINCT device_slug FROM reports WHERE device_slug IS NOT NULL)`,
-      ),
-      admin
-        ? queryAll<{ part: string; count: number; devices: number; phones: string }>(
-            `SELECT part, COUNT(*) AS count, COUNT(DISTINCT device_fp) AS devices, GROUP_CONCAT(DISTINCT k) AS phones FROM (
+    },
+    { sql: GROUP_STATS_SQL },
+  ];
+  if (admin) {
+    batchQueries.push({
+      sql: `SELECT part, COUNT(*) AS count, COUNT(DISTINCT device_fp) AS devices, GROUP_CONCAT(DISTINCT k) AS phones FROM (
                 SELECT CAST(json_extract(f.value, '$.part') AS TEXT) AS part, t.device_fp, t.k, t.release_key FROM ${tel} t, json_each(t.metrics, '$.failed') f
                 UNION ALL
                 SELECT CAST(json_extract(f.value, '$.part') AS TEXT) AS part, r.device_fp, r.k, r.release_key FROM ${rep} r, json_each(r.metrics, '$.failed') f
               ) WHERE part IS NOT NULL AND part != '' ${fkAnd} GROUP BY part ORDER BY count DESC, part LIMIT 25`,
-            dv,
-          )
-        : Promise.resolve(null),
-      releaseDownloads(),
-      queryAll<Omit<PhoneRuntimeGroup, 'label'> & { slug: string | null; model: string }>(GROUP_STATS_SQL),
-    ]);
+      params: dv,
+    });
+  }
+
+  const [batchRes, downloads] = await Promise.all([queryBatch(batchQueries), releaseDownloads()]);
+  const phoneTel = batchRes[0] as Record<string, unknown>[];
+  const phoneRep = batchRes[1] as Record<string, unknown>[];
+  const phoneInst = batchRes[2] as Array<{ k: string; installs: number }>;
+  const engineTel = batchRes[3] as Array<{ runtime_engine: string | null; sessions: number; fps_avg: number | null; fps_min: number | null; fps_max: number | null }>;
+  const runtimeTel = batchRes[4] as Record<string, unknown>[];
+  const runtimeEv = batchRes[5] as Record<string, unknown>[];
+  const runtimeRep = batchRes[6] as Record<string, unknown>[];
+  const appEv = batchRes[7] as Record<string, unknown>[];
+  const dailyTel = batchRes[8] as Array<{ day: string; sessions: number }>;
+  const dailyInst = batchRes[9] as Array<{ day: string; n: number }>;
+  const dailyRep = batchRes[10] as Array<{ day: string; issue_state: string; n: number }>;
+  const tot = (batchRes[11] as Record<string, unknown>[])[0] ?? null;
+  const inst = (batchRes[12] as Array<{ installs: number; phones: number }>)[0] ?? null;
+  const repStates = batchRes[13] as Array<{ issue_state: string; n: number }>;
+  const names = batchRes[14] as Array<{ slug: string; name: string }>;
+  const pairs = batchRes[15] as Array<Omit<PhoneRuntimeGroup, 'label'> & { slug: string | null; model: string }>;
+  const failed = admin ? (batchRes[16] as Array<{ part: string; count: number; devices: number; phones: string }>) : null;
 
   const nameOf = new Map(names.map((d) => [d.slug, d.name]));
   const phones = new Map<string, PhoneStats>();
