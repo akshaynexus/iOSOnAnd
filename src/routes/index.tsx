@@ -127,14 +127,29 @@ function HomePage() {
     return () => clearTimeout(timer);
   }, [query]);
 
+  // Re-attach each device's own forks from the top-level list so SSR HTML does not send them twice.
+  const devices = useMemo(() => {
+    const bySlug = new Map<string, typeof data.forks>();
+    for (const f of data.forks) {
+      if (!f.device_slug) continue;
+      const list = bySlug.get(f.device_slug);
+      if (list) list.push(f);
+      else bySlug.set(f.device_slug, [f]);
+    }
+    for (const list of bySlug.values()) list.sort((a, b) => a.repo.localeCompare(b.repo));
+    return data.devices.map((d) => (d.forks.length ? d : { ...d, forks: bySlug.get(d.slug) ?? [] }));
+  }, [data.devices, data.forks]);
+
+  const hydratedData = useMemo(() => ({ ...data, devices }), [data, devices]);
+
   const deviceNames = useMemo(
-    () => Object.fromEntries(data.devices.map((d) => [d.slug, d.name])),
-    [data.devices],
+    () => Object.fromEntries(devices.map((d) => [d.slug, d.name])),
+    [devices],
   );
-  const deviceList = useMemo(() => data.devices.map((d) => ({ slug: d.slug, name: d.name })), [data.devices]);
+  const deviceList = useMemo(() => devices.map((d) => ({ slug: d.slug, name: d.name })), [devices]);
   const shown = useMemo(
-    () => (query ? data.devices.filter((d) => deviceMatches(d, query)) : data.devices),
-    [data.devices, query],
+    () => (query ? devices.filter((d) => deviceMatches(d, query)) : devices),
+    [devices, query],
   );
   const forks = useMemo(
     () =>
@@ -203,15 +218,15 @@ function HomePage() {
       <div key={tab} className="tab-fade flex flex-col gap-6">
       {tab === "overview" ? (
         <div className="flex flex-col gap-8">
-          <YourReposToClaim forks={data.forks} devices={data.devices} />
-          {query ? null : <OverviewSummary data={data} family={family} onFamily={setFamily} />}
+          <YourReposToClaim forks={data.forks} devices={devices} />
+          {query ? null : <OverviewSummary data={hydratedData} family={family} onFamily={setFamily} />}
           <DeviceBrowser
             devices={shown}
             family={family}
             onFamilyChange={setFamily}
             areas={data.areas}
             forks={data.forks}
-            emptyText={data.devices.length === 0 ? "No phones tracked yet." : `No phones match "${query}".`}
+            emptyText={devices.length === 0 ? "No phones tracked yet." : `No phones match "${query}".`}
           />
           <MaintainPanel devices={deviceList} short />
         </div>
@@ -225,10 +240,10 @@ function HomePage() {
 
       {tab === "repos" ? (
         <div className="flex flex-col gap-8">
-          <YourReposToClaim forks={data.forks} devices={data.devices} />
+          <YourReposToClaim forks={data.forks} devices={devices} />
           {query ? null : (
             <ProjectsSection
-              devices={data.devices}
+              devices={devices}
               forks={data.forks}
               areas={data.areas}
               selected={project?.id}
@@ -250,7 +265,7 @@ function HomePage() {
               <ReposByBase
                 forks={forks}
                 all={data.forks}
-                devices={data.devices}
+                devices={devices}
                 deviceNames={deviceNames}
                 areas={data.areas}
                 canEdit={canEdit}

@@ -33,7 +33,7 @@
 // session cookie is not scoped. A scope only narrows a key, it never adds
 // rights. last_used is written at most once a minute per token.
 
-import { queryAll, queryFirst, exec } from '@/lib/db';
+import { queryAll, queryBatch, queryFirst, exec } from '@/lib/db';
 import type { PublicUser } from '@/lib/types';
 import { SCOPES, parseScopes, scopeAllows, scopeFor, type Scope } from '@/lib/scopes';
 
@@ -1036,9 +1036,11 @@ export async function paged<T>(
   params: unknown[],
   p: { limit: number; offset: number },
 ): Promise<{ rows: T[]; page: { total: number; limit: number; offset: number; next: number | null } }> {
-  const [rows, n] = await Promise.all([
-    queryAll<T>(`${sql} LIMIT ? OFFSET ?`, [...params, p.limit, p.offset]),
-    queryFirst<{ n: number }>(countSql, params),
+  const [rows, countRows] = await queryBatch([
+    { sql: `${sql} LIMIT ? OFFSET ?`, params: [...params, p.limit, p.offset] },
+    { sql: countSql, params },
   ]);
-  return { rows, page: pageInfo(Number(n?.n ?? 0), p.limit, p.offset, rows.length) };
+  const typedRows = rows as T[];
+  const n = (countRows as Array<{ n: number }>)[0];
+  return { rows: typedRows, page: pageInfo(Number(n?.n ?? 0), p.limit, p.offset, typedRows.length) };
 }

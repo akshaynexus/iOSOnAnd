@@ -4,14 +4,44 @@
 // dashboard's matrix gets every cell from one list call.
 
 import { gpuInfo, type GpuInfo } from '@/lib/gpu';
-import { gpuAccelBySlug, gpuIssuesBySlug, type GpuAccel, type GpuIssue } from '@/lib/gpuAccel';
-import { portingBySlug, type PortingRecordSummary } from '@/lib/porting';
-import { featuresBySlug, type DeviceFeature } from '@/lib/features';
-import { queryAll } from '@/lib/db';
+import {
+  GPU_ACCEL_COLS,
+  GPU_ISSUE_COLS,
+  GPU_ISSUE_ORDER,
+  mapGpuAccel,
+  mapGpuIssue,
+  type GpuAccel,
+  type GpuAccelRow,
+  type GpuIssue,
+} from '@/lib/gpuAccel';
+import { PORTING_ORDER, summaryOf, type PortingRecordSummary, type PortingRow } from '@/lib/porting';
+import { FEATURE_COLS, type DeviceFeature } from '@/lib/features';
+import { D1_CHUNK, chunkQueries, queryBatch, type BatchQuery } from '@/lib/db';
 import { BASES, HttpError, MAINTAINERS_SQL, oneOf, str } from '@/lib/auth';
-import type { Claim, Device, DeviceStatus, RedditPost } from '@/lib/types';
-import { FORK_SELECT, deviceFamilies, forkViews, supportedBy, type ForkRow, type ForkView, type SupportedBy } from '@/lib/forks';
-import { mediaSummary, type Media } from '@/lib/media';
+import { PUBLIC_CHANGELOG_WHERE } from '@/lib/changelog';
+import type { Area, ChangelogEntry, Claim, Device, DeviceStatus, RedditPost } from '@/lib/types';
+import {
+  FORK_LIN_ORDER,
+  FORK_LIN_SQL,
+  FORK_MNT_ORDER,
+  FORK_MNT_SQL,
+  FORK_SELECT,
+  FORK_SUP_ORDER,
+  FORK_SUP_SQL,
+  SUPPORTED_BY_ORDER,
+  SUPPORTED_BY_SQL,
+  assembleForkViews,
+  deviceFamilies,
+  groupSupportedBy,
+  type ForkLinRow,
+  type ForkMntRow,
+  type ForkRow,
+  type ForkSupRow,
+  type ForkView,
+  type SupportedBy,
+  type SupportedByRow,
+} from '@/lib/forks';
+import { MEDIA_SELECT, mapMedia, type Media, type MediaRow } from '@/lib/media';
 
 export interface ClaimView {
   id: number;
@@ -83,41 +113,195 @@ export interface DeviceDetail extends Device {
   porting: PortingRecordSummary[];
 }
 
-const CHUNK = 90; // D1 allows at most 100 bound parameters per statement
-
-async function bySlugs<T>(sqlBefore: string, sqlAfter: string, slugs: string[]): Promise<T[]> {
-  const out: T[] = [];
-  for (let i = 0; i < slugs.length; i += CHUNK) {
-    const part = slugs.slice(i, i + CHUNK);
-    out.push(...(await queryAll<T>(`${sqlBefore} IN (${part.map(() => '?').join(', ')}) ${sqlAfter}`, part)));
+function mediaCountQueries(slugs: string[], all: boolean): BatchQuery[] {
+  if (all) return [{ sql: 'SELECT device_slug, COUNT(*) AS n FROM media WHERE deleted = 0 GROUP BY device_slug' }];
+  const out: BatchQuery[] = [];
+  for (let i = 0; i < slugs.length; i += D1_CHUNK) {
+    const part = slugs.slice(i, i + D1_CHUNK);
+    out.push({
+      sql: `SELECT device_slug, COUNT(*) AS n FROM media WHERE deleted = 0 AND device_slug IN (${part.map(() => '?').join(', ')}) GROUP BY device_slug`,
+      params: part,
+    });
   }
   return out;
 }
 
-/** Attach related rows to `devices`. Posts only when `withPosts` (detail view). */
-export async function withDetails(devices: Device[], withPosts = false): Promise<DeviceDetail[]> {
+function mediaLatestQueries(slugs: string[], all: boolean): BatchQuery[] {
+  if (all) {
+    return [
+      {
+        sql: `${MEDIA_SELECT} WHERE m.id IN (SELECT MAX(id) FROM media WHERE deleted = 0 AND content_type LIKE 'image/%' GROUP BY device_slug)`,
+      },
+    ];
+  }
+  const out: BatchQuery[] = [];
+  for (let i = 0; i < slugs.length; i += D1_CHUNK) {
+    const part = slugs.slice(i, i + D1_CHUNK);
+    out.push({
+      sql: `${MEDIA_SELECT} WHERE m.id IN (SELECT MAX(id) FROM media WHERE deleted = 0 AND content_type LIKE 'image/%' AND device_slug IN (${part.map(() => '?').join(', ')}) GROUP BY device_slug)`,
+      params: part,
+    });
+  }
+  return out;
+}
+
+/** Attach related rows to `devices` in 1 D1 batch round-trip (when `all`) or at most 2. Posts only when `withPosts`. */
+export async function withDetails(devices: Device[], withPosts = false, opts?: { all?: boolean }): Promise<DeviceDetail[]> {
   if (!devices.length) return [];
+  const all = Boolean(opts?.all);
   const slugs = devices.map((d) => d.slug);
-  const [areas, statuses, forkRows, claims, posts, support, media, maintainerRows] = await Promise.all([
-    queryAll<{ slug: string; name: string }>('SELECT slug, name FROM areas'),
-    bySlugs<DeviceStatus & { area_name: string }>(
+
+  const q: BatchQuery[] = [];
+  const slice = (queries: BatchQuery[]): [number, number] => {
+    const start = q.length;
+    q.push(...queries);
+    return [start, q.length];
+  };
+  const bySlugQ = (allSql: string, before: string, after: string): BatchQuery[] =>
+    all ? [{ sql: allSql }] : chunkQueries(before, after, slugs);
+
+  const rAreas = slice([{ sql: 'SELECT slug, name FROM areas' }]);
+  const rStatuses = slice(
+    bySlugQ(
+      'SELECT ds.*, a.name AS area_name FROM device_status ds JOIN areas a ON a.slug = ds.area_slug ORDER BY ds.area_slug',
       'SELECT ds.*, a.name AS area_name FROM device_status ds JOIN areas a ON a.slug = ds.area_slug WHERE ds.device_slug',
       'ORDER BY ds.area_slug',
-      slugs,
     ),
-    bySlugs<ForkRow>(`${FORK_SELECT} WHERE f.device_slug`, 'ORDER BY f.repo', slugs),
-    bySlugs<ClaimJoinRow>(`${CLAIM_SELECT} WHERE c.device_slug`, 'ORDER BY c.id DESC', slugs),
-    withPosts ? queryAll<RedditPost>('SELECT * FROM reddit_posts ORDER BY id DESC LIMIT 10') : Promise.resolve([]),
-    supportedBy(slugs),
-    mediaSummary(slugs),
-    bySlugs<{ device_slug: string; user_id: number; display_name: string | null; github_login: string | null }>(
+  );
+  const rForks = slice(
+    bySlugQ(`${FORK_SELECT} WHERE f.device_slug IS NOT NULL ORDER BY f.repo`, `${FORK_SELECT} WHERE f.device_slug`, 'ORDER BY f.repo'),
+  );
+  const rClaims = slice(bySlugQ(`${CLAIM_SELECT} ORDER BY c.id DESC`, `${CLAIM_SELECT} WHERE c.device_slug`, 'ORDER BY c.id DESC'));
+  const rPosts = slice(withPosts ? [{ sql: 'SELECT * FROM reddit_posts ORDER BY id DESC LIMIT 10' }] : []);
+  const rSupport = slice(
+    bySlugQ(`${SUPPORTED_BY_SQL} ${SUPPORTED_BY_ORDER}`, `${SUPPORTED_BY_SQL} WHERE rd.device_slug`, SUPPORTED_BY_ORDER),
+  );
+  const rMediaCounts = slice(mediaCountQueries(slugs, all));
+  const rMediaLatest = slice(mediaLatestQueries(slugs, all));
+  const rMaintainers = slice(
+    bySlugQ(
+      `SELECT DISTINCT m.device_slug, u.id AS user_id, u.display_name, u.github_login FROM (${MAINTAINERS_SQL}) m JOIN users u ON u.id = m.uid ORDER BY u.id`,
       `SELECT DISTINCT m.device_slug, u.id AS user_id, u.display_name, u.github_login FROM (${MAINTAINERS_SQL}) m JOIN users u ON u.id = m.uid WHERE m.device_slug`,
       'ORDER BY u.id',
-      slugs,
     ),
-  ]);
-  const forks = await forkViews(forkRows);
-  const [features, accel, porting, issues] = await Promise.all([featuresBySlug(slugs), gpuAccelBySlug(slugs), portingBySlug(slugs), gpuIssuesBySlug(slugs)]);
+  );
+  const rFeatures = slice(
+    bySlugQ(
+      `SELECT ${FEATURE_COLS} FROM device_features ORDER BY name COLLATE NOCASE`,
+      `SELECT ${FEATURE_COLS} FROM device_features WHERE device_slug`,
+      'ORDER BY name COLLATE NOCASE',
+    ),
+  );
+  const rAccel = slice(bySlugQ(`SELECT ${GPU_ACCEL_COLS} FROM gpu_accel`, `SELECT ${GPU_ACCEL_COLS} FROM gpu_accel WHERE device_slug`, ''));
+  const rPorting = slice(
+    bySlugQ(
+      `SELECT * FROM porting_records WHERE device_slug IS NOT NULL ${PORTING_ORDER}`,
+      'SELECT * FROM porting_records WHERE device_slug',
+      PORTING_ORDER,
+    ),
+  );
+  const rIssues = slice(
+    bySlugQ(
+      `SELECT ${GPU_ISSUE_COLS} FROM gpu_issues ${GPU_ISSUE_ORDER}`,
+      `SELECT ${GPU_ISSUE_COLS} FROM gpu_issues WHERE device_slug`,
+      GPU_ISSUE_ORDER,
+    ),
+  );
+
+  // When loading all devices, also fetch fork relations and feature media in the same single batch round-trip.
+  const rAllForkSup = slice(all ? [{ sql: `${FORK_SUP_SQL} ${FORK_SUP_ORDER}` }] : []);
+  const rAllForkLin = slice(all ? [{ sql: `${FORK_LIN_SQL} ${FORK_LIN_ORDER}` }] : []);
+  const rAllForkMnt = slice(all ? [{ sql: `${FORK_MNT_SQL} ${FORK_MNT_ORDER}` }] : []);
+  const rAllFeatMedia = slice(all ? [{ sql: `${MEDIA_SELECT} WHERE m.deleted = 0 AND m.feature_id IS NOT NULL ORDER BY m.id` }] : []);
+
+  const res = await queryBatch(q);
+  const read = <T>([a, b]: [number, number]): T[] => res.slice(a, b).flat() as T[];
+
+  const areas = read<{ slug: string; name: string }>(rAreas);
+  const statuses = read<DeviceStatus & { area_name: string }>(rStatuses);
+  const forkRows = read<ForkRow>(rForks);
+  const claims = read<ClaimJoinRow>(rClaims);
+  const posts = read<RedditPost>(rPosts);
+  const support = groupSupportedBy(read<SupportedByRow>(rSupport));
+  const mediaCounts = read<{ device_slug: string; n: number }>(rMediaCounts);
+  const mediaLatest = read<MediaRow>(rMediaLatest);
+  const maintainerRows = read<{ device_slug: string; user_id: number; display_name: string | null; github_login: string | null }>(rMaintainers);
+  const featureRows = read<DeviceFeature>(rFeatures);
+  const accelRows = read<GpuAccelRow>(rAccel);
+  const portingRows = read<PortingRow>(rPorting);
+  const issueRows = read<Omit<GpuIssue, 'kind_label'>>(rIssues);
+
+  let forkSup: ForkSupRow[];
+  let forkLin: ForkLinRow[];
+  let forkMnt: ForkMntRow[];
+  let featMediaRows: MediaRow[];
+
+  if (all) {
+    forkSup = read<ForkSupRow>(rAllForkSup);
+    forkLin = read<ForkLinRow>(rAllForkLin);
+    forkMnt = read<ForkMntRow>(rAllForkMnt);
+    featMediaRows = read<MediaRow>(rAllFeatMedia);
+  } else if (forkRows.length || featureRows.length) {
+    const q2: BatchQuery[] = [];
+    const slice2 = (queries: BatchQuery[]): [number, number] => {
+      const start = q2.length;
+      q2.push(...queries);
+      return [start, q2.length];
+    };
+    const forkIds = forkRows.map((r) => r.id);
+    const featIds = featureRows.map((r) => r.id);
+    const s2Sup = slice2(forkIds.length ? chunkQueries(`${FORK_SUP_SQL} WHERE rd.fork_id`, FORK_SUP_ORDER, forkIds) : []);
+    const s2Lin = slice2(forkIds.length ? chunkQueries(`${FORK_LIN_SQL} WHERE fork_id`, FORK_LIN_ORDER, forkIds) : []);
+    const s2Mnt = slice2(forkIds.length ? chunkQueries(`${FORK_MNT_SQL} WHERE rm.fork_id`, FORK_MNT_ORDER, forkIds) : []);
+    const s2Media = slice2(featIds.length ? chunkQueries(`${MEDIA_SELECT} WHERE m.deleted = 0 AND m.feature_id`, 'ORDER BY m.id', featIds) : []);
+    const res2 = await queryBatch(q2);
+    const read2 = <T>([a, b]: [number, number]): T[] => res2.slice(a, b).flat() as T[];
+    forkSup = read2<ForkSupRow>(s2Sup);
+    forkLin = read2<ForkLinRow>(s2Lin);
+    forkMnt = read2<ForkMntRow>(s2Mnt);
+    featMediaRows = read2<MediaRow>(s2Media);
+  } else {
+    forkSup = [];
+    forkLin = [];
+    forkMnt = [];
+    featMediaRows = [];
+  }
+
+  const forks = assembleForkViews(forkRows, forkSup, forkLin, forkMnt);
+
+  const media = new Map<string, { latest: Media | null; count: number }>();
+  for (const c of mediaCounts) media.set(c.device_slug, { latest: null, count: Number(c.n) });
+  for (const l of mediaLatest) {
+    const e = media.get(l.device_slug) ?? { latest: null, count: 0 };
+    e.latest = mapMedia(l);
+    media.set(l.device_slug, e);
+  }
+
+  const featMedia = new Map<number, Media[]>();
+  for (const m of featMediaRows) {
+    const k = Number(m.feature_id);
+    (featMedia.get(k) ?? featMedia.set(k, []).get(k)!).push(mapMedia(m));
+  }
+  const features = new Map<string, DeviceFeature[]>();
+  for (const r of featureRows) {
+    const item: DeviceFeature = { ...r, media: featMedia.get(r.id) ?? [] };
+    (features.get(r.device_slug) ?? features.set(r.device_slug, []).get(r.device_slug)!).push(item);
+  }
+
+  const accel = new Map<string, GpuAccel>();
+  for (const r of accelRows) accel.set(r.device_slug, mapGpuAccel(r));
+
+  const porting = new Map<string, PortingRecordSummary[]>();
+  for (const r of portingRows) {
+    if (!r.device_slug) continue;
+    (porting.get(r.device_slug) ?? porting.set(r.device_slug, []).get(r.device_slug)!).push(summaryOf(r));
+  }
+
+  const issues = new Map<string, GpuIssue[]>();
+  for (const r of issueRows) {
+    (issues.get(r.device_slug) ?? issues.set(r.device_slug, []).get(r.device_slug)!).push(mapGpuIssue(r));
+  }
+
   const area_names: Record<string, string> = {};
   for (const a of areas) area_names[a.slug] = a.name;
   const group = <T extends { device_slug: string | null }>(rows: T[]) => {
@@ -205,4 +389,157 @@ export function deviceField(body: Record<string, any>, k: string): string {
 
 export function likeEscape(s: string): string {
   return s.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
+/**
+ * Load the home dashboard in a single D1 batch round-trip.
+ * Omits detail-only fields (claims, features, gpu_issues, area_names) and
+ * leaves each device's `forks` empty because `forks` is returned at the top
+ * level and re-attached on the client — cutting ~1.2 MB from SSR HTML.
+ */
+export async function loadDashboardData(feedPage = 50) {
+  const [
+    areasRaw,
+    devicesRaw,
+    statusesRaw,
+    forkRowsRaw,
+    forkSupRaw,
+    forkLinRaw,
+    forkMntRaw,
+    supportRaw,
+    mediaCountsRaw,
+    mediaLatestRaw,
+    maintainersRaw,
+    accelRaw,
+    portingRaw,
+    postsRaw,
+    postsCountRaw,
+    changelogRaw,
+    changelogCountRaw,
+  ] = await queryBatch([
+    { sql: 'SELECT * FROM areas ORDER BY slug' },
+    { sql: 'SELECT * FROM devices ORDER BY slug' },
+    { sql: 'SELECT device_slug, area_slug, os, os_version, state, detail, source, updated FROM device_status ORDER BY area_slug' },
+    { sql: `${FORK_SELECT} ORDER BY CASE f.kind WHEN 'upstream' THEN 0 WHEN 'standalone' THEN 1 ELSE 2 END, f.repo COLLATE NOCASE` },
+    { sql: `${FORK_SUP_SQL} ${FORK_SUP_ORDER}` },
+    { sql: `${FORK_LIN_SQL} ${FORK_LIN_ORDER}` },
+    { sql: `${FORK_MNT_SQL} ${FORK_MNT_ORDER}` },
+    { sql: `${SUPPORTED_BY_SQL} ${SUPPORTED_BY_ORDER}` },
+    { sql: 'SELECT device_slug, COUNT(*) AS n FROM media WHERE deleted = 0 GROUP BY device_slug' },
+    { sql: `${MEDIA_SELECT} WHERE m.id IN (SELECT MAX(id) FROM media WHERE deleted = 0 AND content_type LIKE 'image/%' GROUP BY device_slug)` },
+    { sql: `SELECT DISTINCT m.device_slug, u.id AS user_id, u.display_name, u.github_login FROM (${MAINTAINERS_SQL}) m JOIN users u ON u.id = m.uid ORDER BY u.id` },
+    { sql: 'SELECT device_slug, method, fps_low, fps_high FROM gpu_accel' },
+    { sql: 'SELECT device_slug, n_device, n_host, n_impl, n_planned FROM porting_records WHERE device_slug IS NOT NULL' },
+    { sql: 'SELECT * FROM reddit_posts ORDER BY id DESC LIMIT ?', params: [feedPage] },
+    { sql: 'SELECT COUNT(*) AS n FROM reddit_posts' },
+    { sql: `SELECT * FROM changelog ${PUBLIC_CHANGELOG_WHERE} ORDER BY id DESC LIMIT ?`, params: [feedPage] },
+    { sql: `SELECT COUNT(*) AS n FROM changelog ${PUBLIC_CHANGELOG_WHERE}` },
+  ]);
+
+  const areas = areasRaw as Area[];
+  const devices = devicesRaw as Device[];
+  const statuses = statusesRaw as DeviceStatus[];
+  const forks = assembleForkViews(
+    forkRowsRaw as ForkRow[],
+    forkSupRaw as ForkSupRow[],
+    forkLinRaw as ForkLinRow[],
+    forkMntRaw as ForkMntRow[],
+  );
+  const support = groupSupportedBy(supportRaw as SupportedByRow[]);
+
+  const media = new Map<string, { latest: Media | null; count: number }>();
+  for (const c of mediaCountsRaw as Array<{ device_slug: string; n: number }>) {
+    media.set(c.device_slug, { latest: null, count: Number(c.n) });
+  }
+  for (const l of mediaLatestRaw as MediaRow[]) {
+    const e = media.get(l.device_slug) ?? { latest: null, count: 0 };
+    e.latest = mapMedia(l);
+    media.set(l.device_slug, e);
+  }
+
+  const group = <T extends { device_slug: string | null }>(rows: T[]) => {
+    const m = new Map<string, T[]>();
+    for (const r of rows) {
+      const k = r.device_slug ?? '';
+      if (!m.has(k)) m.set(k, []);
+      m.get(k)!.push(r);
+    }
+    return m;
+  };
+  const st = group(statuses);
+  const fk = group(forks);
+  const mt = group(maintainersRaw as Array<{ device_slug: string; user_id: number; display_name: string | null; github_login: string | null }>);
+
+  const accel = new Map<string, { method: string; fps_low: number | null; fps_high: number | null }>();
+  for (const r of accelRaw as Array<{ device_slug: string; method: string; fps_low: number | null; fps_high: number | null }>) {
+    accel.set(r.device_slug, { method: r.method, fps_low: r.fps_low ?? null, fps_high: r.fps_high ?? null });
+  }
+
+  const porting = new Map<string, Array<{ counts: { device_verified: number; host_verified: number; implemented: number; planned: number } }>>();
+  for (const r of portingRaw as Array<{ device_slug: string; n_device: number; n_host: number; n_impl: number; n_planned: number }>) {
+    (porting.get(r.device_slug) ?? porting.set(r.device_slug, []).get(r.device_slug)!).push({
+      counts: { device_verified: r.n_device, host_verified: r.n_host, implemented: r.n_impl, planned: r.n_planned },
+    });
+  }
+
+  const dashboardDevices = devices.map((d) => {
+    const sup = support.get(d.slug) ?? [];
+    const devForks = fk.get(d.slug) ?? [];
+    const families = deviceFamilies(sup, devForks);
+    const mainForkId = d.main_fork_id ?? null;
+    const mainRepo =
+      mainForkId != null
+        ? (sup.find((s) => s.fork_id === mainForkId)?.repo ?? devForks.find((f) => f.id === mainForkId)?.repo ?? null)
+        : (sup.find((s) => s.is_main)?.repo ?? null);
+    const maintainers = [...new Set((mt.get(d.slug) ?? []).map((m) => claimLabel(m.display_name, m.github_login, m.user_id)))];
+    const maintainerUsers = [
+      ...new Map(
+        (mt.get(d.slug) ?? []).map((m) => [
+          m.user_id,
+          { id: m.user_id, label: claimLabel(m.display_name, m.github_login, m.user_id), github_login: m.github_login },
+        ]),
+      ).values(),
+    ];
+    const devStatuses = st.get(d.slug) ?? [];
+    const ga = accel.get(d.slug) ?? null;
+    return {
+      ...d,
+      main_fork_id: mainForkId,
+      main_repo: mainRepo,
+      statuses: devStatuses.filter((s) => (s.os ?? 'ios') === 'ios'),
+      os_statuses: devStatuses
+        .filter((s) => (s.os ?? 'ios') !== 'ios')
+        .reduce<Record<string, DeviceStatus[]>>((m, s) => ((m[s.os] ??= []).push(s), m), {}),
+      // Reconstructed on the client from the top-level `forks` array.
+      forks: [],
+      claims: [],
+      maintainers,
+      maintainer_users: maintainerUsers,
+      supported_by: sup,
+      families,
+      family: families[0] ?? '',
+      ...gpuInfo(d),
+      gpu_accel: ga,
+      porting: porting.get(d.slug) ?? [],
+      latest_media: media.get(d.slug)?.latest ?? null,
+      media_count: media.get(d.slug)?.count ?? 0,
+    };
+  });
+
+  const posts = postsRaw as RedditPost[];
+  const postsTotal = Number((postsCountRaw as Array<{ n: number }>)[0]?.n ?? posts.length);
+  const changelog = changelogRaw as ChangelogEntry[];
+  const changelogTotal = Number((changelogCountRaw as Array<{ n: number }>)[0]?.n ?? changelog.length);
+
+  return {
+    areas,
+    devices: dashboardDevices,
+    forks,
+    posts,
+    postsTotal,
+    postsNext: posts.length < postsTotal ? posts.length : null,
+    changelog,
+    changelogTotal,
+    changelogNext: changelog.length < changelogTotal ? changelog.length : null,
+  };
 }

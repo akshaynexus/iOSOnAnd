@@ -4,7 +4,7 @@
 // written by its maintainers or an admin (requireDeviceEditor); each write
 // adds a changelog line "gpu <device>: <method>, <fps> fps".
 
-import { exec, queryAll, queryFirst } from '@/lib/db';
+import { exec, queryAll, queryFirst, queryInChunks } from '@/lib/db';
 import { HttpError, actorName, nowIso, oneOf, requireDeviceEditor, str, validSlug } from '@/lib/auth';
 import { appendChangelog } from '@/lib/changelog';
 
@@ -40,7 +40,7 @@ export interface GpuAccel {
 
 type Row = Omit<GpuAccel, 'repos' | 'method_label'> & { repos: string };
 
-function map(r: Row): GpuAccel {
+export function mapGpuAccel(r: Row): GpuAccel {
   const method = (GPU_METHODS as readonly string[]).includes(r.method) ? r.method : 'unknown';
   return {
     ...r,
@@ -52,22 +52,20 @@ function map(r: Row): GpuAccel {
   };
 }
 
-const COLS = 'device_slug, method, stack, fps_low, fps_high, fps_note, repos, detail, source, os_version, who, updated';
+export const GPU_ACCEL_COLS = 'device_slug, method, stack, fps_low, fps_high, fps_note, repos, detail, source, os_version, who, updated';
+export type GpuAccelRow = Row;
 
 export async function getGpuAccel(slug: string): Promise<GpuAccel | null> {
-  const r = await queryFirst<Row>(`SELECT ${COLS} FROM gpu_accel WHERE device_slug = ?`, [slug]);
-  return r ? map(r) : null;
+  const r = await queryFirst<Row>(`SELECT ${GPU_ACCEL_COLS} FROM gpu_accel WHERE device_slug = ?`, [slug]);
+  return r ? mapGpuAccel(r) : null;
 }
 
 /** The records of several devices at once, by device. */
 export async function gpuAccelBySlug(slugs: string[]): Promise<Map<string, GpuAccel>> {
   const out = new Map<string, GpuAccel>();
-  for (let i = 0; i < slugs.length; i += 90) {
-    const part = slugs.slice(i, i + 90);
-    if (!part.length) continue;
-    const rows = await queryAll<Row>(`SELECT ${COLS} FROM gpu_accel WHERE device_slug IN (${part.map(() => '?').join(', ')})`, part);
-    for (const r of rows) out.set(r.device_slug, map(r));
-  }
+  if (!slugs.length) return out;
+  const rows = await queryInChunks<Row>(`SELECT ${GPU_ACCEL_COLS} FROM gpu_accel WHERE device_slug`, '', slugs);
+  for (const r of rows) out.set(r.device_slug, mapGpuAccel(r));
   return out;
 }
 
@@ -174,23 +172,23 @@ export interface GpuIssue {
   updated: string;
 }
 
-const ISSUE_COLS = 'id, device_slug, kind, state, title, cause, fix, detail, source, os_version, who, created, updated';
-const ISSUE_ORDER = "ORDER BY CASE state WHEN 'open' THEN 0 WHEN 'workaround' THEN 1 ELSE 2 END, updated DESC";
+export const GPU_ISSUE_COLS = 'id, device_slug, kind, state, title, cause, fix, detail, source, os_version, who, created, updated';
+export const GPU_ISSUE_ORDER = "ORDER BY CASE state WHEN 'open' THEN 0 WHEN 'workaround' THEN 1 ELSE 2 END, updated DESC";
+const ISSUE_COLS = GPU_ISSUE_COLS;
+const ISSUE_ORDER = GPU_ISSUE_ORDER;
 
-function mapIssue(r: Omit<GpuIssue, 'kind_label'>): GpuIssue {
+export function mapGpuIssue(r: Omit<GpuIssue, 'kind_label'>): GpuIssue {
   const kind = (GPU_ISSUE_KINDS as readonly string[]).includes(r.kind) ? r.kind : 'other';
   return { ...r, kind, kind_label: GPU_ISSUE_LABELS[kind] };
 }
+const mapIssue = mapGpuIssue;
 
 /** Issues of several devices at once, by device (for device details). */
 export async function gpuIssuesBySlug(slugs: string[]): Promise<Map<string, GpuIssue[]>> {
   const out = new Map<string, GpuIssue[]>();
-  for (let i = 0; i < slugs.length; i += 90) {
-    const part = slugs.slice(i, i + 90);
-    if (!part.length) continue;
-    const rows = await queryAll<Omit<GpuIssue, 'kind_label'>>(`SELECT ${ISSUE_COLS} FROM gpu_issues WHERE device_slug IN (${part.map(() => '?').join(', ')}) ${ISSUE_ORDER}`, part);
-    for (const r of rows) (out.get(r.device_slug) ?? out.set(r.device_slug, []).get(r.device_slug)!).push(mapIssue(r));
-  }
+  if (!slugs.length) return out;
+  const rows = await queryInChunks<Omit<GpuIssue, 'kind_label'>>(`SELECT ${ISSUE_COLS} FROM gpu_issues WHERE device_slug`, ISSUE_ORDER, slugs);
+  for (const r of rows) (out.get(r.device_slug) ?? out.set(r.device_slug, []).get(r.device_slug)!).push(mapIssue(r));
   return out;
 }
 

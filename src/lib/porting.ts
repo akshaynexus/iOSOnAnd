@@ -7,7 +7,7 @@
 // component is a driver or tool with the hardware it drives and the boards
 // that use it. Read by everyone; written only by an admin import.
 
-import { exec, queryAll, queryFirst } from '@/lib/db';
+import { exec, queryAll, queryFirst, queryInChunks } from '@/lib/db';
 import { HttpError, nowIso } from '@/lib/auth';
 
 export const AREA_STATUSES = ['device-verified', 'host-verified', 'implemented', 'planned', 'not-applicable'] as const;
@@ -78,7 +78,9 @@ function parseAreas(s: string): PortingArea[] {
   }
 }
 
-function summaryOf(r: Row): PortingRecordSummary {
+export type PortingRow = Row;
+
+export function summaryOf(r: Row): PortingRecordSummary {
   const areas = parseAreas(r.areas);
   return {
     key: r.key,
@@ -103,7 +105,8 @@ function fullOf(r: Row): PortingRecord {
   return { ...summaryOf(r), areas: parseAreas(r.areas), components: r.components.split(',').filter(Boolean) };
 }
 
-const ORDER = 'ORDER BY n_device DESC, n_host DESC, n_impl DESC, repo';
+export const PORTING_ORDER = 'ORDER BY n_device DESC, n_host DESC, n_impl DESC, repo';
+const ORDER = PORTING_ORDER;
 
 export interface PortingQuery {
   device?: string;
@@ -145,12 +148,9 @@ export async function getPorting(key: string): Promise<PortingRecord> {
 /** Record summaries of several devices at once, by device (for device details). */
 export async function portingBySlug(slugs: string[]): Promise<Map<string, PortingRecordSummary[]>> {
   const out = new Map<string, PortingRecordSummary[]>();
-  for (let i = 0; i < slugs.length; i += 90) {
-    const part = slugs.slice(i, i + 90);
-    if (!part.length) continue;
-    const rows = await queryAll<Row>(`SELECT * FROM porting_records WHERE device_slug IN (${part.map(() => '?').join(', ')}) ${ORDER}`, part);
-    for (const r of rows) (out.get(r.device_slug!) ?? out.set(r.device_slug!, []).get(r.device_slug!)!).push(summaryOf(r));
-  }
+  if (!slugs.length) return out;
+  const rows = await queryInChunks<Row>('SELECT * FROM porting_records WHERE device_slug', ORDER, slugs);
+  for (const r of rows) (out.get(r.device_slug!) ?? out.set(r.device_slug!, []).get(r.device_slug!)!).push(summaryOf(r));
   return out;
 }
 

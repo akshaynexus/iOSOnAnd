@@ -13,7 +13,7 @@
 //   based_on    [{base, base_repo_url, relation, note}]  (repo_lineage, migrations/0006)
 //   base_project  the family label (forks.base_project)
 
-import { queryAll, queryFirst, exec } from '@/lib/db';
+import { chunkQueries, queryAll, queryBatch, queryFirst, queryInChunks, exec } from '@/lib/db';
 import {
   FORK_KINDS,
   FORK_MODES,
@@ -145,16 +145,6 @@ export const FORK_SELECT = `SELECT f.*, u.display_name AS m_display_name, u.gith
   FROM forks f LEFT JOIN users u ON u.id = f.maintainer_user_id`;
 
 const SUPPORT_ORDER = `CASE rd.support WHEN 'primary' THEN 0 WHEN 'merged' THEN 1 WHEN 'ported' THEN 2 ELSE 3 END`;
-const CHUNK = 90; // D1 allows at most 100 bound parameters per statement
-
-async function inChunks<T>(sqlBefore: string, sqlAfter: string, keys: Array<string | number>): Promise<T[]> {
-  const out: T[] = [];
-  for (let i = 0; i < keys.length; i += CHUNK) {
-    const part = keys.slice(i, i + CHUNK);
-    out.push(...(await queryAll<T>(`${sqlBefore} IN (${part.map(() => '?').join(', ')}) ${sqlAfter}`, part)));
-  }
-  return out;
-}
 
 /** True when the user is one of the repo's maintainers. */
 export async function isRepoMaintainer(userId: number, forkId: number): Promise<boolean> {
@@ -166,31 +156,24 @@ export async function repoMaintainerIds(forkId: number): Promise<number[]> {
   return (await queryAll<{ user_id: number }>('SELECT user_id FROM repo_maintainers WHERE fork_id = ? ORDER BY since, user_id', [forkId])).map((r) => r.user_id);
 }
 
-/** Attach maintainers and supports to fork rows (one extra query per 90 forks). */
-export async function forkViews(rows: ForkRow[]): Promise<ForkView[]> {
-  if (!rows.length) return [];
-  const sup = await inChunks<SupportRow & { fork_id: number }>(
-    `SELECT rd.fork_id, rd.device_slug, COALESCE(d.name, rd.device_slug) AS device_name, rd.support, v.repo AS via, rd.note
-       FROM repo_devices rd LEFT JOIN devices d ON d.slug = rd.device_slug LEFT JOIN forks v ON v.id = rd.via_fork_id
-      WHERE rd.fork_id`,
-    `ORDER BY ${SUPPORT_ORDER}, rd.device_slug`,
-    rows.map((r) => r.id),
-  );
+export const FORK_SUP_SQL = `SELECT rd.fork_id, rd.device_slug, COALESCE(d.name, rd.device_slug) AS device_name, rd.support, v.repo AS via, rd.note
+       FROM repo_devices rd LEFT JOIN devices d ON d.slug = rd.device_slug LEFT JOIN forks v ON v.id = rd.via_fork_id`;
+export const FORK_SUP_ORDER = `ORDER BY ${SUPPORT_ORDER}, rd.device_slug`;
+export const FORK_LIN_SQL = 'SELECT fork_id, base, relation, note, base_exists FROM repo_lineage';
+export const FORK_LIN_ORDER = `ORDER BY CASE relation WHEN 'fork-of' THEN 0 WHEN 'derived-from' THEN 1 WHEN 'ported-from' THEN 2 ELSE 3 END, base`;
+export const FORK_MNT_SQL = 'SELECT rm.fork_id, u.id, u.display_name, u.github_login, rm.since FROM repo_maintainers rm JOIN users u ON u.id = rm.user_id';
+export const FORK_MNT_ORDER = 'ORDER BY rm.since, u.id';
+
+export type ForkSupRow = SupportRow & { fork_id: number };
+export type ForkLinRow = { fork_id: number; base: string; relation: string; note: string; base_exists: number };
+export type ForkMntRow = { fork_id: number; id: number; display_name: string | null; github_login: string | null; since: string };
+
+export function assembleForkViews(rows: ForkRow[], sup: ForkSupRow[], lin: ForkLinRow[], mnt: ForkMntRow[]): ForkView[] {
   const byFork = new Map<number, SupportRow[]>();
   for (const { fork_id, ...s } of sup) {
     if (!byFork.has(fork_id)) byFork.set(fork_id, []);
     byFork.get(fork_id)!.push(s);
   }
-  const lin = await inChunks<{ fork_id: number; base: string; relation: string; note: string; base_exists: number }>(
-    'SELECT fork_id, base, relation, note, base_exists FROM repo_lineage WHERE fork_id',
-    `ORDER BY CASE relation WHEN 'fork-of' THEN 0 WHEN 'derived-from' THEN 1 WHEN 'ported-from' THEN 2 ELSE 3 END, base`,
-    rows.map((r) => r.id),
-  );
-  const mnt = await inChunks<{ fork_id: number; id: number; display_name: string | null; github_login: string | null; since: string }>(
-    'SELECT rm.fork_id, u.id, u.display_name, u.github_login, rm.since FROM repo_maintainers rm JOIN users u ON u.id = rm.user_id WHERE rm.fork_id',
-    'ORDER BY rm.since, u.id',
-    rows.map((r) => r.id),
-  );
   const mntByFork = new Map<number, Array<UserRef & { since: string }>>();
   for (const { fork_id, id, display_name, github_login, since } of mnt) {
     if (!mntByFork.has(fork_id)) mntByFork.set(fork_id, []);
@@ -215,6 +198,27 @@ export async function forkViews(rows: ForkRow[]): Promise<ForkView[]> {
     supports: byFork.get(f.id) ?? [],
     based_on: linByFork.get(f.id) ?? [],
   }));
+}
+
+/** Attach maintainers, supports and lineage to fork rows in a single D1 batch round-trip. */
+export async function forkViews(rows: ForkRow[], opts?: { all?: boolean }): Promise<ForkView[]> {
+  if (!rows.length) return [];
+  const ids = rows.map((r) => r.id);
+  const supQ = opts?.all
+    ? [{ sql: `${FORK_SUP_SQL} ${FORK_SUP_ORDER}` }]
+    : chunkQueries(`${FORK_SUP_SQL} WHERE rd.fork_id`, FORK_SUP_ORDER, ids);
+  const linQ = opts?.all
+    ? [{ sql: `${FORK_LIN_SQL} ${FORK_LIN_ORDER}` }]
+    : chunkQueries(`${FORK_LIN_SQL} WHERE fork_id`, FORK_LIN_ORDER, ids);
+  const mntQ = opts?.all
+    ? [{ sql: `${FORK_MNT_SQL} ${FORK_MNT_ORDER}` }]
+    : chunkQueries(`${FORK_MNT_SQL} WHERE rm.fork_id`, FORK_MNT_ORDER, ids);
+
+  const results = await queryBatch([...supQ, ...linQ, ...mntQ]);
+  const sup = results.slice(0, supQ.length).flat() as ForkSupRow[];
+  const lin = results.slice(supQ.length, supQ.length + linQ.length).flat() as ForkLinRow[];
+  const mnt = results.slice(supQ.length + linQ.length).flat() as ForkMntRow[];
+  return assembleForkViews(rows, sup, lin, mnt);
 }
 
 export async function forkView(row: ForkRow): Promise<ForkView> {
@@ -245,25 +249,28 @@ export interface SupportedBy {
   is_main: boolean;
 }
 
-export async function supportedBy(slugs: string[]): Promise<Map<string, SupportedBy[]>> {
-  const rows = await inChunks<Omit<SupportedBy, 'is_main'> & { device_slug: string; is_main: number }>(
-    `SELECT rd.device_slug, f.id AS fork_id, f.repo, f.kind, COALESCE(f.mode, 'native') AS mode, f.base_project,
+export const SUPPORTED_BY_SQL = `SELECT rd.device_slug, f.id AS fork_id, f.repo, f.kind, COALESCE(f.mode, 'native') AS mode, f.base_project,
             rd.support, v.repo AS via, rd.note,
             CASE WHEN d.main_fork_id = f.id THEN 1 ELSE 0 END AS is_main
        FROM repo_devices rd
        JOIN forks f ON f.id = rd.fork_id
        JOIN devices d ON d.slug = rd.device_slug
-       LEFT JOIN forks v ON v.id = rd.via_fork_id
-      WHERE rd.device_slug`,
-    `ORDER BY is_main DESC, CASE f.kind WHEN 'upstream' THEN 0 WHEN 'standalone' THEN 1 ELSE 2 END, ${SUPPORT_ORDER}, f.repo`,
-    slugs,
-  );
+       LEFT JOIN forks v ON v.id = rd.via_fork_id`;
+export const SUPPORTED_BY_ORDER = `ORDER BY is_main DESC, CASE f.kind WHEN 'upstream' THEN 0 WHEN 'standalone' THEN 1 ELSE 2 END, ${SUPPORT_ORDER}, f.repo`;
+export type SupportedByRow = Omit<SupportedBy, 'is_main'> & { device_slug: string; is_main: number };
+
+export function groupSupportedBy(rows: SupportedByRow[]): Map<string, SupportedBy[]> {
   const m = new Map<string, SupportedBy[]>();
   for (const { device_slug, is_main, ...r } of rows) {
     if (!m.has(device_slug)) m.set(device_slug, []);
     m.get(device_slug)!.push({ ...r, is_main: Boolean(is_main) });
   }
   return m;
+}
+
+export async function supportedBy(slugs: string[]): Promise<Map<string, SupportedBy[]>> {
+  const rows = await queryInChunks<SupportedByRow>(`${SUPPORTED_BY_SQL} WHERE rd.device_slug`, SUPPORTED_BY_ORDER, slugs);
+  return groupSupportedBy(rows);
 }
 
 /* ------------------------------------------------------------------ */

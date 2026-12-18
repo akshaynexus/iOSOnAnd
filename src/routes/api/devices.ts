@@ -62,7 +62,7 @@ async function handleGet({ request }: ApiCtx): Promise<Response> {
   if (family || gpu) {
     // families is derived (src/lib/forks.ts deviceFamilies), so this filter
     // runs on the detailed rows; there are a few hundred devices at most.
-    const all = await withDetails(await queryAll<Device>(`SELECT * FROM devices ${w} ORDER BY slug`, vals));
+    const all = await withDetails(await queryAll<Device>(`SELECT * FROM devices ${w} ORDER BY slug`, vals), false, { all: !w });
     const hit = all.filter(
       (d) =>
         (!family || d.families.some((f) => f.toLowerCase() === family.toLowerCase())) &&
@@ -74,7 +74,7 @@ async function handleGet({ request }: ApiCtx): Promise<Response> {
   const { rows, page: info } = await paged<Device>(`SELECT * FROM devices ${w} ORDER BY slug`, `SELECT COUNT(*) AS n FROM devices ${w}`, vals, page);
   // ?brief=1: slug and name only, for pickers (the full rows are large).
   if (sp.get('brief') === '1') return json({ devices: rows.map((d) => ({ slug: d.slug, name: d.name })), ...info });
-  return json({ devices: await withDetails(rows), ...info });
+  return json({ devices: await withDetails(rows, false, { all: !w && page.offset === 0 && rows.length === info.total }), ...info });
 }
 
 async function handlePost({ request }: ApiCtx): Promise<Response> {

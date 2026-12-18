@@ -6,18 +6,8 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { getCurrentUser, json, paged, pageParams } from '@/lib/auth';
 import { apiHandlers } from '@/lib/api';
+import { PUBLIC_CHANGELOG_WHERE } from '@/lib/changelog';
 import type { ChangelogEntry } from '@/lib/types';
-
-/** Changelog lines about accounts: only admins see them. */
-const ACCOUNT_EVENTS = [
-  "summary LIKE 'registered a new account%'",
-  "summary LIKE 'created account %'",
-  "summary LIKE 'account % removed'",
-  "summary LIKE 'github login:%'",
-  "summary LIKE 'github sign-in:%'",
-  "summary LIKE 'linked github%'",
-  "summary LIKE 'unlinked github%'",
-].join(' OR ');
 
 export const Route = createFileRoute('/api/changelog')({
   server: {
@@ -26,7 +16,7 @@ export const Route = createFileRoute('/api/changelog')({
         const sp = new URL(request.url).searchParams;
         const page = pageParams(sp, 50, 500);
         const admin = sp.get('accounts') === '1' && (await getCurrentUser(request))?.is_admin;
-        const w = admin ? '' : `WHERE NOT (${ACCOUNT_EVENTS})`;
+        const w = admin ? '' : PUBLIC_CHANGELOG_WHERE;
         const { rows, page: info } = await paged<ChangelogEntry>(`SELECT * FROM changelog ${w} ORDER BY id DESC`, `SELECT COUNT(*) AS n FROM changelog ${w}`, [], page);
         return json({ changelog: rows, ...info });
       },

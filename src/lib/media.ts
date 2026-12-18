@@ -10,7 +10,7 @@
 // support. DELETE is a soft delete (media.deleted = 1) plus the R2 delete.
 
 import { env } from 'cloudflare:workers';
-import { queryAll, queryFirst } from '@/lib/db';
+import { D1_CHUNK, queryBatch, queryFirst, queryInChunks } from '@/lib/db';
 import { HttpError } from '@/lib/auth';
 import { imageSize, sniff, type Sniffed } from '@/lib/sniff';
 import type { UserRef } from '@/lib/forks';
@@ -94,8 +94,6 @@ export async function loadMedia(id: string): Promise<MediaRow> {
   return r;
 }
 
-const CHUNK = 90;
-
 /**
  * Check the links an upload may carry: a status change and a notable feature,
  * both on `device`. The change's area becomes the upload's area when none is
@@ -134,45 +132,46 @@ export async function mediaLinks(
 /** The uploads linked to these status changes or features, by id. */
 export async function mediaByLink(column: 'history_id' | 'feature_id', ids: number[]): Promise<Map<number, Media[]>> {
   const out = new Map<number, Media[]>();
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const part = ids.slice(i, i + CHUNK);
-    if (!part.length) continue;
-    const rows = await queryAll<MediaRow>(
-      `${MEDIA_SELECT} WHERE m.deleted = 0 AND m.${column} IN (${part.map(() => '?').join(', ')}) ORDER BY m.id`,
-      part,
-    );
-    for (const r of rows) {
-      const k = Number(r[column]);
-      (out.get(k) ?? out.set(k, []).get(k)!).push(mapMedia(r));
-    }
+  if (!ids.length) return out;
+  const rows = await queryInChunks<MediaRow>(`${MEDIA_SELECT} WHERE m.deleted = 0 AND m.${column}`, 'ORDER BY m.id', ids);
+  for (const r of rows) {
+    const k = Number(r[column]);
+    (out.get(k) ?? out.set(k, []).get(k)!).push(mapMedia(r));
   }
   return out;
 }
 
-
 /** Per device: the newest image and the upload count (deleted ones excluded). */
 export async function mediaSummary(slugs: string[]): Promise<Map<string, { latest: Media | null; count: number }>> {
   const out = new Map<string, { latest: Media | null; count: number }>();
-  for (let i = 0; i < slugs.length; i += CHUNK) {
-    const part = slugs.slice(i, i + CHUNK);
+  if (!slugs.length) return out;
+  const queries: Array<{ sql: string; params: unknown[] }> = [];
+  let countChunks = 0;
+  for (let i = 0; i < slugs.length; i += D1_CHUNK) {
+    const part = slugs.slice(i, i + D1_CHUNK);
     const q = part.map(() => '?').join(', ');
-    const [counts, latest] = await Promise.all([
-      queryAll<{ device_slug: string; n: number }>(
-        `SELECT device_slug, COUNT(*) AS n FROM media WHERE deleted = 0 AND device_slug IN (${q}) GROUP BY device_slug`,
-        part,
-      ),
-      queryAll<MediaRow>(
-        `${MEDIA_SELECT} WHERE m.id IN (SELECT MAX(id) FROM media WHERE deleted = 0 AND content_type LIKE 'image/%'
-           AND device_slug IN (${q}) GROUP BY device_slug)`,
-        part,
-      ),
-    ]);
-    for (const c of counts) out.set(c.device_slug, { latest: null, count: Number(c.n) });
-    for (const l of latest) {
-      const e = out.get(l.device_slug) ?? { latest: null, count: 0 };
-      e.latest = mapMedia(l);
-      out.set(l.device_slug, e);
-    }
+    queries.push({
+      sql: `SELECT device_slug, COUNT(*) AS n FROM media WHERE deleted = 0 AND device_slug IN (${q}) GROUP BY device_slug`,
+      params: part,
+    });
+    countChunks++;
+  }
+  for (let i = 0; i < slugs.length; i += D1_CHUNK) {
+    const part = slugs.slice(i, i + D1_CHUNK);
+    const q = part.map(() => '?').join(', ');
+    queries.push({
+      sql: `${MEDIA_SELECT} WHERE m.id IN (SELECT MAX(id) FROM media WHERE deleted = 0 AND content_type LIKE 'image/%' AND device_slug IN (${q}) GROUP BY device_slug)`,
+      params: part,
+    });
+  }
+  const results = await queryBatch(queries);
+  const counts = results.slice(0, countChunks).flat() as Array<{ device_slug: string; n: number }>;
+  const latest = results.slice(countChunks).flat() as MediaRow[];
+  for (const c of counts) out.set(c.device_slug, { latest: null, count: Number(c.n) });
+  for (const l of latest) {
+    const e = out.get(l.device_slug) ?? { latest: null, count: 0 };
+    e.latest = mapMedia(l);
+    out.set(l.device_slug, e);
   }
   return out;
 }

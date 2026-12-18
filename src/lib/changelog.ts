@@ -6,6 +6,19 @@
 import { queryAll, exec } from '@/lib/db';
 import type { ChangelogEntry } from '@/lib/types';
 
+/** Changelog lines about accounts: only admins see them. */
+export const ACCOUNT_EVENTS_SQL = [
+  "summary LIKE 'registered a new account%'",
+  "summary LIKE 'created account %'",
+  "summary LIKE 'account % removed'",
+  "summary LIKE 'github login:%'",
+  "summary LIKE 'github sign-in:%'",
+  "summary LIKE 'linked github%'",
+  "summary LIKE 'unlinked github%'",
+].join(' OR ');
+
+export const PUBLIC_CHANGELOG_WHERE = `WHERE NOT (${ACCOUNT_EVENTS_SQL})`;
+
 export async function appendChangelog(who: string, summary: string): Promise<void> {
   try {
     await exec('INSERT INTO changelog (who, summary) VALUES (?, ?)', [who || '', summary]);

@@ -5,7 +5,7 @@
 // maintainers or an admin (requireDeviceEditor); each write adds a changelog
 // line "feature <device>: <name> -> <state>: <detail>".
 
-import { exec, queryAll, queryFirst } from '@/lib/db';
+import { exec, queryAll, queryFirst, queryInChunks } from '@/lib/db';
 import { HttpError, STATES, actorName, nowIso, oneOf, requireDeviceEditor, str, validSlug } from '@/lib/auth';
 import { appendChangelog } from '@/lib/changelog';
 import { osOf } from '@/lib/status';
@@ -33,23 +33,19 @@ async function withMedia(rows: DeviceFeature[]): Promise<DeviceFeature[]> {
   return rows.map((r) => ({ ...r, media: m.get(r.id) ?? [] }));
 }
 
-const COLS = 'id, device_slug, name, os, state, detail, source, who, created, updated';
+export const FEATURE_COLS = 'id, device_slug, name, os, state, detail, source, who, created, updated';
+const COLS = FEATURE_COLS;
 
 export async function listFeatures(slug: string): Promise<DeviceFeature[]> {
-  return withMedia(await queryAll<DeviceFeature>(`SELECT ${COLS} FROM device_features WHERE device_slug = ? ORDER BY CASE state WHEN 'works' THEN 0 WHEN 'in-progress' THEN 1 WHEN 'broken' THEN 2 ELSE 3 END, name COLLATE NOCASE`, [slug]));
+  return withMedia(await queryAll<DeviceFeature>(`SELECT ${FEATURE_COLS} FROM device_features WHERE device_slug = ? ORDER BY CASE state WHEN 'works' THEN 0 WHEN 'in-progress' THEN 1 WHEN 'broken' THEN 2 ELSE 3 END, name COLLATE NOCASE`, [slug]));
 }
 
 /** Features of several devices at once, by device. */
 export async function featuresBySlug(slugs: string[]): Promise<Map<string, DeviceFeature[]>> {
   const out = new Map<string, DeviceFeature[]>();
-  for (let i = 0; i < slugs.length; i += 90) {
-    const part = slugs.slice(i, i + 90);
-    const rows = await queryAll<DeviceFeature>(
-      `SELECT ${COLS} FROM device_features WHERE device_slug IN (${part.map(() => '?').join(', ')}) ORDER BY name COLLATE NOCASE`,
-      part,
-    ).then(withMedia);
-    for (const r of rows) (out.get(r.device_slug) ?? out.set(r.device_slug, []).get(r.device_slug)!).push(r);
-  }
+  if (!slugs.length) return out;
+  const rows = await queryInChunks<DeviceFeature>(`SELECT ${FEATURE_COLS} FROM device_features WHERE device_slug`, 'ORDER BY name COLLATE NOCASE', slugs).then(withMedia);
+  for (const r of rows) (out.get(r.device_slug) ?? out.set(r.device_slug, []).get(r.device_slug)!).push(r);
   return out;
 }
 

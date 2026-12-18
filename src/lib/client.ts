@@ -478,62 +478,6 @@ async function serverGet<T>(
   return { ok: true, data: (await res.json()) as T };
 }
 
-/**
- * Every row of a paged list endpoint: asks for big pages and follows
- * total/next until the list is complete (at most 20 pages).
- */
-async function serverGetAll<T>(
-  mod: Promise<{ Route: unknown }>,
-  path: string,
-  key: string,
-  limit = 500,
-): Promise<Result<{ items: T[]; total?: number }>> {
-  const items: T[] = [];
-  const seen = new Set<unknown>();
-  let offset = 0;
-  let total: number | undefined;
-  for (let i = 0; i < 20; i++) {
-    const sep = path.includes("?") ? "&" : "?";
-    const r = await serverGet<Record<string, unknown>>(mod, `${path}${sep}limit=${limit}&offset=${offset}`);
-    if (!r.ok) return r;
-    const rows = Array.isArray(r.data[key]) ? (r.data[key] as T[]) : [];
-    let fresh = 0;
-    for (const row of rows) {
-      const id = (row as { id?: unknown; slug?: unknown }).id ?? (row as { slug?: unknown }).slug ?? row;
-      if (seen.has(id)) continue;
-      seen.add(id);
-      items.push(row);
-      fresh++;
-    }
-    if (typeof r.data.total === "number") total = r.data.total;
-    const next = nextOffset(r.data, offset, rows.length, limit);
-    if (next === null || fresh === 0) break;
-    offset = next;
-  }
-  return { ok: true, data: { items, total } };
-}
-
-/** The first page of a feed, with its total and next offset. */
-async function serverPage<T>(
-  mod: Promise<{ Route: unknown }>,
-  path: string,
-  key: string,
-  limit: number,
-): Promise<Result<Page<T>>> {
-  const sep = path.includes("?") ? "&" : "?";
-  const r = await serverGet<Record<string, unknown>>(mod, `${path}${sep}limit=${limit}&offset=0`);
-  if (!r.ok) return r;
-  const items = Array.isArray(r.data[key]) ? (r.data[key] as T[]) : [];
-  return {
-    ok: true,
-    data: {
-      items,
-      total: typeof r.data.total === "number" ? r.data.total : undefined,
-      next: nextOffset(r.data, 0, items.length, limit),
-    },
-  };
-}
-
 function must<T>(r: Result<T>, what: string): T {
   if (!r.ok) throw new Error(`Loading ${what} failed (${r.status})`);
   return r.data;
@@ -555,33 +499,8 @@ export interface Dashboard {
 export const FEED_PAGE = 50;
 
 export const loadDashboard = createServerFn({ method: "GET" }).handler(async (): Promise<Dashboard> => {
-  // /api/devices already nests each device's statuses, forks, claims and
-  // maintainers; /api/forks adds the forks no device is assigned to.
-  const [areas, devices, forks, posts, changelog] = await Promise.all([
-    serverGet<{ areas: Area[] }>(import("@/routes/api/areas"), "/api/areas"),
-    serverGetAll<Device>(import("@/routes/api/devices"), "/api/devices", "devices"),
-    serverGetAll<Fork>(import("@/routes/api/forks"), "/api/forks", "forks"),
-    serverPage<Post>(import("@/routes/api/posts"), "/api/posts", "posts", FEED_PAGE),
-    serverPage<ChangelogEntry>(import("@/routes/api/changelog"), "/api/changelog", "changelog", FEED_PAGE),
-  ]);
-  const p = must(posts, "posts");
-  const c = must(changelog, "changelog");
-  return {
-    areas: must(areas, "areas").areas,
-    devices: must(devices, "devices").items.map((d) => ({
-      ...d,
-      statuses: d.statuses ?? [],
-      forks: d.forks ?? [],
-      claims: d.claims ?? [],
-    })),
-    forks: must(forks, "forks").items,
-    posts: p.items,
-    postsTotal: p.total,
-    postsNext: p.next,
-    changelog: c.items,
-    changelogTotal: c.total,
-    changelogNext: c.next,
-  };
+  const { loadDashboardData } = await import("@/lib/devices");
+  return (await loadDashboardData(FEED_PAGE)) as unknown as Dashboard;
 });
 
 export const loadDevice = createServerFn({ method: "GET" })

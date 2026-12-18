@@ -61,7 +61,7 @@ async function handleGet({ request }: ApiCtx): Promise<Response> {
     vals,
     page,
   );
-  return json({ forks: await forkViews(rows), ...info });
+  return json({ forks: await forkViews(rows, { all: !w && page.offset === 0 && rows.length === info.total }), ...info });
 }
 
 async function handlePost({ request }: ApiCtx): Promise<Response> {

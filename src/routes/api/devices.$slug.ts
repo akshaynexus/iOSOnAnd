@@ -34,9 +34,13 @@ async function loadDevice(slug: string): Promise<Device> {
 }
 
 async function handleGet({ params }: ApiCtx): Promise<Response> {
-  const [device] = await withDetails([await loadDevice(params.slug)], true);
-  // Page views (migration 0021): the last 7 and 30 days and all time.
-  return json({ device: { ...device, views: await viewsOf('device_view', device.slug) } });
+  const row = await loadDevice(params.slug);
+  const [[device], views] = await Promise.all([
+    withDetails([row], true),
+    // Page views (migration 0021): the last 7 and 30 days and all time.
+    viewsOf('device_view', row.slug),
+  ]);
+  return json({ device: { ...device, views } });
 }
 
 const PATCHABLE: Record<string, number> = {

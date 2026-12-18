@@ -3,7 +3,7 @@
 // tracker's own tables (status changes, updates, who writes them). Nothing per
 // person is stored: no IP, no user id, only how many times a day.
 
-import { exec, queryAll, queryFirst } from '@/lib/db';
+import { exec, queryBatch, queryFirst } from '@/lib/db';
 import { HttpError, nowIso, validSlug } from '@/lib/auth';
 import { likeEscape } from '@/lib/devices';
 
@@ -61,13 +61,6 @@ export async function recordHit(kind: string, rawKey: string): Promise<boolean> 
 export type Range = '7' | '30' | 'all';
 const since = (range: Range) => (range === 'all' ? '0000-00-00' : new Date(Date.now() - (Number(range) - 1) * 86_400_000).toISOString().slice(0, 10));
 
-async function top(kind: string, from: string, limit: number): Promise<Array<{ key: string; n: number }>> {
-  return queryAll<{ key: string; n: number }>(
-    'SELECT key, SUM(n) AS n FROM stats_daily WHERE kind = ? AND day >= ? GROUP BY key ORDER BY n DESC, key LIMIT ?',
-    [kind, from, limit],
-  );
-}
-
 export interface PublicStats {
   range: Range;
   since: string;
@@ -94,55 +87,84 @@ export interface PublicStats {
 /** Everything the Statistics page shows, for a range of days. */
 export async function publicStats(range: Range): Promise<PublicStats> {
   const from = since(range);
-  const [viewed, searched, terms, profiles, totalsRow, hitTotals, updated, contributors, dailyHits, dailyChanges] = await Promise.all([
-    top('device_view', from, 15),
-    top('search_device', from, 15),
-    top('search', from, 20),
-    top('profile_view', from, 10),
-    queryFirst<{ devices: number; repos: number; maintainers: number; working: number; gpu: number }>(
-      `SELECT (SELECT COUNT(*) FROM devices) AS devices,
+  const dailyFrom = range === 'all' ? since('30') : from;
+  const topSql = 'SELECT key, SUM(n) AS n FROM stats_daily WHERE kind = ? AND day >= ? GROUP BY key ORDER BY n DESC, key LIMIT ?';
+  const [
+    viewedRaw,
+    searchedRaw,
+    termsRaw,
+    profilesRaw,
+    totalsRows,
+    hitTotalsRaw,
+    updatedRaw,
+    contributorsRaw,
+    dailyHitsRaw,
+    dailyChangesRaw,
+  ] = await queryBatch([
+    { sql: topSql, params: ['device_view', from, 15] },
+    { sql: topSql, params: ['search_device', from, 15] },
+    { sql: topSql, params: ['search', from, 20] },
+    { sql: topSql, params: ['profile_view', from, 10] },
+    {
+      sql: `SELECT (SELECT COUNT(*) FROM devices) AS devices,
               (SELECT COUNT(*) FROM forks) AS repos,
               (SELECT COUNT(DISTINCT user_id) FROM repo_maintainers) AS maintainers,
               (SELECT COUNT(*) FROM device_status WHERE state = 'works' AND os = 'ios') AS working,
               (SELECT COUNT(DISTINCT device_slug) FROM device_status WHERE state = 'works' AND area_slug IN ('gpu', 'metal', 'gles')) AS gpu`,
-    ),
-    queryAll<{ kind: string; n: number }>('SELECT kind, SUM(n) AS n FROM stats_daily WHERE day >= ? GROUP BY kind', [from]),
-    queryAll<{ slug: string; name: string; image_url: string; changes: number }>(
-      `SELECT h.device_slug AS slug, d.name, d.image_url, COUNT(*) AS changes FROM status_history h JOIN devices d ON d.slug = h.device_slug
+    },
+    { sql: 'SELECT kind, SUM(n) AS n FROM stats_daily WHERE day >= ? GROUP BY kind', params: [from] },
+    {
+      sql: `SELECT h.device_slug AS slug, d.name, d.image_url, COUNT(*) AS changes FROM status_history h JOIN devices d ON d.slug = h.device_slug
         WHERE substr(h.created, 1, 10) >= ? GROUP BY h.device_slug ORDER BY changes DESC LIMIT 10`,
-      [from],
-    ),
-    queryAll<{ id: number | null; who: string; github_login: string | null; display_name: string | null; changes: number; phones: number }>(
-      `SELECT MAX(h.user_id) AS id, h.who, u.github_login, u.display_name, COUNT(*) AS changes, COUNT(DISTINCT h.device_slug) AS phones
+      params: [from],
+    },
+    {
+      sql: `SELECT MAX(h.user_id) AS id, h.who, u.github_login, u.display_name, COUNT(*) AS changes, COUNT(DISTINCT h.device_slug) AS phones
          FROM status_history h LEFT JOIN users u ON u.id = h.user_id
         WHERE substr(h.created, 1, 10) >= ? AND h.who NOT IN ('', 'admin') AND (u.is_admin IS NULL OR u.is_admin = 0)
           -- rows without a user id (history read back from the changelog) name admins by label only
           AND h.who NOT IN (SELECT '@' || github_login FROM users WHERE is_admin = 1 AND github_login IS NOT NULL)
           AND h.who NOT IN (SELECT display_name FROM users WHERE is_admin = 1 AND display_name IS NOT NULL AND display_name <> '')
         GROUP BY COALESCE('@' || u.github_login, NULLIF(u.display_name, ''), h.who) ORDER BY changes DESC LIMIT 10`,
-      [from],
-    ),
-    queryAll<{ day: string; kind: string; n: number }>(
-      "SELECT day, kind, SUM(n) AS n FROM stats_daily WHERE day >= ? AND kind IN ('device_view', 'search') GROUP BY day, kind",
-      [range === 'all' ? since('30') : from],
-    ),
-    queryAll<{ day: string; n: number }>(
-      'SELECT substr(created, 1, 10) AS day, COUNT(*) AS n FROM status_history WHERE substr(created, 1, 10) >= ? GROUP BY day',
-      [range === 'all' ? since('30') : from],
-    ),
+      params: [from],
+    },
+    {
+      sql: "SELECT day, kind, SUM(n) AS n FROM stats_daily WHERE day >= ? AND kind IN ('device_view', 'search') GROUP BY day, kind",
+      params: [dailyFrom],
+    },
+    {
+      sql: 'SELECT substr(created, 1, 10) AS day, COUNT(*) AS n FROM status_history WHERE substr(created, 1, 10) >= ? GROUP BY day',
+      params: [dailyFrom],
+    },
   ]);
 
+  const viewed = viewedRaw as Array<{ key: string; n: number }>;
+  const searched = searchedRaw as Array<{ key: string; n: number }>;
+  const terms = termsRaw as Array<{ key: string; n: number }>;
+  const profiles = profilesRaw as Array<{ key: string; n: number }>;
+  const totalsRow = (totalsRows as Array<{ devices: number; repos: number; maintainers: number; working: number; gpu: number }>)[0];
+  const hitTotals = hitTotalsRaw as Array<{ kind: string; n: number }>;
+  const updated = updatedRaw as Array<{ slug: string; name: string; image_url: string; changes: number }>;
+  const contributors = contributorsRaw as Array<{ id: number | null; who: string; github_login: string | null; display_name: string | null; changes: number; phones: number }>;
+  const dailyHits = dailyHitsRaw as Array<{ day: string; kind: string; n: number }>;
+  const dailyChanges = dailyChangesRaw as Array<{ day: string; n: number }>;
+
+  const devSlugs = [...new Set([...viewed, ...searched].map((r) => r.key))];
+  const profileIds = [...new Set(profiles.map((p) => Number(p.key)).filter((id) => Number.isFinite(id)))];
+  const q2: Array<{ sql: string; params: unknown[] }> = [];
+  const devIdx = devSlugs.length
+    ? (q2.push({ sql: `SELECT slug, name, image_url FROM devices WHERE slug IN (${devSlugs.map(() => '?').join(', ')})`, params: devSlugs }), q2.length - 1)
+    : -1;
+  const userIdx = profileIds.length
+    ? (q2.push({ sql: `SELECT id, display_name, github_login FROM users WHERE id IN (${profileIds.map(() => '?').join(', ')})`, params: profileIds }), q2.length - 1)
+    : -1;
+  const res2 = q2.length ? await queryBatch(q2) : [];
+
   const devs = new Map(
-    (await queryAll<{ slug: string; name: string; image_url: string }>(
-      `SELECT slug, name, image_url FROM devices WHERE slug IN (${[...viewed, ...searched].map(() => '?').join(', ') || "''"})`,
-      [...viewed, ...searched].map((r) => r.key),
-    )).map((d) => [d.slug, d]),
+    (devIdx >= 0 ? (res2[devIdx] as Array<{ slug: string; name: string; image_url: string }>) : []).map((d) => [d.slug, d]),
   );
   const users = new Map(
-    (await queryAll<{ id: number; display_name: string | null; github_login: string | null }>(
-      `SELECT id, display_name, github_login FROM users WHERE id IN (${profiles.map(() => '?').join(', ') || '0'})`,
-      profiles.map((p) => Number(p.key)),
-    )).map((u) => [u.id, u]),
+    (userIdx >= 0 ? (res2[userIdx] as Array<{ id: number; display_name: string | null; github_login: string | null }>) : []).map((u) => [u.id, u]),
   );
   const hits = Object.fromEntries(hitTotals.map((h) => [h.kind, Number(h.n)]));
 
