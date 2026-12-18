@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis, type MouseHandlerDataParam } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
+import { reducedMotion } from "@/components/motion";
 
 interface Props {
   title: string;
@@ -27,8 +28,9 @@ export default function TrendChart({ title, lines, values, unit, hidden, current
     if (Number.isInteger(i) && i >= 0 && i < data.length) onInspect(i);
   };
 
+  const animate = !reducedMotion();
   return (
-    <ChartContainer config={config} className="aspect-auto h-64 w-full min-w-0 touch-pan-y rounded-md focus-within:ring-2 focus-within:ring-ring">
+    <ChartContainer config={config} className="aspect-auto h-56 w-full min-w-0 touch-pan-y rounded-md focus-within:ring-2 focus-within:ring-ring sm:h-60">
       <LineChart accessibilityLayer aria-label={title} data={data} margin={{ top: 12, right: 15, bottom: 0, left: 0 }}
         onMouseMove={inspect} onClick={inspect} onTouchStart={inspect} onTouchMove={inspect}>
         <CartesianGrid vertical={false} strokeDasharray="3 5" />
@@ -49,7 +51,7 @@ export default function TrendChart({ title, lines, values, unit, hidden, current
           <Line key={line.label} dataKey={`series${i}`} name={line.label} type="linear" hide={hidden.includes(i)}
             stroke={`var(--color-series${i})`} strokeDasharray={line.dash?.join(" ")} strokeWidth={2.5}
             dot={{ r: 3, fill: "var(--card)", strokeWidth: 2 }} activeDot={{ r: 5 }}
-            connectNulls={false} isAnimationActive={false} />
+            connectNulls={false} isAnimationActive={animate} animationDuration={450} animationEasing="ease-out" />
         ))}
       </LineChart>
     </ChartContainer>

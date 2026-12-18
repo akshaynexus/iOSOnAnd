@@ -35,9 +35,9 @@ export function KpiGrid({ items, className, label }: { items: Kpi[]; className?:
   return (
     <dl aria-label={label} className={cn(CARD, "grid grid-cols-2 gap-px overflow-hidden bg-border sm:grid-cols-3 lg:grid-cols-6", className)}>
       {items.map((k) => (
-        <div key={k.label} className="flex min-w-0 flex-col gap-1 bg-card px-4 py-3.5 sm:px-5 sm:py-4">
+        <div key={k.label} className="flex min-w-0 flex-col gap-0.5 bg-card px-4 py-2.5">
           <dt className="truncate text-xs text-muted-foreground">{k.label}</dt>
-          <dd className="text-2xl leading-tight font-semibold tracking-tight tabular-nums">{k.text ?? (k.value == null ? "–" : nf.format(k.value))}</dd>
+          <dd className="text-xl leading-7 font-semibold tracking-tight tabular-nums sm:text-2xl">{k.text ?? (k.value == null ? "–" : nf.format(k.value))}</dd>
           {k.hint ? <dd className="truncate text-xs text-muted-foreground">{k.hint}</dd> : null}
         </div>
       ))}
@@ -66,12 +66,12 @@ export function ChartCard({
 }) {
   return (
     <section className={cn(CARD, "flex min-w-0 flex-col overflow-hidden", className)}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b px-4 py-2.5">
         <h3 className="text-sm font-semibold">{title}</h3>
         {aside ? <div className="min-w-0 text-xs text-muted-foreground tabular-nums">{aside}</div> : null}
       </div>
-      <div className={cn("flex min-w-0 flex-1 flex-col gap-3 p-4", bodyClassName)}>{children}</div>
-      {footer ? <div className="border-t px-4 py-2.5 text-xs text-muted-foreground">{footer}</div> : null}
+      <div className={cn("flex min-w-0 flex-1 flex-col gap-3 p-3.5", bodyClassName)}>{children}</div>
+      {footer ? <div className="border-t px-4 py-2 text-xs text-muted-foreground">{footer}</div> : null}
     </section>
   );
 }

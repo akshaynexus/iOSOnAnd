@@ -134,15 +134,15 @@ export function OverviewCharts({ stats, onDays, onGroup, onCompare }: {
   onCompare: () => void;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <Suspense fallback={<div className="h-80 animate-pulse rounded-[14px] bg-muted" role="status" aria-label="Loading activity" />}>
-        <ReportActivity daily={stats.daily} range={<DateRange days={stats.days} onChange={onDays} />} />
-      </Suspense>
-      <div className="grid min-w-0 gap-6 lg:grid-cols-2">
-        <Suspense fallback={<div role="status" aria-label="Loading downloads and devices" className="h-96 animate-pulse rounded-[14px] bg-muted lg:col-span-2" />}>
-          <ReportDistributionCharts stats={stats} onGroup={onGroup} onCompare={onCompare} />
+    <div className="grid min-w-0 gap-4 lg:grid-cols-12">
+      <div className="min-w-0 lg:col-span-7">
+        <Suspense fallback={<div className="h-64 animate-pulse rounded-[14px] bg-muted" role="status" aria-label="Loading activity" />}>
+          <ReportActivity daily={stats.daily} range={<DateRange days={stats.days} onChange={onDays} />} />
         </Suspense>
       </div>
+      <Suspense fallback={<div role="status" aria-label="Loading downloads and devices" className="h-96 animate-pulse rounded-[14px] bg-muted lg:col-span-5" />}>
+        <ReportDistributionCharts stats={stats} onGroup={onGroup} onCompare={onCompare} />
+      </Suspense>
     </div>
   );
 }
@@ -211,7 +211,7 @@ function ThermalCharts({ stats }: { stats: TelemetryStats }) {
   );
 }
 
-const RANKING_SIZE = 9;
+const RANKING_SIZE = 7;
 const DIMENSIONS = { phone: "Device", runtime: "Runtime", engine: "Engine" };
 type Dimension = keyof typeof DIMENSIONS;
 type Metric = "fps_avg" | "fps_max" | "fps_min" | "sessions";
@@ -389,13 +389,13 @@ function PerformanceComparison({
           return (
             <li key={r.key}>
               <button type="button" aria-expanded={open} onClick={() => setExpanded(open ? null : r.key)}
-                className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 gap-y-2 px-4 py-3 text-left tabular-nums transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:bg-muted/40 sm:grid-cols-[minmax(12rem,1.2fr)_minmax(4rem,2fr)_7rem_auto]">
+                className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-left tabular-nums transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:bg-muted/40 sm:grid-cols-[minmax(9rem,1.2fr)_minmax(3rem,1.6fr)_6rem_auto]">
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{r.label}</span>
                   <span className="block text-xs text-muted-foreground">{metric === "sessions" ? cell(r.fps_avg, " avg FPS") : count(r.sessions, "session")}{r.versions != null && r.versions > 1 && ` · ${count(r.versions, "runtime")}`}</span>
                 </span>
-                <span aria-hidden className={cn("col-span-full row-start-2 h-2 overflow-hidden rounded-full bg-muted sm:col-span-1 sm:row-auto", value == null && "invisible max-sm:hidden")}>
-                  <span className={cn("block h-full rounded-full", by === "engine" && !r.key ? "bg-muted-foreground" : "bg-viz-1")} style={{ width: `${(value ?? 0) / max * 100}%` }} />
+                <span aria-hidden className={cn("col-span-full row-start-2 h-1.5 overflow-hidden rounded-full bg-muted sm:col-span-1 sm:row-auto", value == null && "invisible max-sm:hidden")}>
+                  <span className={cn("block h-full rounded-full transition-[width] duration-500 ease-out", by === "engine" && !r.key ? "bg-muted-foreground" : "bg-viz-1")} style={{ width: `${(value ?? 0) / max * 100}%` }} />
                 </span>
                 <span className="text-right">
                   <span className={value == null ? "text-sm text-muted-foreground" : "block font-semibold"}>{value == null ? "No reading" : metric === "sessions" ? count(value, "session") : `${value} FPS`}</span>
@@ -458,8 +458,8 @@ export function PerformanceSection({ stats, summary, sessions, onGroup, onDays }
   ];
 
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div role="group" aria-label="Performance view" className="inline-flex flex-wrap rounded-lg border p-0.5">
           {views.map((item) => (
             <button
@@ -479,22 +479,24 @@ export function PerformanceSection({ stats, summary, sessions, onGroup, onDays }
         {(view === "recent" || view === "thermal") && onDays && <DateRange days={stats.days} onChange={onDays} />}
       </div>
       {view === "compare" && (
-        <div className="flex min-w-0 flex-col gap-6">
-          <section className="min-w-0 overflow-hidden rounded-[14px] border bg-card">
-            <Suspense fallback={<div className="h-80 animate-pulse bg-muted" role="status" aria-label="Loading FPS charts" />}>
+        <div className="grid min-w-0 items-start gap-4 lg:grid-cols-12">
+          <section className="min-w-0 overflow-hidden rounded-[14px] border bg-card lg:col-span-7">
+            <Suspense fallback={<div className="h-72 animate-pulse bg-muted" role="status" aria-label="Loading FPS charts" />}>
               <RuntimeFps key={JSON.stringify([stats.device, stats.runtime])} groups={stats.groups} />
             </Suspense>
           </section>
-          <PerformanceComparison
-            key={JSON.stringify([stats.device, stats.runtime, by, metric])}
-            by={by}
-            metric={metric}
-            onBy={setBy}
-            onMetric={setMetric}
-            stats={stats}
-            summary={summary}
-            onGroup={onGroup}
-          />
+          <div className="min-w-0 lg:col-span-5">
+            <PerformanceComparison
+              key={JSON.stringify([stats.device, stats.runtime, by, metric])}
+              by={by}
+              metric={metric}
+              onBy={setBy}
+              onMetric={setMetric}
+              stats={stats}
+              summary={summary}
+              onGroup={onGroup}
+            />
+          </div>
         </div>
       )}
       {view === "faults" && (

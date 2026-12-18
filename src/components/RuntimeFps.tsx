@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis, type MouseHandlerDataParam } from "recharts";
 import { NativeSelect } from "@/components/Field";
+import { reducedMotion } from "@/components/motion";
 import { ChartContainer, ChartTooltip } from "@/components/ui/chart";
 import type { PhoneRuntimeGroup } from "@/lib/reportGroups";
 import { runtimeLabel } from "@/lib/reportLabels";
@@ -52,9 +53,10 @@ export default function RuntimeFps({ groups }: { groups: Pair[] }) {
     const row = data[Number(activeTooltipIndex)];
     if (row) setVersion(row.version);
   };
+  const animate = !reducedMotion();
   return (
     <div className="min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
         <h3 className="text-sm font-semibold">FPS by runtime</h3>
         <label className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
           Runtime
@@ -64,16 +66,16 @@ export default function RuntimeFps({ groups }: { groups: Pair[] }) {
           </NativeSelect>
         </label>
       </div>
-      <div role="group" aria-label="Visible devices" className="grid grid-cols-2 gap-2 px-4 pt-3 sm:grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))]">
+      <div role="group" aria-label="Visible devices" className="grid grid-cols-2 gap-1.5 px-3.5 pt-3 sm:grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))]">
         {series.map((s) => {
           const pair = selected.pairs.get(s.key);
           const active = !hidden.includes(s.key);
           return (
             <button type="button" key={s.key} aria-pressed={active} disabled={active && visible.length === 1}
               onClick={() => { setHidden(active ? [...hidden, s.key] : hidden.filter((k) => k !== s.key)); setVersion(undefined); }}
-              className="min-w-0 rounded-lg border px-2.5 py-2 text-left transition-colors enabled:hover:bg-muted/40 aria-[pressed=false]:opacity-50">
-              <span className="block truncate border-l-[3px] pl-2 text-xs font-medium" style={{ borderColor: active ? s.color : "var(--border)" }}>{s.label}</span>
-              <span className="mt-1 flex flex-wrap gap-x-2.5 text-xs text-muted-foreground tabular-nums">
+              className="min-w-0 rounded-lg border px-2 py-1.5 text-left transition-colors enabled:hover:bg-muted/40 aria-[pressed=false]:opacity-50">
+              <span className="block truncate border-l-[3px] pl-1.5 text-xs font-medium" style={{ borderColor: active ? s.color : "var(--border)" }}>{s.label}</span>
+              <span className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-muted-foreground tabular-nums">
                 {!active ? "Hidden" : pair?.fps_avg == null && pair?.fps_max == null ? "No reading" : <>
                   <span>Avg <strong className="text-foreground">{pair.fps_avg ?? "–"}</strong></span>
                   <span>High <strong className="text-foreground">{pair.fps_max ?? "–"}</strong></span>
@@ -83,12 +85,12 @@ export default function RuntimeFps({ groups }: { groups: Pair[] }) {
           );
         })}
       </div>
-      <div className="grid gap-6 p-4 md:grid-cols-2">
+      <div className="grid gap-4 p-3.5 sm:grid-cols-2">
         {plots.map(({ key, title }) => (
           <figure key={key} className="min-w-0">
-            <figcaption className="mb-2 text-xs font-medium text-muted-foreground">{title}</figcaption>
+            <figcaption className="mb-1.5 text-xs font-medium text-muted-foreground">{title}</figcaption>
             {data.some((d) => visible.some((s) => d.pairs.get(s.key)?.[key] != null)) ? (
-              <ChartContainer config={config} className="h-56 w-full min-w-0 touch-pan-y aspect-auto focus-within:ring-2 sm:h-64">
+              <ChartContainer config={config} className="h-48 w-full min-w-0 touch-pan-y aspect-auto focus-within:ring-2 sm:h-52">
                 <BarChart data={data} accessibilityLayer aria-label={`${title} by device and runtime`} barGap={0} barCategoryGap="10%"
                   margin={{ top: 6, left: 0, right: 8, bottom: 0 }} onMouseMove={inspect} onTouchMove={inspect} onTouchStart={inspect} onClick={inspect}>
                   <CartesianGrid vertical={false} strokeDasharray="3 4" />
@@ -99,7 +101,8 @@ export default function RuntimeFps({ groups }: { groups: Pair[] }) {
                   <ChartTooltip isAnimationActive={false} cursor={{ fill: "var(--muted)" }} content={() => null} />
                   {visible.map((s) => (
                     <Bar key={s.id} dataKey={(d: typeof data[number]) => d.pairs.get(s.key)?.[key] ?? null}
-                      name={s.label} fill={`var(--color-${s.id})`} maxBarSize={48} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+                      name={s.label} fill={`var(--color-${s.id})`} maxBarSize={44} radius={[3, 3, 0, 0]}
+                      isAnimationActive={animate} animationDuration={450} animationEasing="ease-out" />
                   ))}
                 </BarChart>
               </ChartContainer>

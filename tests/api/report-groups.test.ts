@@ -95,7 +95,7 @@ test('performance paginates devices and keeps distinct models separate', () => {
     stats: { phones, device: null, runtime: null, groups: [], totals: { sessions: 48, faults: 0 } } as any,
     summary: [],
   }));
-  expect(all).toContain('1–9 of 12 devices');
+  expect(all).toContain('1–7 of 12 devices');
   expect(all).toContain('Galaxy S25+');
   expect(all.indexOf('Galaxy S25 Ultra')).toBeLessThan(all.indexOf('Galaxy S25+'));
   expect(all).not.toContain('Phone 0');

@@ -5,6 +5,7 @@
 // Data: GET /api/telemetry/stats (public aggregates), GET /api/reports and
 // GET /api/telemetry (summary). Bundle links and private session details are admin-only.
 import { lazy, Suspense } from "react";
+import { Activity, FileText, Gauge, LayoutDashboard } from "lucide-react";
 import { useAuth } from "@/components/auth";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { RouteError, RoutePending } from "@/components/Page";
@@ -13,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { REPORTS_PAGE, loadReportsPage, loadTelemetryPage, loadTelemetryStats, parseReportFilters, type ReportFilters, type StatsDays } from "@/lib/client";
 import { phoneGroupKey } from "@/lib/reportLabels";
 import { seo } from "@/lib/seo";
+import { cn } from "@/lib/utils";
 
 const AdminSessions = lazy(() => import("@/components/AdminSessions"));
 type Tab = "overview" | "reports" | "performance" | "sessions";
@@ -78,16 +80,22 @@ function ReportsPage() {
   };
   const setGroup = (group: GroupSelection) => go({ ...group, offset: undefined });
 
+  const navItems: Array<{ value: Tab; label: string; icon: typeof LayoutDashboard }> = [
+    { value: "overview", label: "Overview", icon: LayoutDashboard },
+    { value: "performance", label: "Performance", icon: Gauge },
+    { value: "reports", label: "Reports", icon: FileText },
+    ...(isAdmin ? [{ value: "sessions" as Tab, label: "Sessions", icon: Activity }] : []),
+  ];
+
   return (
-    <Tabs value={tab} onValueChange={(v) => go({ tab: v as Tab })} className="flex min-w-0 flex-col gap-6">
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <Tabs value={tab} onValueChange={(v) => go({ tab: v as Tab })} className="flex min-w-0 flex-col gap-4 pb-20 sm:pb-0">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-xl font-semibold tracking-tight">Reports</h1>
-          <TabsList aria-label="Reports views" className={isAdmin ? "grid! h-auto! w-full grid-cols-2 sm:flex! sm:w-fit [&>button]:h-8" : "w-full sm:w-fit"}>
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="performance">Performance</TabsTrigger>
-            <TabsTrigger value="reports">Reports</TabsTrigger>
-            {isAdmin && <TabsTrigger value="sessions">Sessions</TabsTrigger>}
+          <TabsList aria-label="Reports views" className="hidden sm:inline-flex">
+            {navItems.map((item) => (
+              <TabsTrigger key={item.value} value={item.value}>{item.label}</TabsTrigger>
+            ))}
           </TabsList>
         </div>
         <GroupFilters stats={stats} value={search} onChange={setGroup} />
@@ -102,13 +110,13 @@ function ReportsPage() {
         </TabsContent>
       )}
       <TabsContent value="overview">
-        {stats && <div className="flex min-w-0 flex-col gap-6">
+        {stats && <div className="flex min-w-0 flex-col gap-4">
           <ReportsKpis stats={stats} />
           <OverviewCharts stats={stats} onDays={(days) => go({ days })} onGroup={setGroup} onCompare={() => go({ tab: "performance" })} />
         </div>}
       </TabsContent>
 
-      <TabsContent value="reports" className="flex flex-col gap-4">
+      <TabsContent value="reports" className="flex flex-col gap-3">
         <ReportFiltersBar admin={isAdmin} value={search} totals={stats?.totals} onChange={(f) => go({ ...f, tab: "reports" })} />
         {page.reports.length ? (
           <ReportTable admin={isAdmin} reports={page.reports} />
@@ -121,6 +129,34 @@ function ReportsPage() {
       <TabsContent value="performance">
         {stats ? <PerformanceSection stats={stats} summary={telemetry.summary} sessions={telemetry.sessions} onDays={(days) => go({ days })} onGroup={setGroup} /> : null}
       </TabsContent>
+
+      <nav
+        aria-label="Reports navigation"
+        className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 backdrop-blur-md sm:hidden"
+        style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
+      >
+        <div className={cn("grid h-14", navItems.length === 4 ? "grid-cols-4" : "grid-cols-3")}>
+          {navItems.map(({ value, label, icon: Icon }) => {
+            const active = tab === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => go({ tab: value })}
+                className={cn(
+                  "relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors",
+                  active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {active && <span aria-hidden className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-foreground" />}
+                <Icon className="size-4" aria-hidden />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </Tabs>
   );
 }
