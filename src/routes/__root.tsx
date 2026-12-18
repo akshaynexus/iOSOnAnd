@@ -1,18 +1,20 @@
 import { HeadContent, Link, Outlet, Scripts, createRootRoute } from "@tanstack/react-router";
 import { ThemeProvider } from "next-themes";
 import { SkeletonTheme } from "react-loading-skeleton";
-import "react-loading-skeleton/dist/skeleton.css";
 import { AuthProvider } from "@/components/auth";
 import { Page } from "@/components/Page";
 import { Toaster } from "@/components/ui/sonner";
 import { SITE_DESCRIPTION, seo } from "@/lib/seo";
-import "../styles.css";
+import appCss from "../styles.css?url";
 
 const base = seo({ title: "iOSOnAnd: iOS on Android status", description: SITE_DESCRIPTION });
 
 export const Route = createRootRoute({
   head: () => ({
-    links: [{ rel: "icon", href: "/favicon.svg", type: "image/svg+xml" }],
+    links: [
+      { rel: "stylesheet", href: appCss },
+      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+    ],
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },

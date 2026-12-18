@@ -37,6 +37,18 @@ function toCacheEntry(res: Response): Response {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
+async function withCssPreloadHeader(res: Response): Promise<Response> {
+  const html = await res.text();
+  const headers = new Headers(res.headers);
+  const head = html.slice(0, 4096);
+  const links: string[] = [];
+  for (const m of head.matchAll(/<link[^>]+rel=["']stylesheet["'][^>]+href=["'](\/assets\/[^"']+\.css)["']/gi)) {
+    links.push(`<${m[1]}>; rel=preload; as=style`);
+  }
+  if (links.length) headers.set('link', links.join(', '));
+  return new Response(html, { status: res.status, statusText: res.statusText, headers });
+}
+
 function canStore(res: Response): boolean {
   if (res.status !== 200) return false;
   if (res.headers.has('set-cookie')) return false;
@@ -64,7 +76,10 @@ export default {
           (async () => {
             try {
               const fresh = await server.fetch(new Request(url.toString(), { method: 'GET', headers: { accept: 'text/html' } }));
-              if (canStore(fresh)) await cache.put(cacheKey, toCacheEntry(fresh));
+              if (canStore(fresh)) {
+                const hinted = await withCssPreloadHeader(fresh);
+                await cache.put(cacheKey, toCacheEntry(hinted));
+              }
             } catch {
               /* keep serving cached copy until next refresh */
             }
@@ -76,8 +91,9 @@ export default {
 
     const fresh = await server.fetch(request);
     if (canStore(fresh)) {
-      ctx.waitUntil(cache.put(cacheKey, toCacheEntry(fresh.clone())));
-      return withClientHeaders(fresh, 'MISS');
+      const hinted = await withCssPreloadHeader(fresh);
+      ctx.waitUntil(cache.put(cacheKey, toCacheEntry(hinted.clone())));
+      return withClientHeaders(hinted, 'MISS');
     }
     return fresh;
   },

@@ -1,0 +1,6 @@
+/* Fumadocs UI (/docs only): shadcn.css maps its --color-fd-* tokens onto the
+   app's neutral palette in src/styles.css. Kept out of the global stylesheet so
+   non-docs pages do not download ~800 Fumadocs rules on initial load. */
+@import "tailwindcss";
+@import "fumadocs-ui/css/shadcn.css";
+@import "fumadocs-ui/css/preset.css";

@@ -10,7 +10,6 @@
 import { useEffect, useRef } from "react";
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
 import { useGlSlot } from "./glBudget";
-import "./SpecularButton.css";
 
 const PAD = 24;
 const TAU = Math.PI * 2;

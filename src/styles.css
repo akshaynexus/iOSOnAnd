@@ -2,10 +2,11 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/roboto-flex/opsz.css";
-/* Fumadocs UI (/docs): shadcn.css maps its --color-fd-* tokens onto the
-   tokens below, so the docs use the same neutral palette, light and dark. */
-@import "fumadocs-ui/css/shadcn.css";
-@import "fumadocs-ui/css/preset.css";
+@import "react-loading-skeleton/dist/skeleton.css";
+@import "./components/reactbits/PillNav.css";
+@import "./components/reactbits/SpecularButton.css";
+@import "./components/reactbits/ReflectiveCard.css";
+@import "./components/reactbits/AnimatedList.css";
 
 @custom-variant dark (&:is(.dark *));
 

@@ -74,7 +74,7 @@ function useActiveHref(): string {
 /** Two offset phone outlines: the site's mark. */
 function Mark() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} aria-hidden>
+    <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} aria-hidden>
       <rect x="3.5" y="4.5" width="9" height="15" rx="2.2" />
       <path d="M14.5 6.5h2.8a2.2 2.2 0 0 1 2.2 2.2v10.6a2.2 2.2 0 0 1-2.2 2.2h-5.1a2.2 2.2 0 0 1-2.1-1.5" opacity="0.6" />
       <path d="M6.5 16.5h3" strokeLinecap="round" />

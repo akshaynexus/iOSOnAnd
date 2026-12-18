@@ -14,7 +14,6 @@ import type {
   PointerEvent as ReactPointerEvent,
   ReactNode,
 } from "react";
-import "./PillNav.css";
 
 type Vars = Record<string, string>;
 

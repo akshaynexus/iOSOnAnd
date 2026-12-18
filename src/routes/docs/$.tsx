@@ -12,6 +12,7 @@ import { useFumadocsLoader } from 'fumadocs-core/source/client';
 import { docs, source } from '@/lib/source';
 import { useMDXComponents } from '@/components/mdx';
 import { seo } from '@/lib/seo';
+import docsCss from '@/docs.css?url';
 
 const serverLoader = createServerFn({ method: 'GET' })
   .validator((slugs: string[]) => slugs)
@@ -34,15 +35,19 @@ export const Route = createFileRoute('/docs/$')({
     await docs.getPage(data.path)?.preload();
     return data;
   },
-  head: ({ loaderData, params }) =>
-    loaderData
-      ? seo({
-          title: `${loaderData.title}: iOSOnAnd docs`,
-          description: loaderData.description || null,
-          path: `/docs${params._splat ? `/${params._splat.replace(/^\/+|\/+$/g, '')}` : ''}`,
-          type: 'article',
-        })
-      : {},
+  head: ({ loaderData, params }) => {
+    if (!loaderData) return { links: [{ rel: 'stylesheet', href: docsCss }] };
+    const base = seo({
+      title: `${loaderData.title}: iOSOnAnd docs`,
+      description: loaderData.description || null,
+      path: `/docs${params._splat ? `/${params._splat.replace(/^\/+|\/+$/g, '')}` : ''}`,
+      type: 'article',
+    });
+    return {
+      ...base,
+      links: [...(base.links ?? []), { rel: 'stylesheet', href: docsCss }],
+    };
+  },
 });
 
 function Content({ path }: { path: string }) {

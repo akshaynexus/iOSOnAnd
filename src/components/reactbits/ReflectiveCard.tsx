@@ -14,7 +14,6 @@ import type { CSSProperties, ReactNode } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { CheckmarkBadge01Icon, FingerPrintIcon } from "@hugeicons/core-free-icons";
 
-import "./ReflectiveCard.css";
 
 const THEMES: Record<"dark" | "light", Record<string, string>> = {
   dark: {
