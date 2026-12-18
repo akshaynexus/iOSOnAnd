@@ -163,9 +163,66 @@ function PhoneCard({ d, areas }: { d: Device; areas: Area[] }) {
   );
 }
 
+/**
+ * Derive "Works" and "Missing" dynamically from the majority/live status of phones
+ * under this project. Falls back to static project copy only when no phones have
+ * reported statuses yet, and preserves explicit "Not goals:" lines.
+ */
+function projectAreaSummary(p: Project, phones: Device[], areas: Area[]): { works: string[]; missing: string[] } {
+  const reportedPhones = phones.filter((d) => (d.statuses ?? []).some((st) => st.state && st.state !== "unknown"));
+  if (!reportedPhones.length) return { works: p.works, missing: p.missing };
+
+  const tally = new Map<string, { name: string; works: number; inProgress: number; broken: number }>();
+  for (const a of areas) {
+    tally.set(a.slug, { name: a.name, works: 0, inProgress: 0, broken: 0 });
+  }
+  for (const d of reportedPhones) {
+    const allowed = new Set(applicableAreas(d, areas).map((a) => a.slug));
+    for (const st of d.statuses ?? []) {
+      if (!allowed.has(st.area_slug)) continue;
+      const row = tally.get(st.area_slug);
+      if (!row) continue;
+      if (st.state === "works") row.works++;
+      else if (st.state === "in-progress") row.inProgress++;
+      else if (st.state === "broken") row.broken++;
+    }
+  }
+
+  const rows = [...tally.values()].filter((r) => r.works + r.inProgress + r.broken > 0);
+  if (!rows.length) return { works: p.works, missing: p.missing };
+
+  const worksRows = rows
+    .filter((r) => r.works > 0 && r.works >= r.broken)
+    .sort((a, b) => b.works - a.works || a.name.localeCompare(b.name))
+    .slice(0, 10)
+    .map((r) =>
+      reportedPhones.length === 1
+        ? r.name
+        : `${r.name} (${r.works}/${reportedPhones.length} phones)`,
+    );
+
+  const missingRows = rows
+    .filter((r) => r.works === 0 || r.broken > r.works)
+    .sort((a, b) => b.broken + b.inProgress - (a.broken + a.inProgress) || a.name.localeCompare(b.name))
+    .slice(0, 8)
+    .map((r) => {
+      const parts: string[] = [];
+      if (r.inProgress > 0) parts.push(`in progress on ${r.inProgress}`);
+      if (r.broken > 0) parts.push(`broken on ${r.broken}`);
+      return parts.length ? `${r.name} (${parts.join(", ")})` : r.name;
+    });
+
+  const nonGoals = p.missing.filter((line) => /^not goals?:/i.test(line));
+  return {
+    works: worksRows.length ? worksRows : p.works,
+    missing: [...missingRows, ...nonGoals],
+  };
+}
+
 /** The open project: what runs, how it boots, what works, how to start from it. */
 function ProjectDetail({ p, s, areas, onClose, reveal }: { p: Project; s: Stats; areas: Area[]; onClose: () => void; reveal: boolean }) {
   const ref = useRef<HTMLElement>(null);
+  const { works, missing } = useMemo(() => projectAreaSummary(p, s.phones, areas), [p, s.phones, areas]);
   // Opened by a click: bring it into view (on a phone it sits below all six cards).
   useEffect(() => {
     if (reveal) ref.current?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
@@ -248,8 +305,8 @@ function ProjectDetail({ p, s, areas, onClose, reveal }: { p: Project; s: Stats;
       </dl>
 
       <div className="grid gap-6 md:grid-cols-2">
-        <FactList label="Works" items={p.works} icon={Check} tone="text-works-fg" />
-        <FactList label="Missing" items={p.missing} icon={Minus} tone="text-muted-foreground" />
+        <FactList label="Works" items={works} icon={Check} tone="text-works-fg" />
+        <FactList label="Missing" items={missing} icon={Minus} tone="text-muted-foreground" />
       </div>
 
       {s.top.length ? (

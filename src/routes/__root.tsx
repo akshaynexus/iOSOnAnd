@@ -1,5 +1,7 @@
 import { HeadContent, Link, Outlet, Scripts, createRootRoute } from "@tanstack/react-router";
 import { ThemeProvider } from "next-themes";
+import { SkeletonTheme } from "react-loading-skeleton";
+import "react-loading-skeleton/dist/skeleton.css";
 import { AuthProvider } from "@/components/auth";
 import { Page } from "@/components/Page";
 import { Toaster } from "@/components/ui/sonner";
@@ -30,12 +32,14 @@ function RootComponent() {
       </head>
       <body>
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          <AuthProvider>
-            <Page>
-              <Outlet />
-            </Page>
-            <Toaster />
-          </AuthProvider>
+          <SkeletonTheme baseColor="var(--muted)" highlightColor="var(--accent)" duration={1.4}>
+            <AuthProvider>
+              <Page>
+                <Outlet />
+              </Page>
+              <Toaster />
+            </AuthProvider>
+          </SkeletonTheme>
         </ThemeProvider>
         <Scripts />
       </body>

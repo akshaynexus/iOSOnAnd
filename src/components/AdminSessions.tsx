@@ -16,6 +16,7 @@ import {
   YAxis,
 } from "recharts";
 import { reducedMotion } from "@/components/motion";
+import { SessionsSkeleton } from "@/components/Shimmer";
 import { nf } from "@/components/charts";
 import type { GroupSelection } from "@/components/ReportsDashboard";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
@@ -69,7 +70,7 @@ export default function AdminSessions({ device, runtime }: GroupSelection) {
   }, [device, runtime, offset]);
 
   if (failed) return <p role="alert" className="text-sm text-muted-foreground">Could not load sessions.</p>;
-  if (!page) return <div role="status" aria-label="Loading sessions" className="h-96 animate-pulse rounded-lg bg-muted" />;
+  if (!page) return <SessionsSkeleton />;
   if (!page.sessions.length) {
     return <p className="rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">No sessions recorded.</p>;
   }

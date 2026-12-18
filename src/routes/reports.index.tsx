@@ -8,6 +8,7 @@ import { lazy, Suspense } from "react";
 import { useAuth } from "@/components/auth";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { RouteError, RoutePending } from "@/components/Page";
+import { SessionsSkeleton } from "@/components/Shimmer";
 import { GroupFilters, type GroupSelection, OverviewCharts, Pager, PerformanceSection, ReportTable, ReportFiltersBar, ReportsKpis } from "@/components/ReportsDashboard";
 import { REPORTS_PAGE, loadReportsPage, loadTelemetryPage, loadTelemetryStats, parseReportFilters, type ReportFilters, type StatsDays } from "@/lib/client";
 import { phoneGroupKey } from "@/lib/reportLabels";
@@ -118,7 +119,7 @@ function ReportsPage() {
       {!stats && <p className="text-sm text-muted-foreground">Statistics are not available right now.</p>}
 
       {isAdmin && tab === "sessions" && (
-        <Suspense fallback={<p role="status">Loading sessions…</p>}>
+        <Suspense fallback={<SessionsSkeleton />}>
           <AdminSessions key={JSON.stringify([search.device, search.runtime])} device={search.device} runtime={search.runtime} />
         </Suspense>
       )}
