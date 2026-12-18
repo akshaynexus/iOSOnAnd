@@ -5,8 +5,10 @@ import { Link, useMatch, useRouter } from "@tanstack/react-router";
 import {
   Activity,
   BadgeCheck,
+  ChevronDown,
   CircleDot,
   GitFork,
+  Image as ImageIcon,
   ListFilter,
   Newspaper,
   RefreshCw,
@@ -30,6 +32,7 @@ import { useAuth } from "@/components/auth";
 import { useAction } from "@/components/useAction";
 import { InfiniteSentinel } from "@/components/InfiniteSentinel";
 import { Reveal, withViewTransition } from "@/components/motion";
+import { MediaUpdateCard } from "@/components/DeviceUpdates";
 import { StateLabel } from "@/components/StatusBadge";
 import { LinkedText, SourceLink } from "@/components/SourceLink";
 import {
@@ -53,6 +56,7 @@ import {
   listPostsPage,
   type AreaState,
   type ChangelogEntry,
+  type DeviceUpdate,
   type Page,
   type Post,
 } from "@/lib/client";
@@ -573,6 +577,7 @@ function AreaWithState({ area, state, look }: { area: string; state: string; loo
 }
 
 function RowBody({ row, look }: { row: LogRow; look: Lookups }) {
+  const [expanded, setExpanded] = useState(false);
   if (!row.batch) return <RichSummary text={row.entry.summary} kind={row.kind} look={look} />;
   const { device, items } = row.batch;
   // Areas that share a detail (a sync writing several areas from one sentence) are listed together, the detail once.
@@ -583,29 +588,127 @@ function RowBody({ row, look }: { row: LogRow; look: Lookups }) {
     if (g) g.items.push(i);
     else groups.push({ tag, text, items: [i] });
   }
+  const hasLongDetails = groups.length > 2 && groups.some((g) => g.text);
+  const showDetails = !hasLongDetails || expanded;
   return (
-    <>
-      <Link to="/device/$slug" params={{ slug: device }} className={cn(INLINE_LINK, "w-fit min-w-0 text-sm break-words")}>
-        {look.deviceName(device) ?? device}
-      </Link>
-      <ul className="flex min-w-0 flex-col gap-2 text-sm">
-        {groups.map((g, n) => (
-          <li key={n} className="flex min-w-0 flex-col gap-0.5">
-            <span className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-              {g.items.map((i) => (
-                <AreaWithState key={i.area} area={i.area} state={i.state} look={look} />
-              ))}
-              {g.tag ? <span className="text-xs text-muted-foreground">{g.tag}</span> : null}
-            </span>
-            {g.text ? (
-              <span className="min-w-0 break-words text-muted-foreground">
-                <LinkedText text={g.text} />
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <Link to="/device/$slug" params={{ slug: device }} className={cn(INLINE_LINK, "w-fit min-w-0 text-sm break-words")}>
+          {look.deviceName(device) ?? device}
+        </Link>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {items.length === 1 ? "1 area" : `${items.length} areas`}
+        </span>
+      </div>
+      {!showDetails ? (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
+            {items.map((i) => (
+              <span key={i.area} className="inline-flex items-center gap-1.5 rounded-md border bg-muted/30 px-2 py-0.5 text-xs">
+                <span className="text-muted-foreground">{look.areaName(i.area) ?? i.area}</span>
+                <StateLabel state={i.state as AreaState} className="text-xs" />
               </span>
-            ) : null}
-          </li>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            className="inline-flex w-fit items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+          >
+            Show details ({groups.length})
+            <ChevronDown className="size-3.5" aria-hidden />
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <ul className="flex min-w-0 flex-col gap-2 text-sm">
+            {groups.map((g, n) => (
+              <li key={n} className="flex min-w-0 flex-col gap-0.5">
+                <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                  {g.items.map((i) => (
+                    <AreaWithState key={i.area} area={i.area} state={i.state} look={look} />
+                  ))}
+                  {g.tag ? <span className="text-xs text-muted-foreground">{g.tag}</span> : null}
+                </span>
+                {g.text ? (
+                  <span className="min-w-0 text-xs break-words text-muted-foreground">
+                    <LinkedText text={g.text} />
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          {hasLongDetails && (
+            <button
+              type="button"
+              onClick={() => setExpanded(false)}
+              className="inline-flex w-fit items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              Hide details
+              <ChevronDown className="size-3.5 rotate-180" aria-hidden />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface UserBurst {
+  kind: "burst";
+  key: string;
+  who: string;
+  created: string;
+  rows: LogRow[];
+}
+
+type FeedBlock = UserBurst | { kind: "media"; key: string; created: string; update: DeviceUpdate };
+
+/** Group consecutive changelog rows from the same user within 6 hours into one activity card. */
+function groupUserBursts(rows: LogRow[]): UserBurst[] {
+  const out: UserBurst[] = [];
+  for (const r of rows) {
+    const last = out[out.length - 1];
+    const lastRow = last?.rows[last.rows.length - 1];
+    if (
+      last &&
+      r.who &&
+      last.who === r.who &&
+      lastRow &&
+      Math.abs(ms(lastRow.created) - ms(r.created)) <= BATCH_WINDOW_MS
+    ) {
+      last.rows.push(r);
+    } else {
+      out.push({ kind: "burst", key: `b-${r.key}`, who: r.who, created: r.created, rows: [r] });
+    }
+  }
+  return out;
+}
+
+function BurstCard({ burst, look }: { burst: UserBurst; look: Lookups }) {
+  if (burst.rows.length === 1) {
+    return (
+      <div className="overflow-hidden rounded-lg border bg-card text-card-foreground">
+        <ChangeRow row={burst.rows[0]} look={look} />
+      </div>
+    );
+  }
+  return (
+    <div className="overflow-hidden rounded-lg border bg-card text-card-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/25 px-4 py-2 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2">
+          <span className="font-semibold text-foreground">{burst.who || "Tracker"}</span>
+          <span>·</span>
+          <span className="tabular-nums">{burst.rows.length} updates</span>
+        </div>
+        <When value={burst.created} />
+      </div>
+      <div className="divide-y">
+        {burst.rows.map((r) => (
+          <ChangeRow key={r.key} row={r} look={look} />
         ))}
-      </ul>
-    </>
+      </div>
+    </div>
   );
 }
 
@@ -641,6 +744,8 @@ function ChangeRow({ row, look }: { row: LogRow; look: Lookups }) {
   );
 }
 
+type FeedFilter = ChangeFilter | "photos";
+
 /** Pages in a row that brought nothing for the filter before auto-loading stops. */
 const MAX_MISSES = 8;
 
@@ -648,16 +753,65 @@ export function ChangelogFeed({
   changelog,
   next,
   total,
+  deviceUpdates = [],
 }: {
   changelog: ChangelogEntry[];
   next: number | null;
   total?: number;
+  deviceUpdates?: DeviceUpdate[];
 }) {
   const look = useLookups();
   const feed = usePaged(changelog, next, (offset) => listChangelogPage(offset, FEED_PAGE));
-  const [filter, setFilter] = useState<ChangeFilter>("all");
-  const shown = useMemo(() => feed.items.filter((c) => matches(filter, c)), [feed.items, filter]);
-  const days = useMemo(() => groupBy(shown, (c) => dayKey(c.created)).map((g) => ({ ...g, rows: toRows(g.items) })), [shown]);
+  const [filter, setFilter] = useState<FeedFilter>("all");
+
+  const mediaUpdates = useMemo(() => deviceUpdates.filter((u) => u.media.length > 0), [deviceUpdates]);
+
+  const shown = useMemo(() => {
+    if (filter === "photos") return [];
+    return feed.items.filter((c) => {
+      if (!matches(filter, c)) return false;
+      // Hide raw truncated "update on <slug>: ..." lines when we already render the full media card.
+      const m = /^update on ([a-z0-9-]+):/i.exec(c.summary);
+      if (m) {
+        const slug = m[1].toLowerCase();
+        const t = ms(c.created);
+        if (mediaUpdates.some((u) => u.device_slug.toLowerCase() === slug && Math.abs(ms(u.created) - t) <= 120_000)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [feed.items, filter, mediaUpdates]);
+
+  const days = useMemo(() => {
+    const byDay = new Map<string, FeedBlock[]>();
+    const push = (day: string, block: FeedBlock) => {
+      const list = byDay.get(day);
+      if (list) list.push(block);
+      else byDay.set(day, [block]);
+    };
+
+    if (filter === "all" || filter === "photos") {
+      for (const u of mediaUpdates) {
+        push(dayKey(u.created), { kind: "media", key: `m-${u.id}`, created: u.created, update: u });
+      }
+    }
+
+    if (filter !== "photos") {
+      for (const g of groupBy(shown, (c) => dayKey(c.created))) {
+        for (const burst of groupUserBursts(toRows(g.items))) {
+          push(g.key, burst);
+        }
+      }
+    }
+
+    return [...byDay.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([key, blocks]) => ({
+        key,
+        blocks: blocks.sort((a, b) => ms(b.created) - ms(a.created)),
+      }));
+  }, [shown, mediaUpdates, filter]);
 
   // A rare filter would page through the whole log: after a few pages that
   // add nothing it waits for a click instead.
@@ -669,16 +823,36 @@ export function ChangelogFeed({
     if (prev.filter !== filter) setMisses(0);
     else if (feed.items.length > prev.items) setMisses((n) => (shown.length > prev.shown ? 0 : n + 1));
   }, [feed.items.length, shown.length, filter]);
-  const paused = filter !== "all" && misses >= MAX_MISSES;
+  const paused = filter !== "all" && filter !== "photos" && misses >= MAX_MISSES;
 
-  if (feed.items.length === 0) {
-    return <p className="rounded-[14px] border border-dashed px-4 py-10 text-center text-muted-foreground">No changes yet.</p>;
+  if (feed.items.length === 0 && mediaUpdates.length === 0) {
+    return <p className="rounded-lg border border-dashed px-4 py-10 text-center text-muted-foreground">No updates yet.</p>;
   }
   return (
-    <div className="flex min-w-0 flex-col gap-8">
-      <FilterBar value={filter} onChange={(f) => withViewTransition(() => setFilter(f))} />
+    <div className="flex min-w-0 flex-col gap-6">
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterBar value={filter === "photos" ? "all" : filter} onChange={(f) => withViewTransition(() => setFilter(f))} />
+        {mediaUpdates.length > 0 && (
+          <button
+            type="button"
+            aria-pressed={filter === "photos"}
+            onClick={() => withViewTransition(() => setFilter(filter === "photos" ? "all" : "photos"))}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              filter === "photos" ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <ImageIcon className="size-3.5" aria-hidden />
+            Photos
+            <span className="text-xs text-muted-foreground tabular-nums">{mediaUpdates.length}</span>
+          </button>
+        )}
+      </div>
+
       {days.length === 0 ? (
-        <p className="rounded-[14px] border border-dashed px-4 py-10 text-center text-muted-foreground">{EMPTY_FILTER[filter]}</p>
+        <p className="rounded-lg border border-dashed px-4 py-10 text-center text-muted-foreground">
+          {filter === "photos" ? "No photo updates yet." : EMPTY_FILTER[filter]}
+        </p>
       ) : (
         days.map((g) => (
           <section
@@ -686,28 +860,37 @@ export function ChangelogFeed({
             aria-labelledby={`changes-${g.key}`}
             className="flex min-w-0 flex-col gap-3"
           >
-            <GroupHeading id={`changes-${g.key}`} count={g.items.length} unit={["change", "changes"]}>
+            <GroupHeading id={`changes-${g.key}`} count={g.blocks.length} unit={["update", "updates"]}>
               {dayLabel(g.key)}
             </GroupHeading>
-            <ul className="min-w-0 divide-y overflow-hidden rounded-[14px] border bg-card text-card-foreground">
-              {g.rows.map((r) => (
-                <Reveal as="li" key={r.key} className="min-w-0">
-                  <ChangeRow row={r} look={look} />
+            <div className="flex min-w-0 flex-col gap-3">
+              {g.blocks.map((block) => (
+                <Reveal key={block.key} className="min-w-0">
+                  {block.kind === "media" ? (
+                    <MediaUpdateCard
+                      update={block.update}
+                      deviceName={look.deviceName(block.update.device_slug) ?? block.update.device_slug}
+                    />
+                  ) : (
+                    <BurstCard burst={block} look={look} />
+                  )}
                 </Reveal>
               ))}
-            </ul>
+            </div>
           </section>
         ))
       )}
-      <FeedEnd
-        feed={feed}
-        total={total}
-        paused={paused}
-        onResume={() => {
-          setMisses(0);
-          void feed.more();
-        }}
-      />
+      {filter !== "photos" && (
+        <FeedEnd
+          feed={feed}
+          total={total}
+          paused={paused}
+          onResume={() => {
+            setMisses(0);
+            void feed.more();
+          }}
+        />
+      )}
     </div>
   );
 }

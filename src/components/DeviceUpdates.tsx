@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { Link } from "@tanstack/react-router";
 import { ArrowRight, ChevronLeft, ChevronRight, ExternalLink, X } from "lucide-react";
 import { toast } from "sonner";
 import { ListCardSkeleton } from "@/components/Shimmer";
@@ -244,14 +245,16 @@ function ChangesCard({ g }: { g: ChangeGroup }) {
 }
 
 /** Reddit-style media post card for photo and video updates. */
-function MediaUpdateCard({
+export function MediaUpdateCard({
   update,
-  canDelete,
+  deviceName,
+  canDelete = false,
   onRemove,
 }: {
   update: DeviceUpdate;
-  canDelete: boolean;
-  onRemove: () => void;
+  deviceName?: string;
+  canDelete?: boolean;
+  onRemove?: () => void;
 }) {
   const [idx, setIdx] = useState(0);
   const items = update.media;
@@ -271,6 +274,18 @@ function MediaUpdateCard({
   return (
     <article className="overflow-hidden rounded-lg border bg-card text-card-foreground">
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-3 pb-2 text-xs text-muted-foreground">
+        {deviceName ? (
+          <>
+            <Link
+              to="/device/$slug"
+              params={{ slug: update.device_slug }}
+              className="rounded-md border bg-muted/50 px-2 py-0.5 font-medium text-foreground hover:bg-muted"
+            >
+              {deviceName}
+            </Link>
+            <span aria-hidden>·</span>
+          </>
+        ) : null}
         <span className="font-semibold text-foreground">{who(update.user)}</span>
         <span aria-hidden>·</span>
         <When iso={update.created} />
@@ -280,7 +295,7 @@ function MediaUpdateCard({
             <span>{mediaLabel}</span>
           </>
         ) : null}
-        {canDelete ? (
+        {canDelete && onRemove ? (
           <Button variant="ghost" size="xs" className="ml-auto h-6 px-2 text-xs" onClick={onRemove}>
             Remove
           </Button>

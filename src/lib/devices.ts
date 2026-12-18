@@ -414,6 +414,8 @@ export async function loadDashboardData(feedPage = 50) {
     portingRaw,
     changelogRaw,
     changelogCountRaw,
+    deviceUpdatesRaw,
+    updateMediaRaw,
   ] = await queryBatch([
     { sql: 'SELECT * FROM areas ORDER BY slug' },
     { sql: 'SELECT * FROM devices ORDER BY slug' },
@@ -430,6 +432,8 @@ export async function loadDashboardData(feedPage = 50) {
     { sql: 'SELECT device_slug, n_device, n_host, n_impl, n_planned FROM porting_records WHERE device_slug IS NOT NULL' },
     { sql: `SELECT * FROM changelog ${PUBLIC_CHANGELOG_WHERE} ORDER BY id DESC LIMIT ?`, params: [feedPage] },
     { sql: `SELECT COUNT(*) AS n FROM changelog ${PUBLIC_CHANGELOG_WHERE}` },
+    { sql: 'SELECT du.*, u.display_name, u.github_login FROM device_updates du LEFT JOIN users u ON u.id = du.user_id WHERE du.deleted = 0 ORDER BY du.id DESC LIMIT 30' },
+    { sql: `${MEDIA_SELECT} WHERE m.deleted = 0 AND m.update_id IN (SELECT id FROM device_updates WHERE deleted = 0 ORDER BY id DESC LIMIT 30) ORDER BY m.id` },
   ]);
 
   const areas = areasRaw as Area[];
@@ -525,6 +529,30 @@ export async function loadDashboardData(feedPage = 50) {
   const changelog = changelogRaw as ChangelogEntry[];
   const changelogTotal = Number((changelogCountRaw as Array<{ n: number }>)[0]?.n ?? changelog.length);
 
+  const mediaByUpdate = new Map<number, Media[]>();
+  for (const r of updateMediaRaw as Array<MediaRow & { update_id: number }>) {
+    const k = Number(r.update_id);
+    (mediaByUpdate.get(k) ?? mediaByUpdate.set(k, []).get(k)!).push(mapMedia(r));
+  }
+  const deviceUpdates = (
+    deviceUpdatesRaw as Array<{
+      id: number;
+      device_slug: string;
+      user_id: number;
+      body: string;
+      created: string;
+      display_name?: string | null;
+      github_login?: string | null;
+    }>
+  ).map((u) => ({
+    id: u.id,
+    device_slug: u.device_slug,
+    body: u.body,
+    user: { id: u.user_id, display_name: u.display_name ?? '', github_login: u.github_login ?? null },
+    created: u.created,
+    media: mediaByUpdate.get(u.id) ?? [],
+  }));
+
   return {
     areas,
     devices: dashboardDevices,
@@ -535,5 +563,6 @@ export async function loadDashboardData(feedPage = 50) {
     changelog,
     changelogTotal,
     changelogNext: changelog.length < changelogTotal ? changelog.length : null,
+    deviceUpdates,
   };
 }

@@ -308,7 +308,12 @@ function HomePage() {
 
       {tab === "updates" ? (
         <section aria-label="Updates">
-          <ChangelogFeed changelog={data.changelog} next={data.changelogNext} total={data.changelogTotal} />
+          <ChangelogFeed
+            changelog={data.changelog}
+            next={data.changelogNext}
+            total={data.changelogTotal}
+            deviceUpdates={data.deviceUpdates}
+          />
         </section>
       ) : null}
       </div>

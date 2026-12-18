@@ -495,6 +495,7 @@ export interface Dashboard {
   changelog: ChangelogEntry[];
   changelogTotal?: number;
   changelogNext: number | null;
+  deviceUpdates?: DeviceUpdate[];
 }
 
 export const FEED_PAGE = 50;
