@@ -116,10 +116,13 @@ export interface BasedOn {
   base: string;
   base_repo_url: string | null;
   relation: string;
+  category?: string;
   note: string;
 }
 
 export const LINEAGE_RELATIONS = ['fork-of', 'derived-from', 'ported-from', 'uses'] as const;
+export const LINEAGE_CATEGORIES = ['kernel', 'boot', 'gpu', 'drivers', 'app', 'tools', 'reference'] as const;
+export type LineageCategory = (typeof LINEAGE_CATEGORIES)[number];
 
 export type ForkRow = Fork & {
   kind: string;
@@ -159,13 +162,13 @@ export async function repoMaintainerIds(forkId: number): Promise<number[]> {
 export const FORK_SUP_SQL = `SELECT rd.fork_id, rd.device_slug, COALESCE(d.name, rd.device_slug) AS device_name, rd.support, v.repo AS via, rd.note
        FROM repo_devices rd LEFT JOIN devices d ON d.slug = rd.device_slug LEFT JOIN forks v ON v.id = rd.via_fork_id`;
 export const FORK_SUP_ORDER = `ORDER BY ${SUPPORT_ORDER}, rd.device_slug`;
-export const FORK_LIN_SQL = 'SELECT fork_id, base, relation, note, base_exists FROM repo_lineage';
+export const FORK_LIN_SQL = 'SELECT fork_id, base, relation, category, note, base_exists FROM repo_lineage';
 export const FORK_LIN_ORDER = `ORDER BY CASE relation WHEN 'fork-of' THEN 0 WHEN 'derived-from' THEN 1 WHEN 'ported-from' THEN 2 ELSE 3 END, base`;
 export const FORK_MNT_SQL = 'SELECT rm.fork_id, u.id, u.display_name, u.github_login, rm.since FROM repo_maintainers rm JOIN users u ON u.id = rm.user_id';
 export const FORK_MNT_ORDER = 'ORDER BY rm.since, u.id';
 
 export type ForkSupRow = SupportRow & { fork_id: number };
-export type ForkLinRow = { fork_id: number; base: string; relation: string; note: string; base_exists: number };
+export type ForkLinRow = { fork_id: number; base: string; relation: string; category?: string; note: string; base_exists: number };
 export type ForkMntRow = { fork_id: number; id: number; display_name: string | null; github_login: string | null; since: string };
 
 export function assembleForkViews(rows: ForkRow[], sup: ForkSupRow[], lin: ForkLinRow[], mnt: ForkMntRow[]): ForkView[] {
@@ -180,10 +183,10 @@ export function assembleForkViews(rows: ForkRow[], sup: ForkSupRow[], lin: ForkL
     mntByFork.get(fork_id)!.push({ id, display_name: display_name ?? '', github_login: github_login ?? null, since });
   }
   const linByFork = new Map<number, BasedOn[]>();
-  for (const { fork_id, base, relation, note, base_exists } of lin) {
+  for (const { fork_id, base, relation, category, note, base_exists } of lin) {
     if (!linByFork.has(fork_id)) linByFork.set(fork_id, []);
     const url = validRepo(base) && Number(base_exists) !== 0 ? `https://github.com/${base}` : null;
-    linByFork.get(fork_id)!.push({ base, base_repo_url: url, relation, note });
+    linByFork.get(fork_id)!.push({ base, base_repo_url: url, relation, ...(category ? { category } : {}), note });
   }
   return rows.map(({ m_display_name, m_github_login, ...f }) => ({
     ...f,
@@ -344,6 +347,7 @@ export async function setLineage(
   note: string,
   source: string,
   baseExists = true,
+  category = '',
 ): Promise<void> {
   const baseFork = validRepo(base) ? await queryFirst<{ id: number }>('SELECT id FROM forks WHERE repo = ? COLLATE NOCASE', [base]) : null;
   // A base already known to 404 on GitHub (lineage_repos.repo_exists = 0) never gets a link,
@@ -356,10 +360,11 @@ export async function setLineage(
     if (known && Number(known.repo_exists) === 0) baseExists = false;
   }
   await exec(
-    `INSERT INTO repo_lineage (repo, fork_id, base, base_fork_id, relation, note, source, base_exists) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO repo_lineage (repo, fork_id, base, base_fork_id, relation, category, note, source, base_exists) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(repo, base, relation) DO UPDATE SET fork_id = excluded.fork_id, base_fork_id = excluded.base_fork_id,
+       category = CASE WHEN excluded.category <> '' THEN excluded.category ELSE repo_lineage.category END,
        note = excluded.note, source = excluded.source, base_exists = excluded.base_exists`,
-    [fork.repo, fork.id, base, baseFork?.id ?? null, relation, note, source, baseExists ? 1 : 0],
+    [fork.repo, fork.id, base, baseFork?.id ?? null, relation, category, note, source, baseExists ? 1 : 0],
   );
 }
 

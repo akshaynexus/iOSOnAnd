@@ -75,6 +75,7 @@ export interface BasedOn {
   base: string;
   base_repo_url: string | null;
   relation: LineageRelation | string;
+  category?: string;
   note: string;
 }
 

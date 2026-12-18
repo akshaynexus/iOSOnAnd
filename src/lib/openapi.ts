@@ -888,7 +888,7 @@ export const OPERATIONS: Operation[] = [
     ok: { 200: { ...obj({ fork: ref('Fork'), device_claim: obj({ status: { type: 'string', enum: ['approved', 'pending'] }, claim_id: nullable(int()), already: { type: 'boolean' } }, ['status']) }, ['fork']), description: 'the repo; device_claim when its maintainer added a claimed phone' } }, errors: [400, 401, 403, 404] },
   { method: 'delete', path: '/api/forks/{id}/devices', auth: 'repo', tag: 'forks', summary: 'remove a supported device ?device= (the maintainer: claimed rows only)', query: ['device_param'],
     body: obj({ device_slug: str() }), bodyOptional: true, ok: { 200: forkWrap }, errors: [400, 401, 403, 404] },
-  { method: 'post', path: '/api/forks/{id}/lineage', auth: 'repo', tag: 'forks', summary: 'record what the repo is based on {base, relation, note?, source?, base_project?}',
+  { method: 'post', path: '/api/forks/{id}/lineage', auth: 'repo', tag: 'forks', summary: 'record what the repo is based on {base, relation, category?, note?, source?, base_project?} or structured {kernel?, boot?, gpu?, drivers?, app?, tools?, reference?}',
     description: 'CLI: `repo-lineage`. base: OWNER/REPO or a project name; base_fork_id is set when it is a tracked repo. base_project sets the family label.',
     body: obj({ base: str(), relation: { type: 'string', enum: LINEAGE_RELATIONS, default: 'derived-from' }, note: str(undefined, { maxLength: 1000 }), source: str('a README URL or github:parent', { maxLength: 500 }), base_project: str(undefined, { maxLength: 64 }) }, ['base']),
     ok: { 200: forkWrap }, errors: [400, 401, 403, 404] },

@@ -44,8 +44,20 @@ const KERNEL_REPO =
 const KERNEL_NOTE =
   /\b(xnu|kernel|soc layer|unixnu device repository|unixnu port|unixnu board port|unixnu framework|hakios device|hakios repository)\b/;
 
+const EXPLICIT_CATEGORY: Record<string, UseCategory> = {
+  kernel: "Kernel",
+  boot: "Boot & Loader",
+  gpu: "GPU & Metal",
+  drivers: "Drivers",
+  app: "App & Image",
+  tools: "Tools",
+  reference: "References",
+};
+
 /** Classify one `uses` lineage entry into a functional category. */
-export function classifyUse(item: Pick<BasedOn, "base" | "note">): UseCategory {
+export function classifyUse(item: Pick<BasedOn, "base" | "note" | "category">): UseCategory {
+  const explicit = item.category ? EXPLICIT_CATEGORY[item.category.toLowerCase()] : undefined;
+  if (explicit) return explicit;
   const b = (item.base ?? "").toLowerCase();
   const n = (item.note ?? "").toLowerCase();
 

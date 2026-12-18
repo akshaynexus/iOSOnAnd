@@ -33,6 +33,7 @@ const SCOPES = ["all", "read", "status:write", "fork:write", "post:write", "medi
 const FORK_MODES = ["native", "emulator", "emu-nativeboot"];
 const SUPPORT_LEVELS = ["primary", "merged", "ported", "claimed"];
 const RELATIONS = ["fork-of", "derived-from", "ported-from", "uses"];
+const LINEAGE_CATEGORIES = ["kernel", "boot", "gpu", "drivers", "app", "tools", "reference"];
 const WRITE_COMMANDS = new Set([
   "status-set", "device-add", "device-set", "fork-add", "fork-sync", "fork-set", "post-add",
   "claim-add", "claim-approve", "claim-reject", "reddit-fetch", "post-set",
@@ -457,7 +458,9 @@ Repos (a repo you own on GitHub is yours at once; else a proof file):
   repo-unmaintain OWNER/REPO                         step down yourself
   repo-support OWNER/REPO <device> --support merged|ported|claimed|primary
                [--via OWNER/REPO] [--note T]          admin; maintainer: claimed
-  repo-lineage OWNER/REPO --base X --relation fork-of|derived-from|ported-from|uses
+  repo-lineage OWNER/REPO --base X --relation fork-of|derived-from|ported-from|uses [--category kernel|boot|gpu|drivers|app|tools|reference]
+  repo-lineage OWNER/REPO --kernel A/B --boot C/D --gpu E/F --drivers G/H --app I/J --tools K/L
+                            set categorized dependencies in one call (comma-separated repos per flag)
                [--note T] [--source URL] [--base-project NAME]   admin or maintainer
   lineage                   the repo family tree (nodes and edges)
 
@@ -1486,12 +1489,28 @@ async function main() {
     }
     case "repo-lineage": {
       const repo = positionals[0];
+      if (!repo) throw usage("usage: repo-lineage OWNER/REPO (--base X [--relation R] [--category C] | --kernel/--boot/--gpu/--drivers/--app/--tools/--reference A/B[,C/D])");
       const base = str(flags, "base");
-      const relation = str(flags, "relation") || "derived-from";
-      if (!repo || !base) throw usage("usage: repo-lineage OWNER/REPO --base X --relation fork-of|derived-from|ported-from|uses [--note T] [--source URL] [--base-project NAME]");
-      if (!RELATIONS.includes(relation)) throw invalid(`--relation must be one of: ${RELATIONS.join(" | ")}`);
+      const structured = LINEAGE_CATEGORIES.filter((cat) => str(flags, cat));
       const fork = await forkOf(repo);
+      if (structured.length > 0 && !base) {
+        const b = {};
+        for (const cat of structured) {
+          b[cat] = str(flags, cat).split(",").map((x) => x.trim()).filter(Boolean);
+        }
+        if (str(flags, "base-project")) b.base_project = flags["base-project"];
+        out(await api(`/api/forks/${fork.id}/lineage`, { method: "POST", auth: true, body: b }));
+        return;
+      }
+      if (!base) throw usage("usage: repo-lineage OWNER/REPO --base X --relation fork-of|derived-from|ported-from|uses [--category kernel|boot|gpu|drivers|app|tools|reference] [--note T] [--source URL] [--base-project NAME]");
+      const category = str(flags, "category").toLowerCase();
+      if (category && !LINEAGE_CATEGORIES.includes(category)) {
+        throw invalid(`--category must be one of: ${LINEAGE_CATEGORIES.join(" | ")}`);
+      }
+      const relation = str(flags, "relation") || (category ? "uses" : "derived-from");
+      if (!RELATIONS.includes(relation)) throw invalid(`--relation must be one of: ${RELATIONS.join(" | ")}`);
       const b = { base, relation, note: str(flags, "note"), source: str(flags, "source") };
+      if (category) b.category = category;
       if (str(flags, "base-project")) b.base_project = flags["base-project"];
       out(await api(`/api/forks/${fork.id}/lineage`, { method: "POST", auth: true, body: b }));
       return;

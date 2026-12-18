@@ -102,7 +102,9 @@ $CLI catalog "<phone name or codename>"               # Google Play's Android de
 
 # Repo facts, progress updates, proof uploads and Reddit posts
 $CLI fork-sync --repo OWNER/REPO [--device SLUG] --best-result "boots to lock screen"
-$CLI repo-lineage OWNER/REPO --base OWNER/BASE --relation fork-of|derived-from|ported-from|uses --note "..."
+$CLI repo-lineage OWNER/REPO --base OWNER/BASE --relation fork-of|derived-from|ported-from|uses [--category kernel|boot|gpu|drivers|app|tools|reference] --note "..."
+# Or set categorized dependencies in one call instead of adding dependency repos directly to a phone:
+$CLI repo-lineage OWNER/REPO --kernel OWNER/KERNEL --boot OWNER/BOOT --gpu OWNER/METAL --drivers OWNER/DRV --app OWNER/APP --tools OWNER/TOOL
 $CLI repo-support OWNER/REPO OTHER_SLUG --support claimed --note "..."
 $CLI update SLUG --text "PROJECT vX.Y.Z: ... (https://github.com/OWNER/REPO/releases/tag/...)"
     # text-only progress or release update on the phone's page (per `posts` pref)

@@ -97,7 +97,12 @@ function DevicePhoto({ device }: { device: Device }) {
             alt={device.name}
             onError={() => setFailed(true)}
             style={{ viewTransitionName: vtName("img", device.slug) }}
-            className="max-h-[200px] max-w-full rounded-lg object-contain md:max-h-[28rem]"
+            className={cn(
+              "max-h-[200px] max-w-full object-contain md:max-h-[28rem]",
+              /\.jpe?g(?:[?#]|$)/i.test(src)
+                ? "rounded-xl mix-blend-multiply dark:mix-blend-normal dark:brightness-95"
+                : "rounded-lg",
+            )}
           />
         ) : (
           <PhoneOutline className="h-3/4 w-auto text-muted-foreground/60" style={{ viewTransitionName: vtName("img", device.slug) }} />

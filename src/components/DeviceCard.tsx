@@ -101,6 +101,9 @@ export function FamilyChip({ families, card = false }: { families: string[]; car
 
 export type Density = "comfortable" | "compact";
 
+/** True for JPEG studio photos that typically carry a solid white background. */
+const isOpaquePhoto = (src: string) => /\.jpe?g(?:[?#]|$)/i.test(src);
+
 /** The photo, or a small light outline with the maker's name so it never reads as a broken image. */
 function Photo({ src, name, maker, compact, vt }: { src: string | null; name: string; maker: string; compact?: boolean; vt?: string }) {
   const [failed, setFailed] = useState(false);
@@ -112,6 +115,7 @@ function Photo({ src, name, maker, compact, vt }: { src: string | null; name: st
       </span>
     );
   }
+  const opaque = isOpaquePhoto(src);
   return (
     <img
       src={src}
@@ -121,7 +125,10 @@ function Photo({ src, name, maker, compact, vt }: { src: string | null; name: st
       draggable={false}
       onError={() => setFailed(true)}
       style={vt ? { viewTransitionName: vt } : undefined}
-      className="max-h-full max-w-full rounded-md object-contain"
+      className={cn(
+        "max-h-full max-w-full object-contain",
+        opaque ? "rounded-xl mix-blend-multiply dark:mix-blend-normal dark:rounded-xl dark:brightness-95" : "rounded-md",
+      )}
     />
   );
 }
