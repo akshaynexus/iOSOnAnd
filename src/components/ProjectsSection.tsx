@@ -45,10 +45,19 @@ function statsFor(p: Project, devices: Device[], forks: Fork[], areas: Area[]): 
 export function Thumb({ device, className }: { device: Device; className?: string }) {
   const [failed, setFailed] = useState(false);
   const src = devicePhoto(device);
+  const opaque = src ? /\.jpe?g(?:[?#]|$)/i.test(src) : false;
   return (
     <span className={cn("flex items-center justify-center overflow-hidden rounded-lg border bg-muted/50", className)}>
       {src && !failed ? (
-        <img src={src} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} className="max-h-full max-w-full object-contain p-0.5" />
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onError={() => setFailed(true)}
+          className={cn("max-h-full max-w-full object-contain p-0.5", opaque && "mix-blend-multiply dark:mix-blend-normal")}
+        />
       ) : (
         <PhoneOutline className="h-3/5 w-auto text-muted-foreground opacity-60" />
       )}
@@ -64,7 +73,7 @@ function ProjectTile({ p, s, selected, onSelect }: { p: Project; s: Stats; selec
       aria-pressed={selected}
       onClick={onSelect}
       className={cn(
-        "flex h-full w-full min-w-0 flex-col gap-3 rounded-[14px] border bg-card p-4 text-left text-card-foreground outline-none transition-[border-color,box-shadow,background-color] duration-200",
+        "flex h-full w-full min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 text-left text-card-foreground outline-none transition-[border-color,box-shadow,background-color] duration-200",
         "hover:border-foreground/30 focus-visible:ring-2 focus-visible:ring-ring",
         selected && "border-foreground shadow-[0_0_0_1px_var(--foreground)]",
       )}
@@ -162,7 +171,7 @@ function ProjectDetail({ p, s, areas, onClose, reveal }: { p: Project; s: Stats;
     if (reveal) ref.current?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
   }, [reveal]);
   return (
-    <article ref={ref} aria-labelledby={`project-${p.id}`} className="tab-fade flex min-w-0 scroll-mt-20 flex-col gap-6 rounded-[14px] border bg-card p-4 text-card-foreground sm:p-6">
+    <article ref={ref} aria-labelledby={`project-${p.id}`} className="tab-fade flex min-w-0 scroll-mt-20 flex-col gap-5 rounded-lg border bg-card p-4 text-card-foreground sm:p-6">
       <header className="flex flex-col gap-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -177,7 +186,7 @@ function ProjectDetail({ p, s, areas, onClose, reveal }: { p: Project; s: Stats;
             <X />
           </Button>
         </div>
-        <p>{p.summary}</p>
+        <p className="text-sm">{p.summary}</p>
         <div className="flex flex-wrap gap-2">
           {p.repos.map((r) => (
             <ExtLink key={r} href={`https://github.com/${r}`}>
@@ -188,7 +197,42 @@ function ProjectDetail({ p, s, areas, onClose, reveal }: { p: Project; s: Stats;
         </div>
       </header>
 
-      <dl className="flex flex-col divide-y rounded-xl border text-sm">
+      {p.installSteps?.length ? (
+        <div className="flex flex-col gap-3 rounded-lg border bg-muted/20 p-4">
+          <h3 className="text-sm font-semibold">How to install {p.name}</h3>
+          <ol className="grid gap-3 md:grid-cols-3">
+            {p.installSteps.map((step, i) => (
+              <li key={step.title} className="flex flex-col gap-1.5 rounded-md border bg-card p-3">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-md bg-muted text-xs font-semibold tabular-nums">
+                    {i + 1}
+                  </span>
+                  <span className="text-sm font-medium">{step.title}</span>
+                </div>
+                <p className="text-xs leading-relaxed text-muted-foreground">{step.detail}</p>
+                {step.links?.length ? (
+                  <div className="mt-auto flex flex-wrap gap-2 pt-1">
+                    {step.links.map((l) => (
+                      <a
+                        key={l.href}
+                        href={l.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-foreground underline-offset-4 hover:underline"
+                      >
+                        {l.label}
+                        <ExternalLink className="size-3 text-muted-foreground" aria-hidden />
+                      </a>
+                    ))}
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
+
+      <dl className="flex flex-col divide-y rounded-lg border text-sm">
         {(
           [
             ["Reference phone", p.reference],

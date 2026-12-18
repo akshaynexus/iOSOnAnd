@@ -3,6 +3,12 @@
 // hackiosx.dev (the `sources` of each); the counts on the page come from the
 // tracker's own data (`family` = forks.base_project).
 
+export interface InstallStep {
+  title: string;
+  detail: string;
+  links?: Array<{ label: string; href: string }>;
+}
+
 export interface Project {
   /** Anchor on the page. */
   id: string;
@@ -13,6 +19,8 @@ export interface Project {
   kind: string;
   /** What installing it costs Android, in a few words. */
   install: string;
+  /** Step-by-step setup instructions, when available. */
+  installSteps?: InstallStep[];
   /** One sentence: what it is. */
   summary: string;
   repos: string[];
@@ -33,18 +41,36 @@ export const PROJECTS: Project[] = [
   {
     "id": "oneios",
     "kind": "Runs next to One UI",
-    "install": "Needs root; nothing flashed, Android stays",
+    "install": "Temp root or KernelSU; nothing flashed, Android stays",
+    "installSteps": [
+      {
+        "title": "Get temp root",
+        "detail": "Get temp root from either temproot.rootmygalaxy or the Root My Galaxy S24 apps (permanent root like KernelSU also works). Nothing is flashed and Android stays intact."
+      },
+      {
+        "title": "Install the latest OneiOS OneOS APK",
+        "detail": "Download and install the latest OneOS APK from OneiOS releases.",
+        "links": [
+          { "label": "OneiOS releases", "href": "https://github.com/akshaynexus/OneiOS/releases" },
+          { "label": "akshaynexus/OneOS", "href": "https://github.com/akshaynexus/OneOS" }
+        ]
+      },
+      {
+        "title": "Run and install OneiOS",
+        "detail": "Open the OneOS app, grant root access, and use it to install and boot OneiOS next to One UI."
+      }
+    ],
     "name": "OneiOS",
     "family": "OneiOS",
-    "summary": "iOS next to One UI on a rooted Galaxy: a source-built XNU runs as a process on One UI's own kernel, and the OneOS app switches the phone between the two.",
+    "summary": "iOS next to One UI on a Galaxy: a source-built XNU runs on One UI's own kernel, and the OneOS APK installs and switches between One UI and OneiOS.",
     "repos": [
       "akshaynexus/OneiOS",
       "akshaynexus/OneOS"
     ],
     "docs": "https://github.com/akshaynexus/OneiOS/tree/main/docs",
-    "reference": "Galaxy S24 Ultra (SM-S928), rooted with KernelSU; Snapdragon 8 Gen 3 (SM8650)",
-    "runs": "iOS 27.0.1 (24A446) from the iPhone18,2 IPSW, Apple's binaries unchanged, on XNU 12377",
-    "boot": "Nothing is flashed: the images live in a folder. The OneOS app (akshaynexus/OneOS, a fork of fahadalijaved/OneOS) stops One UI's framework and starts iOS; a key chord returns to One UI. Needs root; Android's data stays.",
+    "reference": "Galaxy S24 Ultra (SM-S928), temp root (temproot.rootmygalaxy / Root My Galaxy S24 apps) or KernelSU; Snapdragon 8 Gen 3 (SM8650)",
+    "runs": "iOS 27.2.1 (24B156) & 27.0.1 (24A446), Apple's binaries unchanged, on XNU 12377",
+    "boot": "Nothing is flashed: get temp root from temproot.rootmygalaxy or the Root My Galaxy S24 apps, install the latest OneiOS OneOS APK, then run and install OneiOS inside the app. A key chord returns to One UI and Android's data stays.",
     "works": [
       "Home Screen, lock screen and swipe unlock",
       "GPU compositing (40-58 fps on the idle lock screen)",
