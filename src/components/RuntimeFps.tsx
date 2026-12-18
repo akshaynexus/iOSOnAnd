@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
+import { NativeSelect } from "@/components/Field";
 import { reducedMotion } from "@/components/motion";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import type { TelemetryStats } from "@/lib/client";
@@ -13,9 +14,9 @@ type Mode = "runtime" | "device" | "engine";
 type Metric = "fps_avg" | "fps_max" | "fps_min" | "sessions";
 
 const METRIC_LABELS: Record<Metric, string> = {
-  fps_avg: "Avg FPS",
-  fps_max: "High FPS",
-  fps_min: "Min FPS",
+  fps_avg: "Average FPS",
+  fps_max: "Highest FPS",
+  fps_min: "Minimum FPS",
   sessions: "Sessions",
 };
 
@@ -40,7 +41,7 @@ export default function RuntimeFps({
   const [hidden, setHidden] = useState<string[]>([]);
   const animate = !reducedMotion();
 
-  const { data, series, config, ceiling, unit } = useMemo(() => {
+  const { data, series, config, ceiling, unit, defaultHidden } = useMemo(() => {
     const isFps = metric !== "sessions";
     if (mode === "engine") {
       const rows = engines
@@ -54,9 +55,9 @@ export default function RuntimeFps({
         }));
       const s: SeriesItem[] = isFps
         ? [
-            { key: "fps_avg", id: "fps_avg", label: "Avg FPS", color: PALETTE[0] },
-            { key: "fps_max", id: "fps_max", label: "High FPS", color: PALETTE[2] },
-            { key: "fps_min", id: "fps_min", label: "Min FPS", color: PALETTE[1] },
+            { key: "fps_avg", id: "fps_avg", label: "Average FPS", color: PALETTE[0] },
+            { key: "fps_max", id: "fps_max", label: "Highest FPS", color: PALETTE[2] },
+            { key: "fps_min", id: "fps_min", label: "Minimum FPS", color: PALETTE[1] },
           ]
         : [{ key: "sessions", id: "sessions", label: "Sessions", color: PALETTE[0] }];
       const cfg: ChartConfig = Object.fromEntries(s.map((item) => [item.id, { label: item.label, color: item.color }]));
@@ -70,12 +71,13 @@ export default function RuntimeFps({
         config: cfg,
         ceiling: isFps ? Math.max(60, Math.ceil(high / 30) * 30) : Math.max(1, Math.ceil(high * 1.15)),
         unit: isFps ? "FPS" : "sessions",
+        defaultHidden: [] as string[],
       };
     }
 
     const activeGroups = groups.filter((g) => g.sessions > 0 && (metric === "sessions" || g[metric] != null));
     if (mode === "runtime") {
-      // X-axis: runtime versions; series: top devices by session count
+      // X-axis: runtime versions (line trend); series: top devices by session count
       const devTotals = new Map<string, { label: string; sessions: number }>();
       const byVersion = new Map<string, Map<string, PhoneRuntimeGroup>>();
       for (const g of activeGroups) {
@@ -86,9 +88,12 @@ export default function RuntimeFps({
       }
       const s: SeriesItem[] = Array.from(devTotals.entries())
         .sort((a, b) => b[1].sessions - a[1].sessions || a[1].label.localeCompare(b[1].label))
-        .slice(0, 8)
+        .slice(0, 7)
         .map(([key, info], i) => ({ key, id: `s${i}`, label: info.label, color: PALETTE[i % PALETTE.length] }));
-      const versions = Array.from(byVersion.keys()).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+      // Keep the most recent 14 versions so the line chart stays readable
+      const versions = Array.from(byVersion.keys())
+        .sort((a, b) => a.localeCompare(b, "en", { numeric: true }))
+        .slice(-14);
       let high = 0;
       const rows = versions.map((v) => {
         const row: Record<string, unknown> = { x: runtimeLabel(v) };
@@ -107,10 +112,12 @@ export default function RuntimeFps({
         config: cfg,
         ceiling: isFps ? Math.max(60, Math.ceil(high / 30) * 30) : Math.max(1, Math.ceil(high * 1.15)),
         unit: isFps ? "FPS" : "sessions",
+        // Show top 4 devices by default so lines never turn into spaghetti
+        defaultHidden: s.slice(4).map((item) => item.key),
       };
     }
 
-    // mode === "device": X-axis: top devices; series: runtime versions
+    // mode === "device": X-axis: top 6 devices; series: 4 latest active runtime versions
     const verTotals = new Map<string, number>();
     const devTotals = new Map<string, { label: string; sessions: number }>();
     const byDevice = new Map<string, Map<string, PhoneRuntimeGroup>>();
@@ -121,14 +128,13 @@ export default function RuntimeFps({
       if (!byDevice.has(g.device_key)) byDevice.set(g.device_key, new Map());
       byDevice.get(g.device_key)!.set(g.runtime_version, g);
     }
-    const s: SeriesItem[] = Array.from(verTotals.entries())
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "en", { numeric: true }))
-      .slice(0, 6)
-      .sort((a, b) => a[0].localeCompare(b[0], "en", { numeric: true }))
-      .map(([v], i) => ({ key: v, id: `v${i}`, label: runtimeLabel(v), color: PALETTE[i % PALETTE.length] }));
+    const s: SeriesItem[] = Array.from(verTotals.keys())
+      .sort((a, b) => a.localeCompare(b, "en", { numeric: true }))
+      .slice(-4)
+      .map((v, i) => ({ key: v, id: `v${i}`, label: runtimeLabel(v), color: PALETTE[i % PALETTE.length] }));
     const topDevices = Array.from(devTotals.entries())
       .sort((a, b) => b[1].sessions - a[1].sessions || a[1].label.localeCompare(b[1].label))
-      .slice(0, 8);
+      .slice(0, 6);
     let high = 0;
     const rows = topDevices.map(([devKey, info]) => {
       const row: Record<string, unknown> = { x: info.label };
@@ -147,15 +153,22 @@ export default function RuntimeFps({
       config: cfg,
       ceiling: isFps ? Math.max(60, Math.ceil(high / 30) * 30) : Math.max(1, Math.ceil(high * 1.15)),
       unit: isFps ? "FPS" : "sessions",
+      defaultHidden: [] as string[],
     };
   }, [groups, engines, mode, metric]);
 
-  const visible = series.filter((s) => !hidden.includes(s.key));
+  const [touched, setTouched] = useState(false);
+  const effectiveHidden = touched ? hidden : defaultHidden;
+  const visible = series.filter((s) => !effectiveHidden.includes(s.key));
+
   const toggleSeries = (key: string) => {
-    setHidden((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+    const base = touched ? hidden : defaultHidden;
+    setTouched(true);
+    setHidden(base.includes(key) ? base.filter((k) => k !== key) : [...base, key]);
   };
   const changeMode = (next: Mode) => {
     setMode(next);
+    setTouched(false);
     setHidden([]);
   };
 
@@ -164,6 +177,28 @@ export default function RuntimeFps({
     { key: "device", label: "By device" },
     ...(engines.some((e) => e.sessions > 0) ? [{ key: "engine" as Mode, label: "By engine" }] : []),
   ];
+
+  const tooltip = (
+    <ChartTooltip
+      isAnimationActive={false}
+      cursor={mode === "runtime" ? { stroke: "var(--border)", strokeWidth: 1 } : { fill: "var(--muted)", opacity: 0.35 }}
+      content={
+        <ChartTooltipContent
+          formatter={(value, name, item) => (
+            <div className="flex w-full items-center justify-between gap-4 tabular-nums">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2 rounded-[2px]" style={{ backgroundColor: item.color }} />
+                <span className="text-muted-foreground">{name}</span>
+              </span>
+              <strong className="font-semibold text-foreground">
+                {value == null ? "–" : `${value} ${unit}`}
+              </strong>
+            </div>
+          )}
+        />
+      }
+    />
+  );
 
   return (
     <div className="min-w-0">
@@ -186,22 +221,16 @@ export default function RuntimeFps({
               </button>
             ))}
           </div>
-          <div role="group" aria-label="Comparison metric" className="inline-flex rounded-md border p-0.5">
+          <NativeSelect
+            aria-label="Comparison metric"
+            className="h-8 w-auto px-2 text-xs text-foreground pointer-coarse:text-sm"
+            value={metric}
+            onChange={(e) => setMetric(e.target.value as Metric)}
+          >
             {(Object.keys(METRIC_LABELS) as Metric[]).map((k) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={metric === k}
-                onClick={() => setMetric(k)}
-                className={cn(
-                  "h-7 rounded px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  metric === k ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {METRIC_LABELS[k]}
-              </button>
+              <option key={k} value={k}>{METRIC_LABELS[k]}</option>
             ))}
-          </div>
+          </NativeSelect>
         </div>
       </div>
 
@@ -210,9 +239,9 @@ export default function RuntimeFps({
       ) : (
         <div className="flex flex-col gap-3 p-4">
           {series.length > 1 && (
-            <div role="group" aria-label="Toggle series" className="flex flex-wrap gap-1.5">
+            <div role="group" aria-label="Toggle series" className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
               {series.map((s) => {
-                const active = !hidden.includes(s.key);
+                const active = !effectiveHidden.includes(s.key);
                 return (
                   <button
                     key={s.key}
@@ -221,11 +250,11 @@ export default function RuntimeFps({
                     disabled={active && visible.length === 1}
                     onClick={() => toggleSeries(s.key)}
                     className={cn(
-                      "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors enabled:hover:bg-muted/50",
-                      active ? "bg-card text-foreground" : "opacity-50",
+                      "inline-flex items-center gap-1.5 py-0.5 transition-opacity hover:text-foreground",
+                      active ? "font-medium text-foreground" : "text-muted-foreground opacity-45 line-through",
                     )}
                   >
-                    <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: s.color }} aria-hidden />
+                    <span className="h-0.5 w-3 shrink-0 rounded-full" style={{ backgroundColor: s.color }} aria-hidden />
                     <span className="max-w-36 truncate">{s.label}</span>
                   </button>
                 );
@@ -234,68 +263,98 @@ export default function RuntimeFps({
           )}
 
           <ChartContainer config={config} className="h-64 w-full min-w-0 touch-pan-y aspect-auto focus-within:ring-2 sm:h-72">
-            <BarChart
-              data={data}
-              accessibilityLayer
-              aria-label={`Performance comparison ${mode} ${METRIC_LABELS[metric]}`}
-              barGap={2}
-              barCategoryGap="16%"
-              margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
-            >
-              <CartesianGrid vertical={false} strokeDasharray="3 4" />
-              <XAxis
-                dataKey="x"
-                tickFormatter={(v: string) => shortLabel(String(v))}
-                minTickGap={10}
-                tick={{ fill: "var(--muted-foreground)" }}
-                tickLine={false}
-                axisLine={false}
-                tickMargin={8}
-              />
-              <YAxis
-                width={38}
-                domain={[0, ceiling]}
-                tick={{ fill: "var(--muted-foreground)" }}
-                tickLine={false}
-                axisLine={false}
-                allowDecimals={false}
-              />
-              {metric !== "sessions" && ceiling >= 60 && (
-                <ReferenceLine y={60} stroke="var(--muted-foreground)" strokeOpacity={0.45} strokeDasharray="4 4" />
-              )}
-              <ChartTooltip
-                isAnimationActive={false}
-                cursor={{ fill: "var(--muted)", opacity: 0.4 }}
-                content={
-                  <ChartTooltipContent
-                    formatter={(value, name, item) => (
-                      <div className="flex w-full items-center justify-between gap-4 tabular-nums">
-                        <span className="inline-flex items-center gap-1.5">
-                          <span className="size-2 rounded-[2px]" style={{ backgroundColor: item.color }} />
-                          <span className="text-muted-foreground">{name}</span>
-                        </span>
-                        <strong className="font-semibold text-foreground">
-                          {value == null ? "–" : `${value} ${unit}`}
-                        </strong>
-                      </div>
-                    )}
-                  />
-                }
-              />
-              {visible.map((s) => (
-                <Bar
-                  key={`${mode}-${metric}-${s.id}`}
-                  dataKey={s.id}
-                  name={s.label}
-                  fill={`var(--color-${s.id})`}
-                  maxBarSize={36}
-                  radius={[4, 4, 0, 0]}
-                  isAnimationActive={animate}
-                  animationDuration={450}
-                  animationEasing="ease-out"
+            {mode === "runtime" ? (
+              <LineChart
+                data={data}
+                accessibilityLayer
+                aria-label={`Performance trend by runtime ${METRIC_LABELS[metric]}`}
+                margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+              >
+                <CartesianGrid vertical={false} strokeDasharray="3 5" strokeOpacity={0.5} />
+                <XAxis
+                  dataKey="x"
+                  tickFormatter={(v: string) => shortLabel(String(v), 10)}
+                  minTickGap={16}
+                  tick={{ fill: "var(--muted-foreground)" }}
+                  tickLine={false}
+                  axisLine={false}
+                  tickMargin={8}
                 />
-              ))}
-            </BarChart>
+                <YAxis
+                  width={36}
+                  domain={[0, ceiling]}
+                  tick={{ fill: "var(--muted-foreground)" }}
+                  tickLine={false}
+                  axisLine={false}
+                  allowDecimals={false}
+                />
+                {metric !== "sessions" && ceiling >= 60 && (
+                  <ReferenceLine y={60} stroke="var(--muted-foreground)" strokeOpacity={0.35} strokeDasharray="4 4" />
+                )}
+                {tooltip}
+                {visible.map((s) => (
+                  <Line
+                    key={`${metric}-${s.id}`}
+                    type="monotone"
+                    dataKey={s.id}
+                    name={s.label}
+                    stroke={`var(--color-${s.id})`}
+                    strokeWidth={2}
+                    connectNulls
+                    dot={{ r: 3, strokeWidth: 1.5, fill: "var(--card)" }}
+                    activeDot={{ r: 5 }}
+                    isAnimationActive={animate}
+                    animationDuration={450}
+                    animationEasing="ease-out"
+                  />
+                ))}
+              </LineChart>
+            ) : (
+              <BarChart
+                data={data}
+                accessibilityLayer
+                aria-label={`Performance comparison ${mode} ${METRIC_LABELS[metric]}`}
+                barGap={3}
+                barCategoryGap="20%"
+                margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+              >
+                <CartesianGrid vertical={false} strokeDasharray="3 5" strokeOpacity={0.5} />
+                <XAxis
+                  dataKey="x"
+                  tickFormatter={(v: string) => shortLabel(String(v), 14)}
+                  minTickGap={8}
+                  tick={{ fill: "var(--muted-foreground)" }}
+                  tickLine={false}
+                  axisLine={false}
+                  tickMargin={8}
+                />
+                <YAxis
+                  width={36}
+                  domain={[0, ceiling]}
+                  tick={{ fill: "var(--muted-foreground)" }}
+                  tickLine={false}
+                  axisLine={false}
+                  allowDecimals={false}
+                />
+                {metric !== "sessions" && ceiling >= 60 && (
+                  <ReferenceLine y={60} stroke="var(--muted-foreground)" strokeOpacity={0.35} strokeDasharray="4 4" />
+                )}
+                {tooltip}
+                {visible.map((s) => (
+                  <Bar
+                    key={`${mode}-${metric}-${s.id}`}
+                    dataKey={s.id}
+                    name={s.label}
+                    fill={`var(--color-${s.id})`}
+                    maxBarSize={28}
+                    radius={[3, 3, 0, 0]}
+                    isAnimationActive={animate}
+                    animationDuration={450}
+                    animationEasing="ease-out"
+                  />
+                ))}
+              </BarChart>
+            )}
           </ChartContainer>
         </div>
       )}

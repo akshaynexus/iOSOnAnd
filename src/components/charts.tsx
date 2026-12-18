@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 
 export const nf = new Intl.NumberFormat("en");
 export const count = (n: number, noun: string) => `${nf.format(n)} ${noun}${n === 1 ? "" : "s"}`;
-export const CARD = "rounded-[14px] border bg-card text-card-foreground";
+export const CARD = "rounded-lg border bg-card text-card-foreground";
 
 export interface Series {
   key: string;

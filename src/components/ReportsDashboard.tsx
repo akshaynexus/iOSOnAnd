@@ -363,8 +363,8 @@ function PerformanceComparison({
   );
   const max = Math.max(metric === "sessions" ? 1 : 60, ...rows.map((r) => r[metric] ?? 0));
   return (
-    <section className="min-w-0 overflow-hidden rounded-[14px] border bg-card">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+    <section className="min-w-0 overflow-hidden rounded-lg border bg-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
         <h3 className="text-sm font-semibold">{DIMENSIONS[by]} ranking</h3>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <NativeSelect aria-label="Group by" className={cn(SELECT, "h-8 text-xs text-foreground")} value={by} onChange={(e) => onBy(e.target.value as Dimension)}>
@@ -389,19 +389,25 @@ function PerformanceComparison({
           return (
             <li key={r.key}>
               <button type="button" aria-expanded={open} onClick={() => setExpanded(open ? null : r.key)}
-                className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-left tabular-nums transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:bg-muted/40 sm:grid-cols-[minmax(9rem,1.2fr)_minmax(3rem,1.6fr)_6rem_auto]">
-                <span className="min-w-0">
-                  <span className="block truncate font-medium">{r.label}</span>
-                  <span className="block text-xs text-muted-foreground">{metric === "sessions" ? cell(r.fps_avg, " avg FPS") : count(r.sessions, "session")}{r.versions != null && r.versions > 1 && ` · ${count(r.versions, "runtime")}`}</span>
-                </span>
-                <span aria-hidden className={cn("col-span-full row-start-2 h-1.5 overflow-hidden rounded-full bg-muted sm:col-span-1 sm:row-auto", value == null && "invisible max-sm:hidden")}>
-                  <span className={cn("block h-full rounded-full transition-[width] duration-500 ease-out", by === "engine" && !r.key ? "bg-muted-foreground" : "bg-viz-1")} style={{ width: `${(value ?? 0) / max * 100}%` }} />
-                </span>
-                <span className="text-right">
-                  <span className={value == null ? "text-sm text-muted-foreground" : "block font-semibold"}>{value == null ? "No reading" : metric === "sessions" ? count(value, "session") : `${value} FPS`}</span>
-                  {metric !== "sessions" && value != null && <span className="block text-xs text-muted-foreground">{metric === "fps_avg" ? cell(r.fps_max, " high") : cell(r.fps_avg, " avg")}</span>}
-                </span>
-                <ChevronDown aria-hidden className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")} />
+                className="flex w-full items-center gap-3 px-4 py-2.5 text-left tabular-nums transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:bg-muted/40">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="truncate text-sm font-medium">{r.label}</span>
+                    <span className={cn("shrink-0 text-sm", value == null ? "text-muted-foreground" : "font-semibold")}>
+                      {value == null ? "No reading" : metric === "sessions" ? count(value, "session") : `${value} FPS`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span aria-hidden className={cn("h-1.5 flex-1 overflow-hidden rounded-full bg-muted", value == null && "invisible")}>
+                      <span className={cn("block h-full rounded-full transition-[width] duration-500 ease-out", by === "engine" && !r.key ? "bg-muted-foreground" : "bg-viz-1")} style={{ width: `${(value ?? 0) / max * 100}%` }} />
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {metric === "sessions" ? cell(r.fps_avg, " avg FPS") : count(r.sessions, "session")}
+                      {r.versions != null && r.versions > 1 && ` · ${count(r.versions, "runtime")}`}
+                    </span>
+                  </div>
+                </div>
+                <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
               </button>
               {open && <Breakdown row={r} by={by} stats={stats} summary={summary} onGroup={onGroup} />}
             </li>
@@ -480,7 +486,7 @@ export function PerformanceSection({ stats, summary, sessions, onGroup, onDays }
       </div>
       {view === "compare" && (
         <div className="grid min-w-0 items-start gap-4 lg:grid-cols-12">
-          <section className="min-w-0 overflow-hidden rounded-[14px] border bg-card lg:col-span-7">
+          <section className="min-w-0 overflow-hidden rounded-lg border bg-card lg:col-span-7">
             <Suspense fallback={<div className="h-72 animate-pulse bg-muted" role="status" aria-label="Loading FPS charts" />}>
               <RuntimeFps key={JSON.stringify([stats.device, stats.runtime])} groups={stats.groups} engines={stats.engines} />
             </Suspense>
@@ -664,7 +670,7 @@ export function ReportTable({ reports, admin = false }: { reports: Report[]; adm
   const allAttested = reports.length > 0 && reports.every((r) => r.attested);
   const attestation = allAttested && <span className="inline-flex items-center gap-1"><ShieldCheck aria-hidden className="size-3.5" />All attested</span>;
   return (
-    <div className="@container overflow-hidden rounded-[14px] border bg-card">
+    <div className="@container overflow-hidden rounded-lg border bg-card">
       {allAttested && <div className="flex border-b bg-muted/50 px-4 py-2 text-xs text-muted-foreground @4xl:hidden">{attestation}</div>}
       <Table aria-label="App reports" className="block table-fixed @4xl:table">
         <TableHeader className="sr-only bg-muted/40 text-xs @4xl:not-sr-only @4xl:table-header-group [&_th]:h-10 [&_th]:text-muted-foreground">

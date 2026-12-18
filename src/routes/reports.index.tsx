@@ -10,7 +10,7 @@ import { useAuth } from "@/components/auth";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { RouteError, RoutePending } from "@/components/Page";
 import { GroupFilters, type GroupSelection, OverviewCharts, Pager, PerformanceSection, ReportTable, ReportFiltersBar, ReportsKpis } from "@/components/ReportsDashboard";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { REPORTS_PAGE, loadReportsPage, loadTelemetryPage, loadTelemetryStats, parseReportFilters, type ReportFilters, type StatsDays } from "@/lib/client";
 import { phoneGroupKey } from "@/lib/reportLabels";
 import { seo } from "@/lib/seo";
@@ -89,16 +89,33 @@ function ReportsPage() {
 
   return (
     <Tabs value={tab} onValueChange={(v) => go({ tab: v as Tab })} className="flex min-w-0 flex-col gap-4 pb-20 sm:pb-0">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-semibold tracking-tight">Reports</h1>
-          <TabsList aria-label="Reports views" className="hidden sm:inline-flex">
-            {navItems.map((item) => (
-              <TabsTrigger key={item.value} value={item.value}>{item.label}</TabsTrigger>
-            ))}
-          </TabsList>
+      <div className="flex flex-col gap-3 border-b pb-3 lg:flex-row lg:items-center lg:justify-between lg:pb-0">
+        <div className="flex items-center gap-6">
+          <h1 className="text-lg font-semibold tracking-tight lg:pb-3">Reports</h1>
+          <nav aria-label="Reports views" className="hidden items-center gap-1 sm:flex">
+            {navItems.map((item) => {
+              const active = tab === item.value;
+              return (
+                <button
+                  key={item.value}
+                  type="button"
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => go({ tab: item.value })}
+                  className={cn(
+                    "relative px-3 pb-3 pt-1 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    active ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {item.label}
+                  {active && <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-foreground" />}
+                </button>
+              );
+            })}
+          </nav>
         </div>
-        <GroupFilters stats={stats} value={search} onChange={setGroup} />
+        <div className="lg:pb-2.5">
+          <GroupFilters stats={stats} value={search} onChange={setGroup} />
+        </div>
       </div>
       {!stats && <p className="text-sm text-muted-foreground">Statistics are not available right now.</p>}
 
