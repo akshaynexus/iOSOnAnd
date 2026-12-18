@@ -5,7 +5,6 @@
 // Data: GET /api/telemetry/stats (public aggregates), GET /api/reports and
 // GET /api/telemetry (summary). Bundle links and private session details are admin-only.
 import { lazy, Suspense } from "react";
-import { Activity, FileText, Gauge, LayoutDashboard } from "lucide-react";
 import { useAuth } from "@/components/auth";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { RouteError, RoutePending } from "@/components/Page";
@@ -80,19 +79,19 @@ function ReportsPage() {
   };
   const setGroup = (group: GroupSelection) => go({ ...group, offset: undefined });
 
-  const navItems: Array<{ value: Tab; label: string; icon: typeof LayoutDashboard }> = [
-    { value: "overview", label: "Overview", icon: LayoutDashboard },
-    { value: "performance", label: "Performance", icon: Gauge },
-    { value: "reports", label: "Reports", icon: FileText },
-    ...(isAdmin ? [{ value: "sessions" as Tab, label: "Sessions", icon: Activity }] : []),
+  const navItems: Array<{ value: Tab; label: string }> = [
+    { value: "overview", label: "Overview" },
+    { value: "performance", label: "Performance" },
+    { value: "reports", label: "Reports" },
+    ...(isAdmin ? [{ value: "sessions" as Tab, label: "Sessions" }] : []),
   ];
 
   return (
-    <Tabs value={tab} onValueChange={(v) => go({ tab: v as Tab })} className="flex min-w-0 flex-col gap-4 pb-20 sm:pb-0">
+    <Tabs value={tab} onValueChange={(v) => go({ tab: v as Tab })} className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-col gap-3 border-b pb-3 lg:flex-row lg:items-center lg:justify-between lg:pb-0">
-        <div className="flex items-center gap-6">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-6">
           <h1 className="text-lg font-semibold tracking-tight lg:pb-3">Reports</h1>
-          <nav aria-label="Reports views" className="hidden items-center gap-1 sm:flex">
+          <nav aria-label="Reports views" className="-mb-3 flex items-center gap-1 overflow-x-auto sm:mb-0">
             {navItems.map((item) => {
               const active = tab === item.value;
               return (
@@ -102,7 +101,7 @@ function ReportsPage() {
                   aria-current={active ? "page" : undefined}
                   onClick={() => go({ tab: item.value })}
                   className={cn(
-                    "relative px-3 pb-3 pt-1 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "relative shrink-0 px-3 pb-3 pt-1 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     active ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -138,7 +137,7 @@ function ReportsPage() {
         {page.reports.length ? (
           <ReportTable admin={isAdmin} reports={page.reports} />
         ) : (
-          <p className="rounded-[14px] border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">No report matches these filters.</p>
+          <p className="rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">No report matches these filters.</p>
         )}
         <Pager offset={page.offset} total={page.total} limit={REPORTS_PAGE} what="reports" onOffset={(o) => go({ offset: o || undefined })} />
       </TabsContent>
@@ -146,34 +145,6 @@ function ReportsPage() {
       <TabsContent value="performance">
         {stats ? <PerformanceSection stats={stats} summary={telemetry.summary} sessions={telemetry.sessions} onDays={(days) => go({ days })} onGroup={setGroup} /> : null}
       </TabsContent>
-
-      <nav
-        aria-label="Reports navigation"
-        className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 backdrop-blur-md sm:hidden"
-        style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
-      >
-        <div className={cn("grid h-14", navItems.length === 4 ? "grid-cols-4" : "grid-cols-3")}>
-          {navItems.map(({ value, label, icon: Icon }) => {
-            const active = tab === value;
-            return (
-              <button
-                key={value}
-                type="button"
-                aria-current={active ? "page" : undefined}
-                onClick={() => go({ tab: value })}
-                className={cn(
-                  "relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors",
-                  active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {active && <span aria-hidden className="absolute top-0 inset-x-5 h-0.5 rounded-full bg-foreground" />}
-                <Icon className="size-4" aria-hidden />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
     </Tabs>
   );
 }

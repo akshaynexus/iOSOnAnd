@@ -356,6 +356,8 @@ function PerformanceComparison({
   const [expanded, setExpanded] = useState<string | null>(by === "phone" ? stats.device : null);
   const [offset, setOffset] = useState(0);
   const reset = (start = 0) => { setOffset(start); setExpanded(null); };
+  const changeBy = (next: Dimension) => { reset(0); onBy(next); };
+  const changeMetric = (next: Metric) => { reset(0); onMetric(next); };
   const missingEngine = stats.engines?.find((e) => e.runtime_engine == null)?.sessions ?? 0;
   const rows = comparisonRows(stats, by).sort((a, b) =>
     (by === "engine" ? Number(!a.key) - Number(!b.key) : 0) ||
@@ -367,10 +369,10 @@ function PerformanceComparison({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
         <h3 className="text-sm font-semibold">{DIMENSIONS[by]} ranking</h3>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <NativeSelect aria-label="Group by" className={cn(SELECT, "h-8 text-xs text-foreground")} value={by} onChange={(e) => onBy(e.target.value as Dimension)}>
+          <NativeSelect aria-label="Group by" className={cn(SELECT, "h-8 text-xs text-foreground")} value={by} onChange={(e) => changeBy(e.target.value as Dimension)}>
             {Object.entries(DIMENSIONS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </NativeSelect>
-          <NativeSelect aria-label="Rank by" className={cn(SELECT, "h-8 text-xs text-foreground")} value={metric} onChange={(e) => onMetric(e.target.value as Metric)}>
+          <NativeSelect aria-label="Rank by" className={cn(SELECT, "h-8 text-xs text-foreground")} value={metric} onChange={(e) => changeMetric(e.target.value as Metric)}>
             {Object.entries(METRICS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </NativeSelect>
         </div>
@@ -493,7 +495,7 @@ export function PerformanceSection({ stats, summary, sessions, onGroup, onDays }
           </section>
           <div className="min-w-0 lg:col-span-5">
             <PerformanceComparison
-              key={JSON.stringify([stats.device, stats.runtime, by, metric])}
+              key={JSON.stringify([stats.device, stats.runtime])}
               by={by}
               metric={metric}
               onBy={setBy}

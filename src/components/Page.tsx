@@ -4,7 +4,7 @@ import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useTheme } from "next-themes";
-import { Moon, Search, Sun, X } from "lucide-react";
+import { BarChart3, Ellipsis, GitFork, Moon, Newspaper, Search, Smartphone, Sun, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/auth";
 import { useAction } from "@/components/useAction";
@@ -263,6 +263,110 @@ function Account({ compact }: { compact?: boolean }) {
   );
 }
 
+const MOBILE_PRIMARY = [
+  { label: "Overview", href: "/", icon: Smartphone },
+  { label: "Repos", href: "/?tab=repos", icon: GitFork },
+  { label: "Updates", href: "/?tab=updates", icon: Newspaper },
+  { label: "Reports", href: "/reports", icon: BarChart3 },
+] as const;
+
+const MOBILE_MORE = [
+  { label: "Compatibility", href: "/?tab=compatibility" },
+  { label: "Statistics", href: "/stats" },
+  { label: "Docs", href: "/docs" },
+  { label: "API", href: "/api-reference" },
+] as const;
+
+function MobileBottomNav() {
+  const activeHref = useActiveHref();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreActive = MOBILE_MORE.some((item) => item.href === activeHref);
+
+  useEffect(() => setMoreOpen(false), [activeHref]);
+
+  return (
+    <div className="md:hidden">
+      {moreOpen && (
+        <>
+          <div
+            aria-hidden
+            onClick={() => setMoreOpen(false)}
+            className="fixed inset-0 z-40 bg-background/60 backdrop-blur-[1px]"
+          />
+          <div
+            role="dialog"
+            aria-label="More navigation"
+            className="fixed inset-x-3 z-50 rounded-lg border bg-card p-2 shadow-lg"
+            style={{ bottom: "calc(4rem + env(safe-area-inset-bottom, 0px))" }}
+          >
+            <div className="grid grid-cols-2 gap-1">
+              {MOBILE_MORE.map((item) => {
+                const active = item.href === activeHref;
+                return (
+                  <RouterLink
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMoreOpen(false)}
+                    className={cn(
+                      "rounded-md px-3 py-2.5 text-sm transition-colors",
+                      active ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                    )}
+                  >
+                    {item.label}
+                  </RouterLink>
+                );
+              })}
+            </div>
+            <div className="mt-2 border-t pt-2 sm:hidden">
+              <Account compact />
+            </div>
+          </div>
+        </>
+      )}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 backdrop-blur-md"
+        style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
+      >
+        <div className="grid h-14 grid-cols-5">
+          {MOBILE_PRIMARY.map(({ label, href, icon: Icon }) => {
+            const active = activeHref === href;
+            return (
+              <RouterLink
+                key={href}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors",
+                  active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {active && <span aria-hidden className="absolute inset-x-4 top-0 h-0.5 rounded-full bg-foreground" />}
+                <Icon className="size-4" aria-hidden />
+                <span>{label}</span>
+              </RouterLink>
+            );
+          })}
+          <button
+            type="button"
+            aria-expanded={moreOpen}
+            aria-label="More pages"
+            onClick={() => setMoreOpen((o) => !o)}
+            className={cn(
+              "relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors",
+              moreActive || moreOpen ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {moreActive && <span aria-hidden className="absolute inset-x-4 top-0 h-0.5 rounded-full bg-foreground" />}
+            <Ellipsis className="size-4" aria-hidden />
+            <span>More</span>
+          </button>
+        </div>
+      </nav>
+    </div>
+  );
+}
+
 function SiteNav() {
   const activeHref = useActiveHref();
   const mode = useThemeMode();
@@ -272,8 +376,12 @@ function SiteNav() {
 
   return (
     <header className="site-header sticky top-0 z-40">
-      <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4">
-        <div className="site-nav min-w-0 flex-1">
+      <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-4 md:h-16">
+        <Link to="/" className="inline-flex items-center gap-2 text-sm font-semibold tracking-tight md:hidden">
+          <span className="size-6"><Mark /></span>
+          <span>iOSOnAnd</span>
+        </Link>
+        <div className="site-nav hidden min-w-0 flex-1 md:block">
           <PillNav
             logo={<Mark />}
             logoAlt="iOSOnAnd home"
@@ -288,14 +396,9 @@ function SiteNav() {
             indicator="pill"
             ariaLabel="Main"
             intro={false}
-            extra={
-              <div className="flex flex-col gap-1 pt-2 sm:hidden">
-                <Account compact />
-              </div>
-            }
           />
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1 md:ml-0">
           <SiteSearch className="hidden w-44 md:block lg:w-52" />
           <Button
             variant="ghost"
@@ -331,13 +434,14 @@ export function Page({ children }: { children: ReactNode }) {
     <>
       <SiteNav />
       {FULL_WIDTH.test(pathname) ? (
-        <main>{children}</main>
+        <main className="pb-16 md:pb-0">{children}</main>
       ) : (
         <main className="site-main mx-auto max-w-6xl pt-6">
           <LinkGithubBar />
           {children}
         </main>
       )}
+      <MobileBottomNav />
     </>
   );
 }

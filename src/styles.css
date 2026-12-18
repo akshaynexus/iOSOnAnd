@@ -198,6 +198,10 @@
     letter-spacing: -0.015em;
   }
   /* Touch: a tap on a control acts at once (no double-tap-to-zoom wait). */
+  select option, select optgroup {
+    background-color: var(--popover);
+    color: var(--popover-foreground);
+  }
   a, button, summary, label, input, select, textarea, [role="button"], [role="option"] {
     touch-action: manipulation;
   }
@@ -256,11 +260,16 @@
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
 }
-/* Page content clears the side insets in landscape on a notched phone. */
+/* Page content clears the side insets in landscape and the mobile bottom nav. */
 .site-main {
   padding-left: max(1rem, env(safe-area-inset-left, 0px));
   padding-right: max(1rem, env(safe-area-inset-right, 0px));
-  padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+}
+@media (min-width: 768px) {
+  .site-main {
+    padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 /* Touch screens: the logo, menu button and menu rows are 44 px targets. PillNav
    sets its size tokens inline, so these override them with !important. */
