@@ -543,7 +543,38 @@ function parseLineageChange(summary: string): { repo: string; items: LineageItem
   };
 }
 
-/** One row of the log: an entry, a batch of status writes, or a grouped repo dependency/reference batch. */
+interface ClaimBatch {
+  repo: string;
+  device?: string;
+  deviceName?: string;
+  addedDevice: boolean;
+  addedRepo: boolean;
+  maintainer?: string;
+}
+
+/** Parse repo-claim changelog lines written together when a user claims a repo for a phone. */
+function parseClaimChange(summary: string): ClaimBatch | null {
+  const s = summary.trim();
+  let m = /^repo\s+(\S+)\s+maintained by\s+(@?\S+)(?:\s*\([^)]*maintains\s+([a-z0-9-]+)[^)]*\))?/i.exec(s);
+  if (m) {
+    return { repo: m[1], maintainer: m[2], device: m[3], addedDevice: false, addedRepo: false };
+  }
+  m = /^fork\s+(\S+)\s+added for\s+([a-z0-9-]+)\s*\(repo claim\)$/i.exec(s);
+  if (m) {
+    return { repo: m[1], device: m[2], addedDevice: false, addedRepo: true };
+  }
+  m = /^device\s+([a-z0-9-]+)\s+\(([^)]+)\)\s+added with the claim of\s+(\S+)$/i.exec(s);
+  if (m) {
+    return { repo: m[3], device: m[1], deviceName: m[2], addedDevice: true, addedRepo: false };
+  }
+  m = /^repo\s+(\S+)\s+supports\s+([a-z0-9-]+)\s*\(claimed\)$/i.exec(s);
+  if (m) {
+    return { repo: m[1], device: m[2], addedDevice: false, addedRepo: true };
+  }
+  return null;
+}
+
+/** One row of the log: an entry, a batch of status writes, a grouped repo dependency batch, or a grouped repo claim. */
 interface LogRow {
   key: string;
   kind: ChangeKind;
@@ -554,6 +585,8 @@ interface LogRow {
   batch?: { device: string; items: Array<{ area: string; state: string; detail: string }> };
   /** Repo lineage/dependency writes merged into this row (one repo, one person, within 6 hours). */
   lineage?: { repo: string; items: LineageItem[] };
+  /** Repo-claim writes merged into this row (one repo, one person, within 6 hours). */
+  claim?: ClaimBatch;
   /** The same change repeated back to back (a script importing one at a time): shown once with ×N. */
   repeat?: number;
 }
@@ -563,20 +596,23 @@ const REPEAT_WINDOW_MS = 6 * 60 * 60 * 1000;
 const BATCH_WINDOW_MS = 6 * 60 * 60 * 1000;
 const ms = (iso: string) => Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`) || 0;
 
-/** Merge runs of status writes and repo dependency/reference writes from the same user within 6 hours. */
+/** Merge runs of status writes, repo dependency/reference writes, and repo-claim writes from the same user within 6 hours. */
 function toRows(entries: ChangelogEntry[]): LogRow[] {
   const rows: LogRow[] = [];
   for (const e of entries) {
     const kind = classifyChange(e.summary);
     const st = kind === "status" ? parseStatusChange(e.summary) : null;
     const lin = !st ? parseLineageChange(e.summary) : null;
+    const clm = !st && !lin ? parseClaimChange(e.summary) : null;
     const last = rows[rows.length - 1];
     if (
       !st &&
       !lin &&
+      !clm &&
       last &&
       !last.batch &&
       !last.lineage &&
+      !last.claim &&
       last.who === e.who &&
       last.entry.summary === e.summary &&
       Math.abs(ms(last.created) - ms(e.created)) <= REPEAT_WINDOW_MS
@@ -615,6 +651,20 @@ function toRows(entries: ChangelogEntry[]): LogRow[] {
       }
       continue;
     }
+    if (
+      clm &&
+      last?.claim &&
+      last.who === e.who &&
+      last.claim.repo.toLowerCase() === clm.repo.toLowerCase() &&
+      Math.abs(ms(last.created) - ms(e.created)) <= BATCH_WINDOW_MS
+    ) {
+      last.claim.addedDevice = last.claim.addedDevice || clm.addedDevice;
+      last.claim.addedRepo = last.claim.addedRepo || clm.addedRepo;
+      if (!last.claim.device && clm.device) last.claim.device = clm.device;
+      if (!last.claim.deviceName && clm.deviceName) last.claim.deviceName = clm.deviceName;
+      if (!last.claim.maintainer && clm.maintainer) last.claim.maintainer = clm.maintainer;
+      continue;
+    }
     rows.push({
       key: `c${e.id}`,
       kind,
@@ -623,6 +673,7 @@ function toRows(entries: ChangelogEntry[]): LogRow[] {
       entry: e,
       batch: st ? { device: st.device, items: [{ area: st.area, state: st.state, detail: st.detail }] } : undefined,
       lineage: lin ? { repo: lin.repo, items: [...lin.items] } : undefined,
+      claim: clm ?? undefined,
     });
   }
   return rows;
@@ -700,9 +751,51 @@ function LineageRowBody({ lineage, look }: { lineage: NonNullable<LogRow["lineag
   );
 }
 
+function ClaimRowBody({ claim, look }: { claim: ClaimBatch; look: Lookups }) {
+  const devName = claim.device ? look.deviceName(claim.device) ?? claim.deviceName ?? claim.device : claim.deviceName;
+  const tags: string[] = [];
+  if (claim.addedDevice) tags.push("Added device");
+  if (claim.addedRepo) tags.push("Added repo");
+  if (claim.maintainer) tags.push(`Maintainer ${claim.maintainer}`);
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
+        <a
+          href={`https://github.com/${claim.repo}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cn(INLINE_LINK, "break-words")}
+        >
+          {claim.repo}
+        </a>
+        {claim.device ? (
+          <>
+            <span className="text-muted-foreground">claimed for</span>
+            <Link to="/device/$slug" params={{ slug: claim.device }} className={cn(INLINE_LINK, "break-words")}>
+              {devName}
+            </Link>
+          </>
+        ) : (
+          <span className="text-muted-foreground">claimed</span>
+        )}
+      </div>
+      {tags.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 text-xs text-muted-foreground">
+          {tags.map((t) => (
+            <span key={t} className="rounded-md border bg-muted/30 px-2 py-0.5">
+              {t}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RowBody({ row, look }: { row: LogRow; look: Lookups }) {
   const [expanded, setExpanded] = useState(false);
   if (row.lineage) return <LineageRowBody lineage={row.lineage} look={look} />;
+  if (row.claim) return <ClaimRowBody claim={row.claim} look={look} />;
   if (!row.batch) return <RichSummary text={row.entry.summary} kind={row.kind} look={look} />;
   const { device, items } = row.batch;
   // Areas that share a detail (a sync writing several areas from one sentence) are listed together, the detail once.
