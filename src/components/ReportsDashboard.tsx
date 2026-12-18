@@ -49,11 +49,12 @@ export function GroupFilters({ stats, value, onChange }: {
 }) {
   const phones = stats?.options.phones ?? [];
   const runtimes = stats?.options.runtimes ?? [];
+  const active = Boolean(value.device || value.runtime !== undefined);
   return (
-    <div className="flex min-w-0 flex-wrap items-end gap-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
       <label className="relative grid min-w-0 flex-1 sm:flex-none">
         <span className="sr-only">Device</span>
-        <NativeSelect className={cn(SELECT, "w-full text-foreground sm:w-36 md:w-40 lg:w-48")} value={value.device ?? ""}
+        <NativeSelect className={cn(SELECT, "h-9 w-full text-foreground sm:w-48")} value={value.device ?? ""}
           onChange={(e) => onChange({ device: e.target.value || undefined, runtime: value.runtime })}>
           <option value="">All devices</option>
           {phones.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
@@ -62,15 +63,15 @@ export function GroupFilters({ stats, value, onChange }: {
       </label>
       <label className="relative grid min-w-0 flex-1 sm:flex-none">
         <span className="sr-only">Runtime</span>
-        <NativeSelect className={cn(SELECT, "w-full text-foreground sm:w-32 md:w-36 lg:w-44")} value={value.runtime === undefined ? "" : "v:" + value.runtime}
+        <NativeSelect className={cn(SELECT, "h-9 w-full text-foreground sm:w-44")} value={value.runtime === undefined ? "" : "v:" + value.runtime}
           onChange={(e) => onChange({ device: value.device, runtime: e.target.value ? e.target.value.slice(2) : undefined })}>
           <option value="">All runtimes</option>
           {runtimes.map((v) => <option key={v} value={"v:" + v}>{runtimeLabel(v)}</option>)}
           {value.runtime !== undefined && !runtimes.includes(value.runtime) && <option value={"v:" + value.runtime}>{runtimeLabel(value.runtime)}</option>}
         </NativeSelect>
       </label>
-      {(value.device || value.runtime !== undefined) && (
-        <button type="button" className="h-9 px-2 text-sm font-medium hover:underline" onClick={() => onChange({ device: undefined, runtime: undefined })}>Reset</button>
+      {active && (
+        <button type="button" className="h-9 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => onChange({ device: undefined, runtime: undefined })}>Reset</button>
       )}
     </div>
   );
@@ -79,7 +80,7 @@ export function GroupFilters({ stats, value, onChange }: {
 export function ReportsKpis({ stats }: { stats: TelemetryStats }) {
   const t = stats.totals;
   return (
-    <KpiGrid label="All-time totals" className="sm:grid-cols-4 lg:grid-cols-4 short-landscape:order-last"
+    <KpiGrid label="All-time totals" className="sm:grid-cols-4 lg:grid-cols-4"
       items={[
         { label: "Sessions", value: t.sessions, hint: count(stats.runtimes.filter((r) => r.sessions).length, "runtime") },
         { label: "Installs", value: t.installs, hint: count(t.phones, "device model") },
@@ -91,10 +92,22 @@ export function ReportsKpis({ stats }: { stats: TelemetryStats }) {
 
 function DateRange({ days, onChange }: { days: StatsDays; onChange: (d: StatsDays) => void }) {
   return (
-    <NativeSelect aria-label="Date range" value={days} className={SELECT}
-      onChange={(e) => onChange(Number(e.target.value) as StatsDays)}>
-      {([7, 30, 90] as const).map((d) => <option key={d} value={d}>Last {d} days</option>)}
-    </NativeSelect>
+    <div role="group" aria-label="Date range" className="inline-flex rounded-md border p-0.5">
+      {([7, 30, 90] as const).map((d) => (
+        <button
+          key={d}
+          type="button"
+          aria-pressed={days === d}
+          onClick={() => onChange(d)}
+          className={cn(
+            "h-7 rounded px-2 text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            days === d ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {d}d
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -121,13 +134,15 @@ export function OverviewCharts({ stats, onDays, onGroup, onCompare }: {
   onCompare: () => void;
 }) {
   return (
-    <div className="grid min-w-0 gap-3 md:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] short-landscape:gap-2">
-      <Suspense fallback={<div className="h-56 animate-pulse rounded-xl bg-muted" role="status" aria-label="Loading activity" />}>
+    <div className="flex min-w-0 flex-col gap-6">
+      <Suspense fallback={<div className="h-80 animate-pulse rounded-[14px] bg-muted" role="status" aria-label="Loading activity" />}>
         <ReportActivity daily={stats.daily} range={<DateRange days={stats.days} onChange={onDays} />} />
       </Suspense>
-      <Suspense fallback={<div role="status" aria-label="Loading downloads and devices" className="h-80 animate-pulse rounded-xl bg-muted" />}>
-        <ReportDistributionCharts stats={stats} onGroup={onGroup} onCompare={onCompare} />
-      </Suspense>
+      <div className="grid min-w-0 gap-6 lg:grid-cols-2">
+        <Suspense fallback={<div role="status" aria-label="Loading downloads and devices" className="h-96 animate-pulse rounded-[14px] bg-muted lg:col-span-2" />}>
+          <ReportDistributionCharts stats={stats} onGroup={onGroup} onCompare={onCompare} />
+        </Suspense>
+      </div>
     </div>
   );
 }
@@ -324,7 +339,20 @@ function Breakdown({ row, by, stats, summary, onGroup }: {
   );
 }
 
-function PerformanceComparison({ stats, summary, onGroup, by, metric }: PerformanceProps & { by: Dimension; metric: Metric }) {
+function PerformanceComparison({
+  stats,
+  summary,
+  onGroup,
+  by,
+  metric,
+  onBy,
+  onMetric,
+}: PerformanceProps & {
+  by: Dimension;
+  metric: Metric;
+  onBy: (d: Dimension) => void;
+  onMetric: (m: Metric) => void;
+}) {
   const [expanded, setExpanded] = useState<string | null>(by === "phone" ? stats.device : null);
   const [offset, setOffset] = useState(0);
   const reset = (start = 0) => { setOffset(start); setExpanded(null); };
@@ -336,9 +364,19 @@ function PerformanceComparison({ stats, summary, onGroup, by, metric }: Performa
   const max = Math.max(metric === "sessions" ? 1 : 60, ...rows.map((r) => r[metric] ?? 0));
   return (
     <section className="min-w-0 overflow-hidden rounded-[14px] border bg-card">
-      <h3 className="border-b px-3 py-3 text-base font-semibold">{DIMENSIONS[by]} ranking</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+        <h3 className="text-sm font-semibold">{DIMENSIONS[by]} ranking</h3>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <NativeSelect aria-label="Group by" className={cn(SELECT, "h-8 text-xs text-foreground")} value={by} onChange={(e) => onBy(e.target.value as Dimension)}>
+            {Object.entries(DIMENSIONS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </NativeSelect>
+          <NativeSelect aria-label="Rank by" className={cn(SELECT, "h-8 text-xs text-foreground")} value={metric} onChange={(e) => onMetric(e.target.value as Metric)}>
+            {Object.entries(METRICS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </NativeSelect>
+        </div>
+      </div>
       {by === "engine" && missingEngine > 0 && (
-        <p className="border-b bg-muted/25 px-4 py-3 text-sm text-muted-foreground">
+        <p className="border-b bg-muted/25 px-4 py-2.5 text-xs text-muted-foreground">
           {nf.format(stats.totals.sessions - missingEngine)} of {count(stats.totals.sessions, "session")} recorded an engine.
           Older uploads without that field appear separately.
         </p>
@@ -351,17 +389,17 @@ function PerformanceComparison({ stats, summary, onGroup, by, metric }: Performa
           return (
             <li key={r.key}>
               <button type="button" aria-expanded={open} onClick={() => setExpanded(open ? null : r.key)}
-                className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-2 px-3 py-1 text-left tabular-nums transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:bg-muted/50 sm:grid-cols-[minmax(10rem,1fr)_minmax(2rem,2fr)_6rem_auto]">
+                className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 gap-y-2 px-4 py-3 text-left tabular-nums transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:bg-muted/40 sm:grid-cols-[minmax(12rem,1.2fr)_minmax(4rem,2fr)_7rem_auto]">
                 <span className="min-w-0">
-                  <span className="block font-semibold [overflow-wrap:anywhere]">{r.label}</span>
+                  <span className="block truncate font-medium">{r.label}</span>
                   <span className="block text-xs text-muted-foreground">{metric === "sessions" ? cell(r.fps_avg, " avg FPS") : count(r.sessions, "session")}{r.versions != null && r.versions > 1 && ` · ${count(r.versions, "runtime")}`}</span>
                 </span>
-                <span aria-hidden className={cn("col-span-full row-start-2 h-2 overflow-hidden rounded-sm bg-muted sm:col-span-1 sm:row-auto sm:h-3", value == null && "invisible max-sm:hidden")}>
-                  <span className={cn("block h-full rounded-sm", by === "engine" && !r.key ? "bg-muted-foreground" : "bg-viz-1")} style={{ width: `${(value ?? 0) / max * 100}%` }} />
+                <span aria-hidden className={cn("col-span-full row-start-2 h-2 overflow-hidden rounded-full bg-muted sm:col-span-1 sm:row-auto", value == null && "invisible max-sm:hidden")}>
+                  <span className={cn("block h-full rounded-full", by === "engine" && !r.key ? "bg-muted-foreground" : "bg-viz-1")} style={{ width: `${(value ?? 0) / max * 100}%` }} />
                 </span>
                 <span className="text-right">
                   <span className={value == null ? "text-sm text-muted-foreground" : "block font-semibold"}>{value == null ? "No reading" : metric === "sessions" ? count(value, "session") : `${value} FPS`}</span>
-                  {metric !== "sessions" && value != null && <span className="block text-xs text-muted-foreground">{metric === "fps_avg" ? cell(r.fps_max, " high") : cell(r.fps_avg, " average")}</span>}
+                  {metric !== "sessions" && value != null && <span className="block text-xs text-muted-foreground">{metric === "fps_avg" ? cell(r.fps_max, " high") : cell(r.fps_avg, " avg")}</span>}
                 </span>
                 <ChevronDown aria-hidden className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")} />
               </button>
@@ -370,9 +408,9 @@ function PerformanceComparison({ stats, summary, onGroup, by, metric }: Performa
           );
         })}
       </ol>
-      <div className="space-y-1 border-t px-4 py-1.5 text-xs text-muted-foreground">
+      <div className="space-y-1.5 border-t px-4 py-2.5 text-xs text-muted-foreground">
         {rows.length > RANKING_SIZE && <Pager what={by === "runtime" ? "versions" : by === "engine" ? "engines" : "devices"} offset={offset} total={rows.length} limit={RANKING_SIZE} onOffset={reset} />}
-        All time · {count(stats.totals.sessions, "session")} · {count(stats.totals.faults, "fault")}. Workloads and sample counts vary.
+        <p>All time · {count(stats.totals.sessions, "session")} · {count(stats.totals.faults, "fault")}. Workloads and sample counts vary.</p>
       </div>
     </section>
   );
@@ -411,44 +449,54 @@ export function PerformanceSection({ stats, summary, sessions, onGroup, onDays }
       .slice(0, 10)
       .map((x) => ({ key: x.v || "unknown", label: <span className="font-mono text-xs">{x.v || "unknown"}</span>, text: x.v || "unknown", values: { v: x.devices } }));
 
+  const views = [
+    { key: "compare", label: "FPS" },
+    ...(sessions ? [{ key: "recent", label: "Recent runs" }] : []),
+    { key: "faults", label: "Faults" },
+    { key: "thermal", label: "Temperatures" },
+    { key: "adoption", label: "Versions" },
+  ];
+
   return (
-    <div className="flex min-w-0 flex-col gap-3 short-landscape:gap-1">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <label className="flex items-center gap-2 text-sm font-medium">Analysis
-          <NativeSelect className={SELECT} value={view} onChange={(e) => setView(e.target.value)}>
-            <option value="compare">FPS comparison</option>
-            {sessions && <option value="recent">Recent runs</option>}
-            <option value="faults">Faults</option>
-            <option value="thermal">Temperatures</option>
-            <option value="adoption">Version adoption</option>
-          </NativeSelect>
-        </label>
-        {view === "compare" && (
-          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-            <label className="flex items-center gap-2 text-sm">
-              <span className="max-md:sr-only">Group by</span>
-              <NativeSelect className={SELECT} value={by} onChange={(e) => setBy(e.target.value as Dimension)}>
-                {Object.entries(DIMENSIONS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-              </NativeSelect>
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <span className="max-md:sr-only">Rank by</span>
-              <NativeSelect className={SELECT} value={metric} onChange={(e) => setMetric(e.target.value as Metric)}>
-                {Object.entries(METRICS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-              </NativeSelect>
-            </label>
-          </div>
-        )}
+    <div className="flex min-w-0 flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label="Performance view" className="inline-flex flex-wrap rounded-lg border p-0.5">
+          {views.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              aria-pressed={view === item.key}
+              onClick={() => setView(item.key)}
+              className={cn(
+                "h-8 rounded-md px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                view === item.key ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
         {(view === "recent" || view === "thermal") && onDays && <DateRange days={stats.days} onChange={onDays} />}
       </div>
-      {view === "compare" && <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[minmax(0,5fr)_minmax(29rem,3fr)]">
-        <section className="min-w-0 rounded-xl border bg-card">
-          <Suspense fallback={<div className="h-96 animate-pulse rounded-xl bg-muted" role="status" aria-label="Loading FPS charts" />}>
-            <RuntimeFps key={JSON.stringify([stats.device, stats.runtime])} groups={stats.groups} />
-          </Suspense>
-        </section>
-        <PerformanceComparison key={JSON.stringify([stats.device, stats.runtime, by, metric])} by={by} metric={metric} stats={stats} summary={summary} onGroup={onGroup} />
-      </div>}
+      {view === "compare" && (
+        <div className="flex min-w-0 flex-col gap-6">
+          <section className="min-w-0 overflow-hidden rounded-[14px] border bg-card">
+            <Suspense fallback={<div className="h-80 animate-pulse bg-muted" role="status" aria-label="Loading FPS charts" />}>
+              <RuntimeFps key={JSON.stringify([stats.device, stats.runtime])} groups={stats.groups} />
+            </Suspense>
+          </section>
+          <PerformanceComparison
+            key={JSON.stringify([stats.device, stats.runtime, by, metric])}
+            by={by}
+            metric={metric}
+            onBy={setBy}
+            onMetric={setMetric}
+            stats={stats}
+            summary={summary}
+            onGroup={onGroup}
+          />
+        </div>
+      )}
       {view === "faults" && (
         <ChartCard title="Faults per phone" aside={count(stats.totals.faults, "fault")}>
           <BarChart series={FAULT_SERIES} rows={faultRows} unit="faults" caption="Faults per phone by type" empty="No faults recorded." />
@@ -460,16 +508,16 @@ export function PerformanceSection({ stats, summary, sessions, onGroup, onDays }
         </ChartCard>
       )}
       {view === "thermal" && (
-        <>
+        <div className="flex min-w-0 flex-col gap-6">
           {recent && <ChartCard title="Recent runs">
             <TelemetryTrends reports={recent} label="sessions" temperatureOnly />
           </ChartCard>}
           <ThermalCharts key={JSON.stringify([stats.device, stats.runtime])} stats={stats} />
-        </>
+        </div>
       )}
       {view === "adoption" && (
-        <ChartCard title="Version adoption" aside="devices per version" className="lg:col-span-2">
-          <div className="grid gap-4 sm:grid-cols-2">
+        <ChartCard title="Version adoption" aside="devices per version">
+          <div className="grid gap-6 sm:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-2">
               <h4 className="text-xs font-medium text-muted-foreground">Runtime</h4>
               <BarChart series={ONE} rows={adoption(stats.runtimes.map((r) => ({ v: r.runtime_version, devices: r.devices })))} unit="devices" caption="Devices per runtime version" empty="None yet." />
@@ -614,10 +662,10 @@ export function ReportTable({ reports, admin = false }: { reports: Report[]; adm
   const allAttested = reports.length > 0 && reports.every((r) => r.attested);
   const attestation = allAttested && <span className="inline-flex items-center gap-1"><ShieldCheck aria-hidden className="size-3.5" />All attested</span>;
   return (
-    <div className="@container overflow-hidden rounded-xl border bg-card">
+    <div className="@container overflow-hidden rounded-[14px] border bg-card">
       {allAttested && <div className="flex border-b bg-muted/50 px-4 py-2 text-xs text-muted-foreground @4xl:hidden">{attestation}</div>}
       <Table aria-label="App reports" className="block table-fixed @4xl:table">
-        <TableHeader className="sr-only bg-muted/50 text-xs @4xl:not-sr-only @4xl:table-header-group [&_th]:h-9 [&_th]:text-muted-foreground">
+        <TableHeader className="sr-only bg-muted/40 text-xs @4xl:not-sr-only @4xl:table-header-group [&_th]:h-10 [&_th]:text-muted-foreground">
           <TableRow>
             <TableHead scope="col" className="w-32 pl-4">Status</TableHead>
             <TableHead scope="col">

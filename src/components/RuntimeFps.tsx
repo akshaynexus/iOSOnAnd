@@ -54,43 +54,41 @@ export default function RuntimeFps({ groups }: { groups: Pair[] }) {
   };
   return (
     <div className="min-w-0">
-      <div className="short-landscape:flex short-landscape:items-center">
-        <div className="relative flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 short-landscape:w-28 short-landscape:shrink-0 short-landscape:border-0 short-landscape:px-2">
-          <h3 className="text-base font-semibold short-landscape:sr-only">FPS by runtime</h3>
-          <label className="flex min-w-0 items-center gap-2 text-sm short-landscape:flex-col short-landscape:gap-0">
-            Inspect
-            <NativeSelect aria-label="Inspect runtime" className="max-w-48 px-2 text-sm tabular-nums pointer-coarse:text-sm"
-              value={selected.version} onChange={(e) => setVersion(e.target.value)}>
-              {data.map((d) => <option key={d.version} value={d.version}>{runtimeLabel(d.version)}</option>)}
-            </NativeSelect>
-          </label>
-        </div>
-        <div role="group" aria-label="Visible devices" className="grid grid-cols-2 gap-2 px-3 pt-2 sm:grid-cols-[repeat(auto-fit,minmax(8.75rem,1fr))] short-landscape:min-w-0 short-landscape:flex-1 short-landscape:gap-1 short-landscape:px-1 short-landscape:pt-1 sm:short-landscape:grid-cols-[repeat(auto-fit,minmax(7.25rem,1fr))]">
-          {series.map((s) => {
-            const pair = selected.pairs.get(s.key);
-            const active = !hidden.includes(s.key);
-            return (
-              <button type="button" key={s.key} aria-pressed={active} disabled={active && visible.length === 1}
-                onClick={() => { setHidden(active ? [...hidden, s.key] : hidden.filter((k) => k !== s.key)); setVersion(undefined); }}
-                className="min-w-0 rounded-lg border px-2 py-1.5 text-left enabled:hover:bg-muted/50 aria-[pressed=false]:opacity-60 2xl:px-3 short-landscape:px-1 short-landscape:py-1">
-                <span className="block border-l-[3px] pl-2 text-sm font-medium [overflow-wrap:anywhere] short-landscape:text-xs" style={{ borderColor: active ? s.color : "var(--border)" }}>{s.label}</span>
-                <span className="mt-1 flex flex-wrap gap-x-2 text-xs short-landscape:gap-x-1 short-landscape:text-[12px] text-muted-foreground tabular-nums">
-                  {!active ? "Hidden" : pair?.fps_avg == null && pair?.fps_max == null ? "No reading" : <>
-                    <span>Avg <strong className="text-foreground">{pair.fps_avg ?? "–"}</strong></span>
-                    <span>High <strong className="text-foreground">{pair.fps_max ?? "–"}</strong></span>
-                  </>}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+        <h3 className="text-sm font-semibold">FPS by runtime</h3>
+        <label className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+          Runtime
+          <NativeSelect aria-label="Inspect runtime" className="h-8 max-w-48 px-2 text-xs text-foreground tabular-nums pointer-coarse:text-sm"
+            value={selected.version} onChange={(e) => setVersion(e.target.value)}>
+            {data.map((d) => <option key={d.version} value={d.version}>{runtimeLabel(d.version)}</option>)}
+          </NativeSelect>
+        </label>
       </div>
-      <div className="grid gap-3 px-3 py-3 sm:grid-cols-2 short-landscape:p-1">
+      <div role="group" aria-label="Visible devices" className="grid grid-cols-2 gap-2 px-4 pt-3 sm:grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))]">
+        {series.map((s) => {
+          const pair = selected.pairs.get(s.key);
+          const active = !hidden.includes(s.key);
+          return (
+            <button type="button" key={s.key} aria-pressed={active} disabled={active && visible.length === 1}
+              onClick={() => { setHidden(active ? [...hidden, s.key] : hidden.filter((k) => k !== s.key)); setVersion(undefined); }}
+              className="min-w-0 rounded-lg border px-2.5 py-2 text-left transition-colors enabled:hover:bg-muted/40 aria-[pressed=false]:opacity-50">
+              <span className="block truncate border-l-[3px] pl-2 text-xs font-medium" style={{ borderColor: active ? s.color : "var(--border)" }}>{s.label}</span>
+              <span className="mt-1 flex flex-wrap gap-x-2.5 text-xs text-muted-foreground tabular-nums">
+                {!active ? "Hidden" : pair?.fps_avg == null && pair?.fps_max == null ? "No reading" : <>
+                  <span>Avg <strong className="text-foreground">{pair.fps_avg ?? "–"}</strong></span>
+                  <span>High <strong className="text-foreground">{pair.fps_max ?? "–"}</strong></span>
+                </>}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="grid gap-6 p-4 md:grid-cols-2">
         {plots.map(({ key, title }) => (
           <figure key={key} className="min-w-0">
-            <figcaption className="mb-1 pl-1 text-sm font-medium">{title}</figcaption>
+            <figcaption className="mb-2 text-xs font-medium text-muted-foreground">{title}</figcaption>
             {data.some((d) => visible.some((s) => d.pairs.get(s.key)?.[key] != null)) ? (
-              <ChartContainer config={config} className="h-[clamp(9rem,26vh,18rem)] xl:h-[clamp(12rem,38vh,25rem)] short-landscape:h-[clamp(7rem,30vh,10rem)] w-full min-w-0 touch-pan-y aspect-auto focus-within:ring-2">
+              <ChartContainer config={config} className="h-56 w-full min-w-0 touch-pan-y aspect-auto focus-within:ring-2 sm:h-64">
                 <BarChart data={data} accessibilityLayer aria-label={`${title} by device and runtime`} barGap={0} barCategoryGap="10%"
                   margin={{ top: 6, left: 0, right: 8, bottom: 0 }} onMouseMove={inspect} onTouchMove={inspect} onTouchStart={inspect} onClick={inspect}>
                   <CartesianGrid vertical={false} strokeDasharray="3 4" />
@@ -105,7 +103,7 @@ export default function RuntimeFps({ groups }: { groups: Pair[] }) {
                   ))}
                 </BarChart>
               </ChartContainer>
-            ) : <p className="px-1 py-4 text-sm text-muted-foreground">No {title.toLowerCase()} readings.</p>}
+            ) : <p className="py-4 text-sm text-muted-foreground">No {title.toLowerCase()} readings.</p>}
           </figure>
         ))}
       </div>

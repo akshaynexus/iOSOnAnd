@@ -7,7 +7,6 @@
 @import "fumadocs-ui/css/shadcn.css";
 @import "fumadocs-ui/css/preset.css";
 
-@custom-variant short-landscape (@media (orientation: landscape) and (max-height: 540px));
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -262,20 +261,6 @@
   padding-left: max(1rem, env(safe-area-inset-left, 0px));
   padding-right: max(1rem, env(safe-area-inset-right, 0px));
   padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px));
-}
-/* Keep the navigation, filters and charts aligned as the dashboard widens. */
-.reports-gutters {
-  /* Grow the margins on desktop and keep the content within 1,584px. */
-  --gutter: max(clamp(min(5vw, 1.5rem), 12.5vw - 5rem, 7.5vw), (100% - 99rem) / 2);
-  padding-left: max(var(--gutter), env(safe-area-inset-left, 0px));
-  padding-right: max(var(--gutter), env(safe-area-inset-right, 0px));
-}
-.reports-main {
-  --report-row: clamp(22px, 2.9vh, 34px);
-  padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
-}
-@media (pointer: coarse) {
-  .reports-main { --report-row: 36px; }
 }
 /* Touch screens: the logo, menu button and menu rows are 44 px targets. PillNav
    sets its size tokens inline, so these override them with !important. */

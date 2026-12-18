@@ -67,10 +67,9 @@ test('performance ranks one row per phone and expands all matching runtimes inde
     summary: [],
   }));
   const all = render(null);
-  expect(all).toContain('FPS comparison');
+  expect(all).toContain('Performance view');
   expect(all).toContain('Device ranking');
   expect(all).not.toContain('role="tablist"');
-  expect(all).not.toContain('aria-pressed');
   expect(all.match(/Galaxy S25/g)).toHaveLength(1);
   expect(all).toContain('29 sessions');
   expect(all).toContain('5 faults');
@@ -211,7 +210,7 @@ test('daily activity combines all report states and handles an empty period', ()
   const daily = [{ day: '2026-12-10', sessions: 13, new_installs: 7,
     reports_open: 3, reports_fixed: 2, reports_closed: 1, reports_pending: 2 }];
   const html = renderToStaticMarkup(createElement(ReportActivity, { daily, range: null }));
-  expect(html).toContain('All metrics');
+  expect(html).toContain('Activity metric');
   expect(html).toContain('>13</dd>');
   expect(html).toContain('>7</dd>');
   expect(html).toContain('>8</dd>');

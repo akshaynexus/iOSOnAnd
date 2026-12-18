@@ -79,17 +79,19 @@ function ReportsPage() {
   const setGroup = (group: GroupSelection) => go({ ...group, offset: undefined });
 
   return (
-    <Tabs value={tab} onValueChange={(v) => go({ tab: v as Tab })} className="min-w-0 gap-4 short-landscape:gap-1">
-      <header className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <h1 className="text-xl font-semibold tracking-tight sm:max-xl:sr-only">App analytics</h1>
-        <TabsList aria-label="Reports views" className={isAdmin ? "grid! h-auto! w-full grid-cols-2 rounded-xl sm:flex! sm:w-fit [&>button]:h-8" : "w-full sm:w-fit [&>button]:px-2 lg:[&>button]:px-3"}>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="performance">Performance</TabsTrigger>
-          <TabsTrigger value="reports">Reports</TabsTrigger>
-          {isAdmin && <TabsTrigger value="sessions">Sessions</TabsTrigger>}
-        </TabsList>
+    <Tabs value={tab} onValueChange={(v) => go({ tab: v as Tab })} className="flex min-w-0 flex-col gap-6">
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-xl font-semibold tracking-tight">Reports</h1>
+          <TabsList aria-label="Reports views" className={isAdmin ? "grid! h-auto! w-full grid-cols-2 sm:flex! sm:w-fit [&>button]:h-8" : "w-full sm:w-fit"}>
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="performance">Performance</TabsTrigger>
+            <TabsTrigger value="reports">Reports</TabsTrigger>
+            {isAdmin && <TabsTrigger value="sessions">Sessions</TabsTrigger>}
+          </TabsList>
+        </div>
         <GroupFilters stats={stats} value={search} onChange={setGroup} />
-      </header>
+      </div>
       {!stats && <p className="text-sm text-muted-foreground">Statistics are not available right now.</p>}
 
       {isAdmin && tab === "sessions" && (
@@ -100,18 +102,18 @@ function ReportsPage() {
         </TabsContent>
       )}
       <TabsContent value="overview">
-        {stats && <div className="flex min-w-0 flex-col gap-3 short-landscape:gap-2">
+        {stats && <div className="flex min-w-0 flex-col gap-6">
           <ReportsKpis stats={stats} />
           <OverviewCharts stats={stats} onDays={(days) => go({ days })} onGroup={setGroup} onCompare={() => go({ tab: "performance" })} />
         </div>}
       </TabsContent>
 
-      <TabsContent value="reports" className="flex flex-col gap-3">
+      <TabsContent value="reports" className="flex flex-col gap-4">
         <ReportFiltersBar admin={isAdmin} value={search} totals={stats?.totals} onChange={(f) => go({ ...f, tab: "reports" })} />
         {page.reports.length ? (
           <ReportTable admin={isAdmin} reports={page.reports} />
         ) : (
-          <p className="rounded-[14px] border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">No report matches these filters.</p>
+          <p className="rounded-[14px] border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">No report matches these filters.</p>
         )}
         <Pager offset={page.offset} total={page.total} limit={REPORTS_PAGE} what="reports" onOffset={(o) => go({ offset: o || undefined })} />
       </TabsContent>
