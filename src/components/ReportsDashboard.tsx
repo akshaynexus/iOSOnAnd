@@ -7,6 +7,7 @@ import { BarChart, ChartCard, KpiGrid, VIZ, count, nf, type BarRow, type Series 
 import { TelemetryTrends } from "@/components/SessionTrends";
 import { TelemetryPills } from "@/components/ReportTelemetry";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { NativeSelect } from "@/components/Field";
 import { Input } from "@/components/ui/input";
 import type { PhoneStats, Report, ReportFilters, ReportIssueState, ReportSort, StatsDays, TelemetrySession, TelemetryStats, TelemetrySummary } from "@/lib/client";
@@ -369,12 +370,30 @@ function PerformanceComparison({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
         <h3 className="text-sm font-semibold">{DIMENSIONS[by]} ranking</h3>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <NativeSelect aria-label="Group by" className={cn(SELECT, "h-8 text-xs text-foreground")} value={by} onChange={(e) => changeBy(e.target.value as Dimension)}>
-            {Object.entries(DIMENSIONS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </NativeSelect>
-          <NativeSelect aria-label="Rank by" className={cn(SELECT, "h-8 text-xs text-foreground")} value={metric} onChange={(e) => changeMetric(e.target.value as Metric)}>
-            {Object.entries(METRICS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </NativeSelect>
+          <Select value={by} onValueChange={(v) => { if (v) changeBy(v as Dimension); }}>
+            <SelectTrigger aria-label="Group by" size="sm" className="h-8 rounded-md border border-input bg-background px-2.5 text-xs">
+              <SelectValue>{DIMENSIONS[by]}</SelectValue>
+            </SelectTrigger>
+            <SelectContent className="rounded-lg">
+              {(Object.entries(DIMENSIONS) as Array<[Dimension, string]>).map(([key, label]) => (
+                <SelectItem key={key} value={key} className="rounded-md text-xs">
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={metric} onValueChange={(v) => { if (v) changeMetric(v as Metric); }}>
+            <SelectTrigger aria-label="Rank by" size="sm" className="h-8 rounded-md border border-input bg-background px-2.5 text-xs">
+              <SelectValue>{METRICS[metric]}</SelectValue>
+            </SelectTrigger>
+            <SelectContent className="rounded-lg">
+              {(Object.entries(METRICS) as Array<[Metric, string]>).map(([key, label]) => (
+                <SelectItem key={key} value={key} className="rounded-md text-xs">
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
       {by === "engine" && missingEngine > 0 && (

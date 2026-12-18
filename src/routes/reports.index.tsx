@@ -9,7 +9,6 @@ import { useAuth } from "@/components/auth";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { RouteError, RoutePending } from "@/components/Page";
 import { GroupFilters, type GroupSelection, OverviewCharts, Pager, PerformanceSection, ReportTable, ReportFiltersBar, ReportsKpis } from "@/components/ReportsDashboard";
-import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { REPORTS_PAGE, loadReportsPage, loadTelemetryPage, loadTelemetryStats, parseReportFilters, type ReportFilters, type StatsDays } from "@/lib/client";
 import { phoneGroupKey } from "@/lib/reportLabels";
 import { seo } from "@/lib/seo";
@@ -87,7 +86,7 @@ function ReportsPage() {
   ];
 
   return (
-    <Tabs value={tab} onValueChange={(v) => go({ tab: v as Tab })} className="flex min-w-0 flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-col gap-3 border-b pb-3 lg:flex-row lg:items-center lg:justify-between lg:pb-0">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-6">
           <h1 className="text-lg font-semibold tracking-tight lg:pb-3">Reports</h1>
@@ -119,32 +118,33 @@ function ReportsPage() {
       {!stats && <p className="text-sm text-muted-foreground">Statistics are not available right now.</p>}
 
       {isAdmin && tab === "sessions" && (
-        <TabsContent value="sessions">
-          <Suspense fallback={<p role="status">Loading sessions…</p>}>
-            <AdminSessions key={JSON.stringify([search.device, search.runtime])} device={search.device} runtime={search.runtime} />
-          </Suspense>
-        </TabsContent>
+        <Suspense fallback={<p role="status">Loading sessions…</p>}>
+          <AdminSessions key={JSON.stringify([search.device, search.runtime])} device={search.device} runtime={search.runtime} />
+        </Suspense>
       )}
-      <TabsContent value="overview">
-        {stats && <div className="flex min-w-0 flex-col gap-4">
+
+      {tab === "overview" && stats && (
+        <div className="flex min-w-0 flex-col gap-4">
           <ReportsKpis stats={stats} />
           <OverviewCharts stats={stats} onDays={(days) => go({ days })} onGroup={setGroup} onCompare={() => go({ tab: "performance" })} />
-        </div>}
-      </TabsContent>
+        </div>
+      )}
 
-      <TabsContent value="reports" className="flex flex-col gap-3">
-        <ReportFiltersBar admin={isAdmin} value={search} totals={stats?.totals} onChange={(f) => go({ ...f, tab: "reports" })} />
-        {page.reports.length ? (
-          <ReportTable admin={isAdmin} reports={page.reports} />
-        ) : (
-          <p className="rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">No report matches these filters.</p>
-        )}
-        <Pager offset={page.offset} total={page.total} limit={REPORTS_PAGE} what="reports" onOffset={(o) => go({ offset: o || undefined })} />
-      </TabsContent>
+      {tab === "reports" && (
+        <div className="flex flex-col gap-3">
+          <ReportFiltersBar admin={isAdmin} value={search} totals={stats?.totals} onChange={(f) => go({ ...f, tab: "reports" })} />
+          {page.reports.length ? (
+            <ReportTable admin={isAdmin} reports={page.reports} />
+          ) : (
+            <p className="rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">No report matches these filters.</p>
+          )}
+          <Pager offset={page.offset} total={page.total} limit={REPORTS_PAGE} what="reports" onOffset={(o) => go({ offset: o || undefined })} />
+        </div>
+      )}
 
-      <TabsContent value="performance">
-        {stats ? <PerformanceSection stats={stats} summary={telemetry.summary} sessions={telemetry.sessions} onDays={(days) => go({ days })} onGroup={setGroup} /> : null}
-      </TabsContent>
-    </Tabs>
+      {tab === "performance" && stats && (
+        <PerformanceSection stats={stats} summary={telemetry.summary} sessions={telemetry.sessions} onDays={(days) => go({ days })} onGroup={setGroup} />
+      )}
+    </div>
   );
 }

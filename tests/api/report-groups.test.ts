@@ -164,7 +164,7 @@ test('FPS charts align sparse device readings and preserve genuine zeros', () =>
   expect(html).toContain('By runtime');
   expect(html).toContain('By device');
   expect(html).toContain('Average FPS');
-  expect(html).toContain('Highest FPS');
+  expect(html).toContain('Comparison metric');
   expect(html).not.toContain('0.1.11');
   expect(html.match(/Galaxy S25/g)).toHaveLength(1);
   expect(renderToStaticMarkup(createElement(RuntimeFps, { groups: [] }))).toContain('No measurements');

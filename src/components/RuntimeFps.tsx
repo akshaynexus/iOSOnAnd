@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
-import { NativeSelect } from "@/components/Field";
 import { reducedMotion } from "@/components/motion";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { TelemetryStats, TelemetrySummary } from "@/lib/client";
 import type { PhoneRuntimeGroup } from "@/lib/reportGroups";
 import { runtimeEngineLabel, runtimeLabel } from "@/lib/reportLabels";
@@ -306,16 +306,18 @@ export default function RuntimeFps({
               </button>
             ))}
           </div>
-          <NativeSelect
-            aria-label="Comparison metric"
-            className="h-8 w-auto px-2 text-xs text-foreground pointer-coarse:text-sm"
-            value={metric}
-            onChange={(e) => setMetric(e.target.value as Metric)}
-          >
-            {(Object.keys(METRIC_LABELS) as Metric[]).map((k) => (
-              <option key={k} value={k}>{METRIC_LABELS[k]}</option>
-            ))}
-          </NativeSelect>
+          <Select value={metric} onValueChange={(v) => { if (v) setMetric(v as Metric); }}>
+            <SelectTrigger aria-label="Comparison metric" size="sm" className="h-8 rounded-md border border-input bg-background px-2.5 text-xs">
+              <SelectValue>{METRIC_LABELS[metric]}</SelectValue>
+            </SelectTrigger>
+            <SelectContent className="rounded-lg">
+              {(Object.keys(METRIC_LABELS) as Metric[]).map((k) => (
+                <SelectItem key={k} value={k} className="rounded-md text-xs">
+                  {METRIC_LABELS[k]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
