@@ -18,6 +18,7 @@ import { imageSize, sniff } from '../../src/lib/sniff';
 import { checkProofFile } from '../../src/lib/repoproof';
 import { BUCKETS, bucketFor } from '../../src/lib/ratebuckets';
 import { gpuFamily, gpuInfo, gpuMatches, gpuOfSoc } from '../../src/lib/gpu';
+import { classifyUse, groupUses, shortUseRole } from '../../src/lib/repoUses';
 import { newerVersion } from '../../src/lib/version';
 import { assetKind, parseCachedReleases, summarizeReleases } from '../../src/lib/releaseCounts';
 import { agentPrompt, continuePrompt, portPrompt, trackerSupportPrompt } from '../../src/lib/agentPrompt';
@@ -386,5 +387,39 @@ describe('release download counts', () => {
     expect(parseCachedReleases({})).toEqual([]);
     expect(parseCachedReleases([null, { tag: 1 }])).toEqual([]);
     expect(summarizeReleases({ message: 'API rate limit exceeded' })).toEqual([]);
+  });
+});
+
+describe('repo uses categorization', () => {
+  test('groups dependencies into functional layers and cleans role notes', () => {
+    const items = [
+      { base: 'Droid-VM/UniXNU', base_repo_url: null, relation: 'uses', note: 'kernel/pins.sh:20: the kernel base' },
+      { base: 'UniXNU/DarwinBoot', base_repo_url: null, relation: 'ported-from', note: 'docs/booter.md:1784: DarwinBoot.c -> macho.c' },
+      { base: 'steelbrain/metal2vulkan', base_repo_url: null, relation: 'uses', note: 'docs/references.md:54: the Metal translator' },
+      { base: 'UniXNU/QcaBluetooth', base_repo_url: null, relation: 'ported-from', note: 'docs/references.md:106: bluetooth driver' },
+      { base: 'akshaynexus/OneOS', base_repo_url: null, relation: 'uses', note: 'docs/architecture.md:46: the switcher app' },
+      { base: 'Droid-VM/applebox', base_repo_url: null, relation: 'uses', note: 'docs/references.md:119: debug tools in the guest' },
+      { base: 'akshaynexus/OneiOS', base_repo_url: null, relation: 'uses', note: 'reference: see REFS.md' },
+    ];
+    expect(items.map((i) => classifyUse(i))).toEqual([
+      'Kernel',
+      'Boot & Loader',
+      'GPU & Metal',
+      'Drivers',
+      'App & Image',
+      'Tools',
+      'References',
+    ]);
+    const grouped = groupUses(items);
+    expect(grouped.map((g) => g.category)).toEqual([
+      'Kernel',
+      'Boot & Loader',
+      'GPU & Metal',
+      'Drivers',
+      'App & Image',
+      'Tools',
+      'References',
+    ]);
+    expect(shortUseRole('docs/references.md:51: the guest accelerator, Direct')).toBe('the guest accelerator');
   });
 });

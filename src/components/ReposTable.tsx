@@ -10,6 +10,7 @@ import { VERIFIED_RANK, VerifiedBadge } from "@/components/StatusBadge";
 import { ThisIsMine } from "@/components/RepoClaim";
 import { UploadButton } from "@/components/Media";
 import { useAuth } from "@/components/auth";
+import { UsesGroups } from "@/components/UsesGroups";
 import { familyOfFork, supportPhrase, SUPPORT_LABELS } from "@/components/repoInfo";
 import { RELATION_LABELS, forkKind, forkMaintainer, type Area, type BasedOn, type Fork } from "@/lib/client";
 import { cn } from "@/lib/utils";
@@ -627,16 +628,28 @@ export function ForkTable({
                           <code className="font-mono text-xs break-all">{cloneCommand(f)}</code>
                         </dd>
                         <dt className="text-muted-foreground">Based on</dt>
-                        <dd className="min-w-0">
+                        <dd className="min-w-0 space-y-2">
                           {Array.isArray(f.based_on) && f.based_on.length > 0 ? (
-                            <ul className="flex flex-col gap-0.5">
-                              {uniqueBases(f.based_on, false).map((b) => (
-                                <li key={`${b.base}-${b.relation}`}>
-                                  {RELATION_LABELS[b.relation] ?? b.relation} {b.base}
-                                  {b.note ? <span className="text-muted-foreground">: {b.note}</span> : null}
-                                </li>
-                              ))}
-                            </ul>
+                            (() => {
+                              const all = uniqueBases(f.based_on, false);
+                              const lineageParents = all.filter((b) => b.relation !== "uses");
+                              const used = all.filter((b) => b.relation === "uses");
+                              return (
+                                <>
+                                  {lineageParents.length > 0 && (
+                                    <ul className="flex flex-col gap-0.5">
+                                      {lineageParents.map((b) => (
+                                        <li key={`${b.base}-${b.relation}`}>
+                                          {RELATION_LABELS[b.relation] ?? b.relation} {b.base}
+                                          {b.note ? <span className="text-muted-foreground">: {b.note}</span> : null}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                  {used.length > 0 && <UsesGroups uses={used} compact />}
+                                </>
+                              );
+                            })()
                           ) : (
                             <BasedOnChips fork={f} />
                           )}

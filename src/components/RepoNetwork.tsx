@@ -21,6 +21,7 @@ import { VerifiedBadge } from "@/components/StatusBadge";
 import { forkBranches, branchHref, forkHref } from "@/components/ReposTable";
 import { MODE_LABELS, familyName, supportPhrase, supportersOf } from "@/components/repoInfo";
 import { FORK_MODES, RELATION_LABELS, getLineage, setDeviceMainRepo, updateFork, type Device, type Fork, type ForkMode, type Lineage, type SupportedBy } from "@/lib/client";
+import { UsesGroups } from "@/components/UsesGroups";
 import { cn } from "@/lib/utils";
 
 /** The relations that place a repo under another; "uses" is shown as a chip instead. */
@@ -78,7 +79,7 @@ function PhoneRepoRow({ node, device, editable }: { node: Node; device: Device; 
   const f = node.fork;
   const people = maintainerOf(f);
   const branches = f ? forkBranches(f) : [];
-  const uses = (f?.based_on ?? []).filter((b) => b.relation === "uses");
+  const uses = (f?.based_on ?? []).filter((b) => b.relation === "uses" || (!node.parent && s.kind === "upstream"));
   const kind = s.kind === "upstream" ? "Main repo" : s.kind === "standalone" ? "Standalone" : "Fork";
   const isMain = Boolean(s.is_main || (device.main_repo && key(device.main_repo) === key(s.repo)));
   const mode = s.mode || f?.mode || "native";
@@ -180,23 +181,7 @@ function PhoneRepoRow({ node, device, editable }: { node: Node; device: Device; 
       </div>
       {f?.best_result ? <p className="line-clamp-2 text-sm break-words">{f.best_result}</p> : s.note ? <p className="text-sm break-words text-muted-foreground">{s.note}</p> : null}
       {record ? <RepoPorting r={record} editable={editable} /> : null}
-      {uses.length ? (
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-muted-foreground">Uses</span>
-          {uses.map((u) => (
-            <a
-              key={u.base}
-              href={u.base_repo_url ?? (isRepo(u.base) ? `https://github.com/${u.base}` : undefined)}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={u.note || undefined}
-              className="inline-flex h-5 items-center rounded-full border px-2 font-mono hover:bg-muted"
-            >
-              {u.base}
-            </a>
-          ))}
-        </div>
-      ) : null}
+      <UsesGroups uses={uses} />
     </div>
   );
 }
@@ -267,10 +252,13 @@ export function RepoNetwork({ device, editable }: { device: Device; editable: bo
       const n = node(s.repo);
       n.here = s;
       n.fork = forks.get(key(s.repo));
+      // Upstream project repos (e.g. akshaynexus/OneiOS) are roots themselves; never hang them under a ported-from credit.
+      if (s.kind === "upstream" || n.fork?.kind === "upstream") continue;
       // Walk up to the project it started from (at most 6 steps, no loops).
       let cur = s.repo;
       const seen = new Set([key(cur)]);
       for (let i = 0; i < 6; i++) {
+        if (i > 0 && forks.get(key(cur))?.kind === "upstream") break;
         const p = parentOf(cur);
         if (!p || seen.has(key(p.to))) break;
         seen.add(key(p.to));
