@@ -416,6 +416,7 @@ export async function loadDashboardData(feedPage = 50) {
     changelogCountRaw,
     deviceUpdatesRaw,
     updateMediaRaw,
+    standaloneMediaRaw,
   ] = await queryBatch([
     { sql: 'SELECT * FROM areas ORDER BY slug' },
     { sql: 'SELECT * FROM devices ORDER BY slug' },
@@ -432,8 +433,20 @@ export async function loadDashboardData(feedPage = 50) {
     { sql: 'SELECT device_slug, n_device, n_host, n_impl, n_planned FROM porting_records WHERE device_slug IS NOT NULL' },
     { sql: `SELECT * FROM changelog ${PUBLIC_CHANGELOG_WHERE} ORDER BY id DESC LIMIT ?`, params: [feedPage] },
     { sql: `SELECT COUNT(*) AS n FROM changelog ${PUBLIC_CHANGELOG_WHERE}` },
-    { sql: 'SELECT du.*, u.display_name, u.github_login FROM device_updates du LEFT JOIN users u ON u.id = du.user_id WHERE du.deleted = 0 ORDER BY du.id DESC LIMIT 30' },
-    { sql: `${MEDIA_SELECT} WHERE m.deleted = 0 AND m.update_id IN (SELECT id FROM device_updates WHERE deleted = 0 ORDER BY id DESC LIMIT 30) ORDER BY m.id` },
+    {
+      sql: `SELECT du.*, u.display_name, u.github_login FROM device_updates du
+            LEFT JOIN users u ON u.id = du.user_id
+            WHERE du.deleted = 0 AND EXISTS (SELECT 1 FROM media m WHERE m.update_id = du.id AND m.deleted = 0)
+            ORDER BY du.id DESC LIMIT 25`,
+    },
+    {
+      sql: `${MEDIA_SELECT} WHERE m.deleted = 0 AND m.update_id IN (
+              SELECT du.id FROM device_updates du
+              WHERE du.deleted = 0 AND EXISTS (SELECT 1 FROM media m2 WHERE m2.update_id = du.id AND m2.deleted = 0)
+              ORDER BY du.id DESC LIMIT 25
+            ) ORDER BY m.id`,
+    },
+    { sql: `${MEDIA_SELECT} WHERE m.deleted = 0 AND m.update_id IS NULL ORDER BY m.id DESC LIMIT 30` },
   ]);
 
   const areas = areasRaw as Area[];
@@ -534,7 +547,7 @@ export async function loadDashboardData(feedPage = 50) {
     const k = Number(r.update_id);
     (mediaByUpdate.get(k) ?? mediaByUpdate.set(k, []).get(k)!).push(mapMedia(r));
   }
-  const deviceUpdates = (
+  const linkedUpdates = (
     deviceUpdatesRaw as Array<{
       id: number;
       device_slug: string;
@@ -552,6 +565,40 @@ export async function loadDashboardData(feedPage = 50) {
     created: u.created,
     media: mediaByUpdate.get(u.id) ?? [],
   }));
+
+  // Group standalone media uploads (uploaded directly without a device_updates row)
+  // from the same user on the same device within 6 hours into Reddit-style media posts.
+  const standaloneGroups: typeof linkedUpdates = [];
+  const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+  for (const r of standaloneMediaRaw as MediaRow[]) {
+    const item = mapMedia(r);
+    const uid = r.user_id ?? 0;
+    const t = Date.parse(r.created) || 0;
+    const prev = standaloneGroups.find(
+      (g) =>
+        g.device_slug === r.device_slug &&
+        g.user.id === uid &&
+        Math.abs((Date.parse(g.created) || 0) - t) <= SIX_HOURS_MS,
+    );
+    if (prev) {
+      prev.media.push(item);
+      if (!prev.body && item.caption) prev.body = item.caption;
+    } else {
+      standaloneGroups.push({
+        id: -r.id,
+        device_slug: r.device_slug,
+        body: item.caption || (item.area_slug ? `${item.area_slug} proof` : ''),
+        user: { id: uid, display_name: r.display_name ?? '', github_login: r.github_login ?? null },
+        created: r.created,
+        media: [item],
+      });
+    }
+  }
+
+  const deviceUpdates = [...linkedUpdates, ...standaloneGroups]
+    .filter((u) => u.media.length > 0)
+    .sort((a, b) => (Date.parse(b.created) || 0) - (Date.parse(a.created) || 0))
+    .slice(0, 30);
 
   return {
     areas,

@@ -686,6 +686,7 @@ function groupUserBursts(rows: LogRow[]): UserBurst[] {
 }
 
 function BurstCard({ burst, look }: { burst: UserBurst; look: Lookups }) {
+  const [expanded, setExpanded] = useState(false);
   if (burst.rows.length === 1) {
     return (
       <div className="overflow-hidden rounded-lg border bg-card text-card-foreground">
@@ -693,6 +694,9 @@ function BurstCard({ burst, look }: { burst: UserBurst; look: Lookups }) {
       </div>
     );
   }
+  const COLLAPSE_AT = 4;
+  const hiddenCount = burst.rows.length > COLLAPSE_AT && !expanded ? burst.rows.length - COLLAPSE_AT : 0;
+  const visibleRows = hiddenCount > 0 ? burst.rows.slice(0, COLLAPSE_AT) : burst.rows;
   return (
     <div className="overflow-hidden rounded-lg border bg-card text-card-foreground">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/25 px-4 py-2 text-xs text-muted-foreground">
@@ -704,10 +708,20 @@ function BurstCard({ burst, look }: { burst: UserBurst; look: Lookups }) {
         <When value={burst.created} />
       </div>
       <div className="divide-y">
-        {burst.rows.map((r) => (
+        {visibleRows.map((r) => (
           <ChangeRow key={r.key} row={r} look={look} />
         ))}
       </div>
+      {burst.rows.length > COLLAPSE_AT && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="flex w-full items-center justify-center gap-1.5 border-t bg-muted/15 px-4 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/35 hover:text-foreground"
+        >
+          {expanded ? "Show fewer updates" : `Show ${hiddenCount} more ${hiddenCount === 1 ? "update" : "updates"}`}
+          <ChevronDown className={cn("size-3.5 transition-transform", expanded && "rotate-180")} aria-hidden />
+        </button>
+      )}
     </div>
   );
 }
@@ -770,8 +784,8 @@ export function ChangelogFeed({
     if (filter === "photos") return [];
     return feed.items.filter((c) => {
       if (!matches(filter, c)) return false;
-      // Hide raw truncated "update on <slug>: ..." lines when we already render the full media card.
-      const m = /^update on ([a-z0-9-]+):/i.exec(c.summary);
+      // Hide raw "update on <slug>: ..." or "added photo/video on <slug>" lines when a MediaUpdateCard renders them.
+      const m = /^(?:update|added (?:photo|video|media)) on ([a-z0-9-]+)/i.exec(c.summary);
       if (m) {
         const slug = m[1].toLowerCase();
         const t = ms(c.created);
@@ -865,7 +879,7 @@ export function ChangelogFeed({
             </GroupHeading>
             <div className="flex min-w-0 flex-col gap-3">
               {g.blocks.map((block) => (
-                <Reveal key={block.key} className="min-w-0">
+                <div key={block.key} className="min-w-0">
                   {block.kind === "media" ? (
                     <MediaUpdateCard
                       update={block.update}
@@ -874,7 +888,7 @@ export function ChangelogFeed({
                   ) : (
                     <BurstCard burst={block} look={look} />
                   )}
-                </Reveal>
+                </div>
               ))}
             </div>
           </section>
