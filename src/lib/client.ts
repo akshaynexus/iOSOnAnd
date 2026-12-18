@@ -863,6 +863,7 @@ export interface PublicStats {
   since: string;
   totals: {
     devices: number;
+    booting?: number;
     repos: number;
     maintainers: number;
     working_areas: number;
@@ -872,6 +873,9 @@ export interface PublicStats {
     searches: number;
     status_changes: number;
   };
+  area_progress?: Array<{ slug: string; name: string; works: number; in_progress: number; broken: number }>;
+  project_families?: Array<{ family: string; repos: number }>;
+  gpu_methods?: Array<{ method: string; devices: number }>;
   most_viewed: Array<{ slug: string; name: string; image_url: string; views: number }>;
   most_searched: Array<{ slug: string; name: string; image_url: string; searches: number }>;
   search_terms: Array<{ term: string; searches: number }>;

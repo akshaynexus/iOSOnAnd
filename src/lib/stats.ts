@@ -66,6 +66,7 @@ export interface PublicStats {
   since: string;
   totals: {
     devices: number;
+    booting: number;
     repos: number;
     maintainers: number;
     working_areas: number;
@@ -75,6 +76,9 @@ export interface PublicStats {
     searches: number;
     status_changes: number;
   };
+  area_progress: Array<{ slug: string; name: string; works: number; in_progress: number; broken: number }>;
+  project_families: Array<{ family: string; repos: number }>;
+  gpu_methods: Array<{ method: string; devices: number }>;
   most_viewed: Array<{ slug: string; name: string; image_url: string; views: number }>;
   most_searched: Array<{ slug: string; name: string; image_url: string; searches: number }>;
   search_terms: Array<{ term: string; searches: number }>;
@@ -100,6 +104,9 @@ export async function publicStats(range: Range): Promise<PublicStats> {
     contributorsRaw,
     dailyHitsRaw,
     dailyChangesRaw,
+    areaProgressRaw,
+    familiesRaw,
+    gpuMethodsRaw,
   ] = await queryBatch([
     { sql: topSql, params: ['device_view', from, 15] },
     { sql: topSql, params: ['search_device', from, 15] },
@@ -107,6 +114,7 @@ export async function publicStats(range: Range): Promise<PublicStats> {
     { sql: topSql, params: ['profile_view', from, 10] },
     {
       sql: `SELECT (SELECT COUNT(*) FROM devices) AS devices,
+              (SELECT COUNT(DISTINCT device_slug) FROM device_status WHERE state = 'works' AND area_slug = 'boot' AND os = 'ios') AS booting,
               (SELECT COUNT(*) FROM forks) AS repos,
               (SELECT COUNT(DISTINCT user_id) FROM repo_maintainers) AS maintainers,
               (SELECT COUNT(*) FROM device_status WHERE state = 'works' AND os = 'ios') AS working,
@@ -136,18 +144,60 @@ export async function publicStats(range: Range): Promise<PublicStats> {
       sql: 'SELECT substr(created, 1, 10) AS day, COUNT(*) AS n FROM status_history WHERE substr(created, 1, 10) >= ? GROUP BY day',
       params: [dailyFrom],
     },
+    {
+      sql: `SELECT a.slug, a.name,
+              SUM(CASE WHEN ds.state = 'works' THEN 1 ELSE 0 END) AS works,
+              SUM(CASE WHEN ds.state = 'in-progress' THEN 1 ELSE 0 END) AS in_progress,
+              SUM(CASE WHEN ds.state = 'broken' THEN 1 ELSE 0 END) AS broken
+         FROM areas a
+         LEFT JOIN device_status ds ON ds.area_slug = a.slug AND ds.os = 'ios'
+        GROUP BY a.slug, a.name
+        HAVING works + in_progress + broken > 0
+        ORDER BY works DESC, in_progress DESC, a.slug
+        LIMIT 12`,
+    },
+    {
+      sql: `SELECT CASE WHEN TRIM(COALESCE(base_project, '')) = '' THEN 'Other' ELSE base_project END AS family,
+              COUNT(*) AS repos
+         FROM forks
+        GROUP BY family
+        ORDER BY repos DESC, family
+        LIMIT 10`,
+    },
+    {
+      sql: `SELECT method, COUNT(*) AS devices
+         FROM gpu_accel
+        WHERE method IS NOT NULL AND method <> '' AND method <> 'unknown'
+        GROUP BY method
+        ORDER BY devices DESC, method`,
+    },
   ]);
 
   const viewed = viewedRaw as Array<{ key: string; n: number }>;
   const searched = searchedRaw as Array<{ key: string; n: number }>;
   const terms = termsRaw as Array<{ key: string; n: number }>;
   const profiles = profilesRaw as Array<{ key: string; n: number }>;
-  const totalsRow = (totalsRows as Array<{ devices: number; repos: number; maintainers: number; working: number; gpu: number }>)[0];
+  const totalsRow = (totalsRows as Array<{ devices: number; booting: number; repos: number; maintainers: number; working: number; gpu: number }>)[0];
   const hitTotals = hitTotalsRaw as Array<{ kind: string; n: number }>;
   const updated = updatedRaw as Array<{ slug: string; name: string; image_url: string; changes: number }>;
   const contributors = contributorsRaw as Array<{ id: number | null; who: string; github_login: string | null; display_name: string | null; changes: number; phones: number }>;
   const dailyHits = dailyHitsRaw as Array<{ day: string; kind: string; n: number }>;
   const dailyChanges = dailyChangesRaw as Array<{ day: string; n: number }>;
+  const areaProgress = (areaProgressRaw as Array<{ slug: string; name: string; works: number; in_progress: number; broken: number }>).map((r) => ({
+    slug: r.slug,
+    name: r.name,
+    works: Number(r.works ?? 0),
+    in_progress: Number(r.in_progress ?? 0),
+    broken: Number(r.broken ?? 0),
+  }));
+  const projectFamilies = (familiesRaw as Array<{ family: string; repos: number }>).map((r) => ({
+    family: r.family,
+    repos: Number(r.repos ?? 0),
+  }));
+  const gpuMethods = (gpuMethodsRaw as Array<{ method: string; devices: number }>).map((r) => ({
+    method: r.method,
+    devices: Number(r.devices ?? 0),
+  }));
 
   const devSlugs = [...new Set([...viewed, ...searched].map((r) => r.key))];
   const profileIds = [...new Set(profiles.map((p) => Number(p.key)).filter((id) => Number.isFinite(id)))];
@@ -183,6 +233,7 @@ export async function publicStats(range: Range): Promise<PublicStats> {
     since: from,
     totals: {
       devices: Number(totalsRow?.devices ?? 0),
+      booting: Number(totalsRow?.booting ?? 0),
       repos: Number(totalsRow?.repos ?? 0),
       maintainers: Number(totalsRow?.maintainers ?? 0),
       working_areas: Number(totalsRow?.working ?? 0),
@@ -192,6 +243,9 @@ export async function publicStats(range: Range): Promise<PublicStats> {
       searches: hits.search ?? 0,
       status_changes: [...changesOn.values()].reduce((a, b) => a + b, 0),
     },
+    area_progress: areaProgress,
+    project_families: projectFamilies,
+    gpu_methods: gpuMethods,
     most_viewed: viewed.filter((r) => devs.has(r.key)).map((r) => ({ ...devs.get(r.key)!, views: Number(r.n) })),
     most_searched: searched.filter((r) => devs.has(r.key)).map((r) => ({ ...devs.get(r.key)!, searches: Number(r.n) })),
     search_terms: terms.map((t) => ({ term: t.key, searches: Number(t.n) })),
