@@ -122,6 +122,17 @@ $CLI post-add --title "..." --link "https://www.reddit.com/r/hackios/..." [--not
 
 States: `works | broken | in-progress | unknown`. The CLI rejects unknown states and area slugs before sending. `return-to-oneui`, `ipc` and `kernel-mem` apply only to OneiOS-based ports: for any other phone the server answers 400 `area not applicable`. `--os ios` (the default) covers iPadOS too; use `--os macos` or `--os tvos` for those systems.
 
+## Fill repo and device info properly
+
+When setting up or syncing a port on a phone, fill the phone's fields and organize its dependencies cleanly instead of attaching every dependency repo directly to the phone:
+
+1. **Device metadata:** Check `status-get --device SLUG` and fill missing `model`, `soc`, `gpu`, `ios_version` (or `macos_version`/`tvos_version`), `best_result`, and `notes` via `device-set` (or `repo-add --new-device`).
+2. **Port repo only on the phone:** Attach only the phone's actual port repo(s) to the phone with `repo-add` / `repo-support`. Do **not** add kernel trees, `metal2vulkan`, GPU driver libraries, bootloaders, or helper tools as separate `repo-support` entries on the phone.
+3. **Categorized dependencies via `repo-lineage`:** Record what the port repo uses under `repo-lineage` so the UI groups them cleanly by layer (`Kernel`, `Boot & Loader`, `GPU & Metal`, `Drivers`, `App & Image`, `Tools`, `References`):
+   - Set the true parent with `--base OWNER/BASE --relation fork-of` (or `derived-from`) and `--base-project <family>` (`OneiOS`, `UniXNU`, `HackiOS`, `ios-sweet`, etc.).
+   - Set categorized dependencies in one call with `--kernel`, `--boot`, `--gpu`, `--drivers`, `--app`, `--tools`, `--reference` (comma-separated `OWNER/REPO` lists), or one at a time with `--base OWNER/DEP --relation uses --category <cat> --note "<role>" --source <URL>`.
+4. **Best result and GPU record:** Keep `fork-sync --repo OWNER/REPO --branch B --best-result "..."` current, and record `gpu-set` (`--method`, `--stack`, `--fps`, `--fps-note`, `--source`) whenever GPU rendering or FPS is measured.
+
 ## When to update, and what
 
 Each time, check `~/.config/iosonand/agent-prefs.json`: `auto` do it and report what changed; `ask` show the exact commands and details, then run them only on a yes; `off` only list what could change. Always ask before any image or video upload (rule 8).
