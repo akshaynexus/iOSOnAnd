@@ -49,6 +49,7 @@ import {
   type ChangeKind,
   type NoteRepo,
 } from "@/components/feedParse";
+import { USE_CATEGORIES, classifyUse } from "@/lib/repoUses";
 import {
   FEED_PAGE,
   addPost,
@@ -202,15 +203,17 @@ interface Lookups {
   deviceName: (slug: string) => string | undefined;
   deviceByName: (name: string) => string | undefined;
   areaName: (slug: string) => string | undefined;
+  useCategory: (repo: string, target: string, explicitCategory?: string | null) => string;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
-/** Device and area names from the home page's loader (empty elsewhere). */
+/** Device, area and repo-lineage lookups from the home page's loader (empty elsewhere). */
 function useLookups(): Lookups {
   const data = useMatch({ from: "/", shouldThrow: false })?.loaderData;
   const devices = data?.devices;
   const areas = data?.areas;
+  const forks = data?.forks;
   return useMemo(() => {
     const names = new Map<string, string>();
     const byName = new Map<string, string>();
@@ -220,6 +223,13 @@ function useLookups(): Lookups {
       byName.set(norm(d.slug), d.slug);
     }
     const areaNames = new Map((areas ?? []).map((a) => [a.slug, a.name]));
+    const lineageByKey = new Map<string, { note: string; category?: string | null }>();
+    for (const f of forks ?? []) {
+      const repoKey = f.repo.toLowerCase();
+      for (const b of f.based_on ?? []) {
+        lineageByKey.set(`${repoKey}\0${b.base.toLowerCase()}`, { note: b.note ?? "", category: b.category });
+      }
+    }
     return {
       deviceName: (slug) => names.get(slug),
       deviceByName: (name) => {
@@ -232,8 +242,16 @@ function useLookups(): Lookups {
         return ends.length === 1 ? ends[0].slug : undefined;
       },
       areaName: (slug) => areaNames.get(slug),
+      useCategory: (repo, target, explicitCategory) => {
+        const meta = lineageByKey.get(`${repo.toLowerCase()}\0${target.toLowerCase()}`);
+        return classifyUse({
+          base: target,
+          note: meta?.note ?? "",
+          category: explicitCategory ?? meta?.category ?? undefined,
+        });
+      },
     };
-  }, [devices, areas]);
+  }, [devices, areas, forks]);
 }
 
 /* ---------- Shared pieces ---------- */
@@ -500,15 +518,42 @@ function RichSummary({ text, kind, look }: { text: string; kind: ChangeKind; loo
   return <p className="min-w-0 text-sm break-words">{out}</p>;
 }
 
-/** One row of the log: an entry, or a batch of status writes to one phone with the same detail. */
+interface LineageItem {
+  relation: "uses" | "fork-of" | "ported-from";
+  target: string;
+  explicitCategory?: string | null;
+}
+
+/** Parse "repo OWNER/REPO uses|fork-of|ported-from [(cat)] TARGET[, ...]" changelog lines. */
+function parseLineageChange(summary: string): { repo: string; items: LineageItem[] } | null {
+  const m = /^repo\s+(\S+)\s+(uses|fork-of|ported-from)(?:\s+\(([^)]+)\))?\s+(.+)$/i.exec(summary.trim());
+  if (!m) return null;
+  const repo = m[1];
+  const relation = m[2].toLowerCase() as LineageItem["relation"];
+  const explicitCategory = m[3]?.trim() || null;
+  const rawTargets = m[4].replace(/\s*\(\+\d+\)\s*$/, "");
+  const targets = rawTargets
+    .split(/\s*,\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!targets.length) return null;
+  return {
+    repo,
+    items: targets.map((target) => ({ relation, target, explicitCategory })),
+  };
+}
+
+/** One row of the log: an entry, a batch of status writes, or a grouped repo dependency/reference batch. */
 interface LogRow {
   key: string;
   kind: ChangeKind;
   who: string;
   created: string;
   entry: ChangelogEntry;
-  /** Status writes merged into this row (one phone, one person, within minutes). */
+  /** Status writes merged into this row (one phone, one person, within 6 hours). */
   batch?: { device: string; items: Array<{ area: string; state: string; detail: string }> };
+  /** Repo lineage/dependency writes merged into this row (one repo, one person, within 6 hours). */
+  lineage?: { repo: string; items: LineageItem[] };
   /** The same change repeated back to back (a script importing one at a time): shown once with ×N. */
   repeat?: number;
 }
@@ -518,17 +563,20 @@ const REPEAT_WINDOW_MS = 6 * 60 * 60 * 1000;
 const BATCH_WINDOW_MS = 6 * 60 * 60 * 1000;
 const ms = (iso: string) => Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`) || 0;
 
-/** Merge runs of status writes from the same user within 6 hours on one phone. */
+/** Merge runs of status writes and repo dependency/reference writes from the same user within 6 hours. */
 function toRows(entries: ChangelogEntry[]): LogRow[] {
   const rows: LogRow[] = [];
   for (const e of entries) {
     const kind = classifyChange(e.summary);
     const st = kind === "status" ? parseStatusChange(e.summary) : null;
+    const lin = !st ? parseLineageChange(e.summary) : null;
     const last = rows[rows.length - 1];
     if (
       !st &&
+      !lin &&
       last &&
       !last.batch &&
+      !last.lineage &&
       last.who === e.who &&
       last.entry.summary === e.summary &&
       Math.abs(ms(last.created) - ms(e.created)) <= REPEAT_WINDOW_MS
@@ -549,6 +597,24 @@ function toRows(entries: ChangelogEntry[]): LogRow[] {
       }
       continue;
     }
+    if (
+      lin &&
+      last?.lineage &&
+      last.who === e.who &&
+      last.lineage.repo.toLowerCase() === lin.repo.toLowerCase() &&
+      Math.abs(ms(last.created) - ms(e.created)) <= BATCH_WINDOW_MS
+    ) {
+      for (const item of lin.items) {
+        if (
+          !last.lineage.items.some(
+            (x) => x.target.toLowerCase() === item.target.toLowerCase() && x.relation === item.relation,
+          )
+        ) {
+          last.lineage.items.push(item);
+        }
+      }
+      continue;
+    }
     rows.push({
       key: `c${e.id}`,
       kind,
@@ -556,6 +622,7 @@ function toRows(entries: ChangelogEntry[]): LogRow[] {
       created: e.created,
       entry: e,
       batch: st ? { device: st.device, items: [{ area: st.area, state: st.state, detail: st.detail }] } : undefined,
+      lineage: lin ? { repo: lin.repo, items: [...lin.items] } : undefined,
     });
   }
   return rows;
@@ -576,8 +643,66 @@ function AreaWithState({ area, state, look }: { area: string; state: string; loo
   );
 }
 
+const LINEAGE_GROUP_ORDER = ["Fork of", "Ported from", ...USE_CATEGORIES] as const;
+
+function LineageRowBody({ lineage, look }: { lineage: NonNullable<LogRow["lineage"]>; look: Lookups }) {
+  const buckets = new Map<string, string[]>();
+  for (const item of lineage.items) {
+    const cat =
+      item.relation === "fork-of"
+        ? "Fork of"
+        : item.relation === "ported-from"
+          ? "Ported from"
+          : look.useCategory(lineage.repo, item.target, item.explicitCategory);
+    const list = buckets.get(cat);
+    if (list) list.push(item.target);
+    else buckets.set(cat, [item.target]);
+  }
+  const ordered = LINEAGE_GROUP_ORDER.flatMap((cat) => {
+    const targets = buckets.get(cat);
+    return targets?.length ? [{ cat, targets }] : [];
+  });
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+        <a
+          href={`https://github.com/${lineage.repo}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cn(INLINE_LINK, "break-words")}
+        >
+          {lineage.repo}
+        </a>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {lineage.items.length === 1 ? "1 dependency" : `${lineage.items.length} dependencies`}
+        </span>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        {ordered.map(({ cat, targets }) => (
+          <div key={cat} className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="min-w-[5.5rem] shrink-0 text-muted-foreground">{cat}</span>
+            {targets.map((t) => (
+              <a
+                key={t}
+                href={`https://github.com/${t}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={t}
+                className="inline-flex items-center rounded-md border bg-muted/30 px-2 py-0.5 font-medium text-foreground transition-colors hover:bg-muted"
+              >
+                {t}
+              </a>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function RowBody({ row, look }: { row: LogRow; look: Lookups }) {
   const [expanded, setExpanded] = useState(false);
+  if (row.lineage) return <LineageRowBody lineage={row.lineage} look={look} />;
   if (!row.batch) return <RichSummary text={row.entry.summary} kind={row.kind} look={look} />;
   const { device, items } = row.batch;
   // Areas that share a detail (a sync writing several areas from one sentence) are listed together, the detail once.
