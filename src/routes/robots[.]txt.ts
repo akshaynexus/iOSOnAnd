@@ -8,6 +8,7 @@ import { SITE_URL } from '@/lib/seo';
 const BODY = `User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /admin
 Disallow: /profile
 Disallow: /login
 Disallow: /signup

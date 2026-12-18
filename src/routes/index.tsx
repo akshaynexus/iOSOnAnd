@@ -57,7 +57,21 @@ export const Route = createFileRoute("/")({
             "OneiOS, HackiOS, ios-sweet, UniXNU and the other projects iOS-on-Android ports start from: how each boots, what works, and every repo and fork built on them.",
           path: "/?tab=repos",
         })
-      : seo({ title: "iOSOnAnd: which Android phones run iOS", description: SITE_DESCRIPTION, path: "/" })),
+      : match.search.tab === "compatibility"
+        ? seo({
+            title: "Compatibility matrix: iOS on Android phones",
+            description:
+              "Side-by-side compatibility matrix of every Android phone running iOS: boot, display, touch, GPU, Metal acceleration, Wi-Fi, Bluetooth, and audio.",
+            path: "/?tab=compatibility",
+          })
+        : match.search.tab === "updates"
+          ? seo({
+              title: "Latest updates and photo proofs: iOSOnAnd",
+              description:
+                "Recent status updates, boot photos, video proofs, and repository changes across OneiOS, HackiOS, UniXNU, and community ports.",
+              path: "/?tab=updates",
+            })
+          : seo({ title: "iOSOnAnd: which Android phones run iOS", description: SITE_DESCRIPTION, path: "/" })),
     scripts: [
       jsonLd({
         "@context": "https://schema.org",

@@ -41,7 +41,11 @@ async function build(): Promise<string> {
       priority: '0.8',
     })),
     ...source.getPages().map((p) => ({ path: p.url, priority: '0.5' })),
-    { path: '/?tab=repos', priority: '0.7' },
+    { path: '/?tab=compatibility', lastmod: day(newest), priority: '0.8' },
+    { path: '/?tab=repos', lastmod: day(newest), priority: '0.7' },
+    { path: '/?tab=updates', lastmod: day(newest), priority: '0.7' },
+    { path: '/reports', lastmod: day(newest), priority: '0.7' },
+    { path: '/stats', lastmod: day(newest), priority: '0.6' },
     { path: '/api-reference', priority: '0.3' },
   ];
 

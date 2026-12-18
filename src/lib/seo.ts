@@ -14,6 +14,7 @@ export const SITE_URL = (
 ).replace(/\/+$/, '');
 export const SITE_DESCRIPTION =
   'Which Android phones run iOS through OneiOS and its forks, and what works on each one: boot, display, touch, Wi-Fi, audio and more, area by area.';
+export const DEFAULT_OG_IMAGE = '/og-image.png';
 
 /** An absolute URL on SITE_URL for a path, or the URL itself when it already is one. */
 export function absoluteUrl(pathOrUrl: string): string {
@@ -47,6 +48,8 @@ type LinkTag = Record<string, string>;
 
 export function seo(input: SeoInput): { meta: Meta[]; links: LinkTag[] } {
   const description = clip(input.description?.trim() || SITE_DESCRIPTION);
+  const usingDefaultImage = !input.image;
+  const img = absoluteUrl(input.image || DEFAULT_OG_IMAGE);
   const meta: Meta[] = [
     { title: input.title },
     { name: 'description', content: description },
@@ -55,19 +58,18 @@ export function seo(input: SeoInput): { meta: Meta[]; links: LinkTag[] } {
     { property: 'og:description', content: description },
     { property: 'og:type', content: input.type ?? 'website' },
     { property: 'og:site_name', content: SITE_NAME },
+    { property: 'og:image', content: img },
+    ...(usingDefaultImage ? [{ property: 'og:image:width', content: '1200' }, { property: 'og:image:height', content: '630' }] : []),
     { name: 'twitter:title', content: input.title },
     { name: 'twitter:description', content: description },
-    { name: 'twitter:card', content: input.image ? 'summary_large_image' : 'summary' },
+    { name: 'twitter:card', content: 'summary_large_image' },
+    { name: 'twitter:image', content: img },
   ];
   const links: LinkTag[] = [];
   if (input.path) {
     const url = absoluteUrl(input.path);
     meta.push({ property: 'og:url', content: url });
     links.push({ rel: 'canonical', href: url });
-  }
-  if (input.image) {
-    const img = absoluteUrl(input.image);
-    meta.push({ property: 'og:image', content: img }, { name: 'twitter:image', content: img });
   }
   return { meta, links };
 }
