@@ -1,6 +1,8 @@
 import server from '@tanstack/react-start/server-entry';
 import { syncReportIssues } from './lib/reports';
 
+declare const __BUILD_ID__: string | undefined;
+const BUILD_ID = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev';
 const EDGE_FRESH_MS = 30_000;
 const EDGE_MAX_AGE_S = 300;
 const CACHE_PREFIXES = ['/device/', '/reports', '/docs', '/u/'];
@@ -50,7 +52,9 @@ export default {
       return server.fetch(request);
     }
 
-    const cacheKey = new Request(url.toString(), { method: 'GET' });
+    const keyUrl = new URL(url.toString());
+    keyUrl.searchParams.set('__v', BUILD_ID);
+    const cacheKey = new Request(keyUrl.toString(), { method: 'GET' });
     const cached = await cache.match(cacheKey);
     if (cached) {
       const cachedAt = Number(cached.headers.get('x-cached-at') || 0);

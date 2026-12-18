@@ -40,6 +40,9 @@ const cliRaw: Plugin = {
 };
 
 export default defineConfig({
+  define: {
+    __BUILD_ID__: JSON.stringify(Date.now().toString(36)),
+  },
   server: { host: true, port, strictPort: true },
   preview: { host: true, port, strictPort: true },
   plugins: [
