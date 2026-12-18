@@ -20,12 +20,15 @@ import { deviceMatches, forkMatches } from "@/lib/areas";
 import { forkKind, loadDashboard, trackHit } from "@/lib/client";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL, jsonLd, seo } from "@/lib/seo";
 
-const TABS = ["overview", "compatibility", "repos", "updates", "changelog"] as const;
+const TABS = ["overview", "compatibility", "repos", "updates"] as const;
 type Tab = (typeof TABS)[number];
+type UpdatesView = "posts" | "changelog";
 
 interface HomeSearch {
   q?: string;
   tab?: Tab;
+  /** Updates tab: "posts" (Reddit) or "changelog" (tracker edits). */
+  view?: UpdatesView;
   /** Repos tab: a device slug, or "none" for forks with no device. */
   device?: string;
   /**
@@ -39,9 +42,13 @@ export const Route = createFileRoute("/")({
   validateSearch: (search: Record<string, unknown>): HomeSearch => {
     const out: HomeSearch = {};
     if (typeof search.q === "string" && search.q.trim()) out.q = search.q;
-    if (typeof search.tab === "string" && (TABS as readonly string[]).includes(search.tab) && search.tab !== "overview") {
+    if (search.tab === "changelog") {
+      out.tab = "updates";
+      out.view = "changelog";
+    } else if (typeof search.tab === "string" && (TABS as readonly string[]).includes(search.tab) && search.tab !== "overview") {
       out.tab = search.tab as Tab;
     }
+    if (out.tab === "updates" && search.view === "changelog") out.view = "changelog";
     if (typeof search.device === "string" && search.device) out.device = search.device;
     if (typeof search.family === "string" && search.family) out.family = search.family;
     return out;
@@ -80,8 +87,7 @@ const TITLES: Record<Tab, string> = {
   overview: "iOS on Android phones",
   compatibility: "Compatibility",
   repos: "Projects and repos",
-  updates: "Updates from Reddit",
-  changelog: "Changelog",
+  updates: "Updates",
 };
 
 type RepoView = "base" | "list";
@@ -116,7 +122,7 @@ function RepoViewToggle({ view, onChange }: { view: RepoView; onChange: (v: Repo
 
 function HomePage() {
   const data = Route.useLoaderData();
-  const { q = "", tab = "overview", device, family = "" } = Route.useSearch();
+  const { q = "", tab = "overview", view: updatesView = "posts", device, family = "" } = Route.useSearch();
   const navigate = useNavigate({ from: "/" });
   const { canEdit } = useAuth();
   const query = q.trim();
@@ -191,6 +197,38 @@ function HomePage() {
             <div className="flex flex-wrap items-center gap-2">
               <PortIosButton />
               <AddPhoneOrRepo devices={deviceList} />
+            </div>
+          ) : null}
+          {tab === "updates" ? (
+            <div role="group" aria-label="Updates view" className="inline-flex rounded-md border p-0.5">
+              {(
+                [
+                  ["posts", "Posts", data.postsTotal],
+                  ["changelog", "Changelog", data.changelogTotal],
+                ] as const
+              ).map(([v, label, total]) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={updatesView === v}
+                  onClick={() =>
+                    void navigate({
+                      search: (s) => ({ ...s, tab: "updates", view: v === "posts" ? undefined : v }),
+                      replace: true,
+                      resetScroll: false,
+                    })
+                  }
+                  className={cn(
+                    "inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-10 pointer-coarse:px-3",
+                    updatesView === v ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {label}
+                  {typeof total === "number" ? (
+                    <span className="text-xs text-muted-foreground tabular-nums">{total}</span>
+                  ) : null}
+                </button>
+              ))}
             </div>
           ) : null}
         </div>
@@ -307,13 +345,11 @@ function HomePage() {
 
       {tab === "updates" ? (
         <section aria-label="Updates">
-          <PostsFeed posts={data.posts} next={data.postsNext} total={data.postsTotal} />
-        </section>
-      ) : null}
-
-      {tab === "changelog" ? (
-        <section aria-label="Changelog">
-          <ChangelogFeed changelog={data.changelog} next={data.changelogNext} total={data.changelogTotal} />
+          {updatesView === "changelog" ? (
+            <ChangelogFeed changelog={data.changelog} next={data.changelogNext} total={data.changelogTotal} />
+          ) : (
+            <PostsFeed posts={data.posts} next={data.postsNext} total={data.postsTotal} />
+          )}
         </section>
       ) : null}
       </div>

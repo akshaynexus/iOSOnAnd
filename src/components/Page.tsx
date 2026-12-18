@@ -22,7 +22,6 @@ const NAV_ITEMS: PillNavItem[] = [
   { label: "Repos", href: "/?tab=repos" },
   { label: "Updates", href: "/?tab=updates" },
   { label: "Reports", href: "/reports" },
-  { label: "Changelog", href: "/?tab=changelog" },
   { label: "Statistics", href: "/stats" },
   { label: "Docs", href: "/docs" },
   { label: "API", href: "/api-reference", ariaLabel: "API reference" },
@@ -60,6 +59,7 @@ function useActiveHref(): string {
       const p = s.location.pathname;
       if (p === "/") {
         const tab = (s.location.search as { tab?: unknown }).tab;
+        if (tab === "changelog") return "/?tab=updates";
         return typeof tab === "string" ? `/?tab=${tab}` : "/";
       }
       if (p === "/docs" || p.startsWith("/docs/")) return "/docs";

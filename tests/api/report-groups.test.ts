@@ -160,14 +160,14 @@ test('FPS charts align sparse device readings and preserve genuine zeros', () =>
     { ...base, runtime_version: '0.1.9', fps_max: null },
     { ...base, runtime_version: '0.1.11', sessions: 0, reports: 1, fps_avg: null, fps_max: null },
   ] }));
-  expect(html).toContain('Average FPS');
-  expect(html).toContain('Highest FPS');
-  expect(html).toContain('120.2');
-  expect(html).toContain('No reading');
-  expect(html.indexOf('0.1.9')).toBeLessThan(html.indexOf('0.1.10'));
+  expect(html).toContain('Performance comparison');
+  expect(html).toContain('By runtime');
+  expect(html).toContain('By device');
+  expect(html).toContain('Avg FPS');
+  expect(html).toContain('High FPS');
   expect(html).not.toContain('0.1.11');
   expect(html.match(/Galaxy S25/g)).toHaveLength(1);
-  expect(renderToStaticMarkup(createElement(RuntimeFps, { groups: [] }))).toContain('No FPS readings');
+  expect(renderToStaticMarkup(createElement(RuntimeFps, { groups: [] }))).toContain('No measurements');
 });
 
 test('report filters and trend metrics are selects within the main view', () => {

@@ -482,7 +482,7 @@ export function PerformanceSection({ stats, summary, sessions, onGroup, onDays }
         <div className="grid min-w-0 items-start gap-4 lg:grid-cols-12">
           <section className="min-w-0 overflow-hidden rounded-[14px] border bg-card lg:col-span-7">
             <Suspense fallback={<div className="h-72 animate-pulse bg-muted" role="status" aria-label="Loading FPS charts" />}>
-              <RuntimeFps key={JSON.stringify([stats.device, stats.runtime])} groups={stats.groups} />
+              <RuntimeFps key={JSON.stringify([stats.device, stats.runtime])} groups={stats.groups} engines={stats.engines} />
             </Suspense>
           </section>
           <div className="min-w-0 lg:col-span-5">
