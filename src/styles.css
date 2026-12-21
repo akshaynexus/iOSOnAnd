@@ -179,7 +179,7 @@
     @apply border-border outline-ring/50;
   }
   html {
-    @apply font-sans;
+    @apply bg-background font-sans;
     color-scheme: light;
   }
   html.dark {
@@ -369,7 +369,7 @@
 
 /* Owner-requested motion (src/components/motion.tsx). Transform and opacity
    only; all of it off under prefers-reduced-motion (the block at the end). */
-.reveal {
+.reveal[data-below-fold] {
   opacity: 0;
   transform: translateY(8px);
 }
@@ -391,7 +391,7 @@
 }
 @keyframes ui-fade-in {
   from {
-    opacity: 0;
+    opacity: 0.8;
   }
   to {
     opacity: 1;
@@ -423,7 +423,7 @@
   animation-duration: 160ms;
 }
 @media (prefers-reduced-motion: reduce) {
-  .reveal,
+  .reveal[data-below-fold],
   .reveal[data-seen],
   .grow-seg,
   [data-seen] > .grow-seg {

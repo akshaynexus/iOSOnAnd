@@ -12,8 +12,9 @@ export const getRouter = () => {
     defaultPendingMs: 180,
     defaultPendingMinMs: 120,
     scrollRestoration: true,
-    // Card <-> device page: shared photo/name/iOS version morph (src/styles.css).
-    defaultViewTransition: true,
+    // Only the card and phone links opt into a shared-element transition.
+    // Capturing the entire device grid on tab and search changes stalls paint.
+    defaultViewTransition: false,
   });
   return router;
 };

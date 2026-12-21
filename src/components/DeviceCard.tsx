@@ -6,7 +6,7 @@ import { useGlSlot } from "@/components/reactbits/glBudget";
 import { PhoneOutline } from "@/components/common";
 import { STATE_LABELS } from "@/components/StatusBadge";
 import { familyName } from "@/components/repoInfo";
-import { useSeenOnce } from "@/components/motion";
+import { reducedMotion, useSeenOnce } from "@/components/motion";
 import { makerOf, type StateCounts } from "@/lib/areas";
 import { maintainersOf, type AreaState, type Device } from "@/lib/client";
 import { cn, vtName } from "@/lib/utils";
@@ -189,6 +189,7 @@ export const DeviceCard = memo(function DeviceCard({
       ref={ref}
       to="/device/$slug"
       params={{ slug: d.slug }}
+      viewTransition={!reducedMotion()}
       aria-label={`${d.name}${d.ios_version ? `, ${d.ios_version}` : ""}, ${STATE_LABELS[state]}`}
       className="device-card block rounded-[15px] outline-none focus-visible:ring-3 focus-visible:ring-ring"
       data-density={density}

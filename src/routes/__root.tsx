@@ -17,6 +17,7 @@ export const Route = createRootRoute({
     ],
     meta: [
       { charSet: "utf-8" },
+      { name: "color-scheme", content: "light dark" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { name: "format-detection", content: "telephone=no" },
       ...base.meta,

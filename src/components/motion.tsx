@@ -11,6 +11,7 @@ import { flushSync } from "react-dom";
 import { cn } from "@/lib/utils";
 
 export function reducedMotion(): boolean {
+  if (typeof window === "undefined") return true;
   try {
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   } catch {
@@ -18,7 +19,7 @@ export function reducedMotion(): boolean {
   }
 }
 
-type Seen = (order: number) => void;
+type Seen = (order: number | null) => void;
 const waiting = new Map<Element, Seen>();
 let shared: IntersectionObserver | null = null;
 
@@ -29,9 +30,14 @@ function observer(): IntersectionObserver {
     (entries) => {
       let order = 0;
       for (const e of entries) {
-        if (!e.isIntersecting) continue;
         const cb = waiting.get(e.target);
         if (!cb) continue;
+        if (!e.isIntersecting) {
+          // Only hide content confirmed to be below the viewport. First paint
+          // and restored scroll positions must not wait for the observer.
+          if (e.boundingClientRect.top >= window.innerHeight) cb(null);
+          continue;
+        }
         waiting.delete(e.target);
         shared?.unobserve(e.target);
         cb(Math.min(order++, 8));
@@ -42,13 +48,9 @@ function observer(): IntersectionObserver {
   return shared;
 }
 
-/**
- * Null until the element first scrolls into view, then its order in that
- * batch (0..8, for a stagger). Immediately 0 without IntersectionObserver or
- * with reduced motion.
- */
-export function useSeenOnce(ref: RefObject<Element | null>): number | null {
-  const [order, setOrder] = useState<number | null>(null);
+/** Unmeasured at first paint, null below the fold, then the reveal order (0..8). */
+function useFirstView(ref: RefObject<Element | null>) {
+  const [order, setOrder] = useState<number | null>();
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -66,7 +68,12 @@ export function useSeenOnce(ref: RefObject<Element | null>): number | null {
   return order;
 }
 
-/** Fades and rises its child in (~280 ms, 30 ms stagger) the first time it enters the viewport. */
+/** Null until first seen. Counters and progress bars use the order for their stagger. */
+export function useSeenOnce(ref: RefObject<Element | null>): number | null {
+  return useFirstView(ref) ?? null;
+}
+
+/** Reveal offscreen items as they scroll into view. Start visible during navigation and SSR. */
 export function Reveal({
   as: Tag = "div",
   className,
@@ -79,12 +86,13 @@ export function Reveal({
   style?: CSSProperties;
 }) {
   const ref = useRef<HTMLElement>(null);
-  const order = useSeenOnce(ref);
+  const order = useFirstView(ref);
   return (
     <Tag
       ref={ref}
       className={cn("reveal", className)}
-      data-seen={order === null ? undefined : ""}
+      data-below-fold={order === null ? "" : undefined}
+      data-seen={order != null ? "" : undefined}
       style={{ ...style, "--reveal-delay": `${(order ?? 0) * 30}ms` } as CSSProperties}
     >
       {children}

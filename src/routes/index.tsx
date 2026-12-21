@@ -253,7 +253,7 @@ function HomePage() {
         </div>
       ) : null}
 
-      <div key={tab} className="tab-fade flex flex-col gap-6">
+      <div key={tab} className="flex flex-col gap-6">
       {tab === "overview" ? (
         <div className="flex flex-col gap-8">
           <YourReposToClaim forks={data.forks} devices={devices} />

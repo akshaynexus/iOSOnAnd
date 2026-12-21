@@ -4,6 +4,7 @@ import { Link, createFileRoute, notFound } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
 import { RouteError } from "@/components/Page";
 import { DeviceSkeleton } from "@/components/RouteSkeletons";
+import { reducedMotion } from "@/components/motion";
 import { useAuth } from "@/components/auth";
 import { StateLabel, StatusBar } from "@/components/StatusBadge";
 import { AreaTable } from "@/components/AreaTable";
@@ -154,6 +155,7 @@ function DevicePage() {
       <section className="flex flex-col gap-5">
         <Link
           to="/"
+          viewTransition={!reducedMotion()}
           className="-my-2.5 inline-flex min-h-11 w-fit items-center gap-1 pr-2 text-sm text-muted-foreground hover:text-foreground"
         >
           <ChevronLeft className="size-4" aria-hidden />
