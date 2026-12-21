@@ -90,7 +90,7 @@ const lc = (s) => String(s || '').toLowerCase();
 /** "https://github.com/o/r/tree/b" -> {repo:"o/r", branch:"b"}; several URLs allowed. */
 function parseRepos(raw) {
   const out = [];
-  for (const m of String(raw || '').matchAll(/https?:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/tree\/([^\s#?]+))?\/?(?=\s|$)/g)) {
+  for (const m of String(raw || '').matchAll(/https?:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(?:tree\/([^\s#?]+)|releases\/[^\s#?]+))?\/?(?=\s|$)/g)) {
     out.push({ repo: `${m[1]}/${m[2]}`, branch: m[3] ?? '' });
   }
   return out;
