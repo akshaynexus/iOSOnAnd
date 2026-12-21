@@ -11,12 +11,18 @@ import {
   loadDeviceProfile,
   mapAdminDeviceProfileDetail,
 } from '@/lib/deviceProfiles';
+import { modelLabel } from '@/lib/reportLabels';
+import { resolveCatalogNames } from '@/lib/modelLookup';
 
 async function handleGet({ request, params }: ApiCtx): Promise<Response> {
   await requireAdmin(request);
   const row = await loadDeviceProfile(params.id);
+  const resolved =
+    !row.device_name && row.device_model
+      ? { ...row, device_name: (await resolveCatalogNames([row.device_model])).get(modelLabel(row.device_model)) ?? null }
+      : row;
   return json(
-    { profile: mapAdminDeviceProfileDetail(row) },
+    { profile: mapAdminDeviceProfileDetail(resolved) },
     200,
     { 'cache-control': 'no-store' },
   );

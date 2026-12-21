@@ -18,7 +18,8 @@
 //   attestation, 403 bad signature or proof, 404 unknown device_slug, 409 used
 //   challenge, 429 quota (48/device/24 h, 30/IP/h).
 
-import { phoneGroupKey } from '@/lib/reportLabels';
+import { modelLabel, phoneGroupKey } from '@/lib/reportLabels';
+import { resolveCatalogNames } from '@/lib/modelLookup';
 import { createFileRoute } from '@tanstack/react-router';
 import { queryAll, queryFirst } from '@/lib/db';
 import { HttpError, authInfo, isAdmin, json, paged, pageParams, readJson, requireUser } from '@/lib/auth';
@@ -41,7 +42,14 @@ async function handleGet({ request }: ApiCtx): Promise<Response> {
     paged<TelemetryRow>(`${TELEMETRY_SELECT} ${where} ORDER BY id DESC`, `SELECT COUNT(*) AS n FROM telemetry ${where}`, vals, page),
     telemetrySummary(device, runtime),
   ]);
-  return json({ sessions: rows.map((r) => mapTelemetry(r, admin)), summary, ...info });
+  const catalogNames = await resolveCatalogNames(rows.filter((r) => !r.device_name && r.device_model).map((r) => r.device_model));
+  return json({
+    sessions: rows.map((r) =>
+      mapTelemetry(r.device_name ? r : { ...r, device_name: catalogNames.get(modelLabel(r.device_model)) ?? null }, admin),
+    ),
+    summary,
+    ...info,
+  });
 }
 
 function str(raw: Record<string, unknown>, key: string, max: number): string {

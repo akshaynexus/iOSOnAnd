@@ -8,7 +8,8 @@ import { queryAll, queryFirst } from '@/lib/db';
 import { HttpError } from '@/lib/auth';
 import { rateLimitsOff } from '@/lib/ratelimit';
 import { publicMetrics } from '@/lib/reports';
-import { runtimeEngine } from '@/lib/reportLabels';
+import { modelLabel, runtimeEngine } from '@/lib/reportLabels';
+import { resolveCatalogNames } from '@/lib/modelLookup';
 import { FPS_MAX_SQL, groupFilter, PHONE_KEY, RUNTIME_VERSION } from '@/lib/reportGroups';
 
 export const TELEMETRY_SELECT = 'SELECT telemetry.*, (SELECT name FROM devices WHERE slug = telemetry.device_slug) AS device_name FROM telemetry';
@@ -167,28 +168,36 @@ export async function telemetrySummary(device: string | null, runtime: string | 
       LIMIT ?`,
     [...values, limit],
   );
+  const unresolved = rows
+    .filter((r) => !(typeof r.device_name === 'string' && r.device_name) && typeof r.device_model === 'string' && r.device_model)
+    .map((r) => String(r.device_model));
+  const catalogNames = await resolveCatalogNames(unresolved);
   const num = (v: unknown): number | null => (v == null ? null : Number(v));
-  return rows.map((r) => ({
-    device_key: String(r.device_key),
-    device_slug: (r.device_slug as string | null) ?? null,
-    device_model: String(r.device_model ?? ''),
-    device_name: typeof r.device_name === 'string' ? r.device_name : null,
-    runtime_version: String(r.release_version ?? ''),
-    runtime_engine: runtimeEngine(r.runtime_engine),
-    sessions: Number(r.sessions ?? 0),
-    devices: Number(r.devices ?? 0),
-    fps_avg: round1(num(r.fps_avg)),
-    fps_min: round1(num(r.fps_min)),
-    fps_max: round1(num(r.fps_max)),
-    soc_max_c: round1(num(r.soc_max_c)),
-    battery_max_c: round1(num(r.battery_max_c)),
-    discharge_avg_ma: round1(num(r.discharge_avg_ma)),
-    panics: Number(r.panics ?? 0),
-    kernel_faults: Number(r.kernel_faults ?? 0),
-    host_faults: Number(r.host_faults ?? 0),
-    jetsam: Number(r.jetsam ?? 0),
-    crashes: Number(r.crashes ?? 0),
-    duration_s: Number(r.duration_s ?? 0),
-    last_at: String(r.last_at ?? ''),
-  }));
+  return rows.map((r) => {
+    const deviceModel = String(r.device_model ?? '');
+    const deviceName = (typeof r.device_name === 'string' && r.device_name) || catalogNames.get(modelLabel(deviceModel)) || null;
+    return {
+      device_key: String(r.device_key),
+      device_slug: (r.device_slug as string | null) ?? null,
+      device_model: deviceModel,
+      device_name: deviceName,
+      runtime_version: String(r.release_version ?? ''),
+      runtime_engine: runtimeEngine(r.runtime_engine),
+      sessions: Number(r.sessions ?? 0),
+      devices: Number(r.devices ?? 0),
+      fps_avg: round1(num(r.fps_avg)),
+      fps_min: round1(num(r.fps_min)),
+      fps_max: round1(num(r.fps_max)),
+      soc_max_c: round1(num(r.soc_max_c)),
+      battery_max_c: round1(num(r.battery_max_c)),
+      discharge_avg_ma: round1(num(r.discharge_avg_ma)),
+      panics: Number(r.panics ?? 0),
+      kernel_faults: Number(r.kernel_faults ?? 0),
+      host_faults: Number(r.host_faults ?? 0),
+      jetsam: Number(r.jetsam ?? 0),
+      crashes: Number(r.crashes ?? 0),
+      duration_s: Number(r.duration_s ?? 0),
+      last_at: String(r.last_at ?? ''),
+    };
+  });
 }

@@ -12,6 +12,8 @@ import {
   mapAdminDeviceProfileSummary,
   type DeviceProfileRow,
 } from '@/lib/deviceProfiles';
+import { modelLabel } from '@/lib/reportLabels';
+import { resolveCatalogNames } from '@/lib/modelLookup';
 
 async function handleGet({ request }: ApiCtx): Promise<Response> {
   await requireAdmin(request);
@@ -84,9 +86,12 @@ async function handleGet({ request }: ApiCtx): Promise<Response> {
     queryAll<{ v: string }>("SELECT DISTINCT soc AS v FROM device_profile_submissions WHERE soc != '' ORDER BY soc"),
   ]);
 
+  const catalogNames = await resolveCatalogNames(rows.filter((r) => !r.device_name && r.device_model).map((r) => r.device_model));
   return json(
     {
-      profiles: rows.map(mapAdminDeviceProfileSummary),
+      profiles: rows.map((r) =>
+        mapAdminDeviceProfileSummary(r.device_name ? r : { ...r, device_name: catalogNames.get(modelLabel(r.device_model)) ?? null }),
+      ),
       filter_options: {
         form_factors: [...PROFILE_FORM_FACTORS],
         kinds: [...PROFILE_KINDS],

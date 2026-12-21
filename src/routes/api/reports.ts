@@ -29,7 +29,8 @@
 //   token, or GitHub failed) — the report row stays with issue_state
 //   'unknown' until an issue is linked.
 
-import { phoneGroupKey } from '@/lib/reportLabels';
+import { modelLabel, phoneGroupKey } from '@/lib/reportLabels';
+import { resolveCatalogNames } from '@/lib/modelLookup';
 import { createFileRoute } from '@tanstack/react-router';
 import { queryAll, queryFirst } from '@/lib/db';
 import { HttpError, authInfo, json, nowIso, oneOf, paged, pageParams, randomTokenString, readJson, requireUser } from '@/lib/auth';
@@ -125,7 +126,13 @@ async function handleGet({ request }: ApiCtx): Promise<Response> {
     vals,
     page,
   );
-  return json({ reports: rows.map((r) => mapReport(r, (t) => excerpt(t))), ...info });
+  const catalogNames = await resolveCatalogNames(rows.filter((r) => !r.device_name && r.device_model).map((r) => r.device_model));
+  return json({
+    reports: rows.map((r) =>
+      mapReport(r.device_name ? r : { ...r, device_name: catalogNames.get(modelLabel(r.device_model)) ?? null }, (t) => excerpt(t)),
+    ),
+    ...info,
+  });
 }
 
 interface ParsedReport {

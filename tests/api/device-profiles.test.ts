@@ -12,6 +12,11 @@ import {
   parseProfileHeader,
   verifyBundleLogs,
 } from '../../src/lib/deviceProfileVerify';
+import {
+  extractModelCandidates,
+  formatCatalogName,
+  pickBestCatalogName,
+} from '../../src/lib/reportLabels';
 import { leadingZeroBits, parseAttestation } from '../../src/lib/reportscan';
 import { scopeAllows, scopeFor } from '../../src/lib/scopes';
 import { adminLogin, call, localSql, signup, testIpHeaders, BASE, type Who } from './helpers';
@@ -270,6 +275,19 @@ describe('device profile pure verification & helpers', () => {
     expect(code).toContain('form_factor: "fold-book"');
     expect(code).toContain('base: Some("s25-ultra")');
     expect(code).toContain('UNVERIFIED');
+  });
+
+  test('modelLookup resolves non-Samsung model numbers like NX809J cleanly from catalog rows', () => {
+    expect(extractModelCandidates('NX809J · Android 16 (36)')).toEqual(['NX809J']);
+    expect(extractModelCandidates('SM-S938B (pa3q) · Android 16')).toEqual(['SM-S938B (pa3q)', 'SM-S938B', 'pa3q']);
+    expect(formatCatalogName('REDMAGIC', 'REDMAGIC 11 Pro+')).toBe('REDMAGIC 11 Pro+');
+    expect(formatCatalogName('OnePlus', '13')).toBe('OnePlus 13');
+    expect(
+      pickBestCatalogName([
+        { brand: 'ZTE', name: '红魔11 Pro游戏手机' },
+        { brand: 'REDMAGIC', name: 'REDMAGIC 11 Pro+' },
+      ]),
+    ).toBe('REDMAGIC 11 Pro+');
   });
 });
 

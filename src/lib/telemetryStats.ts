@@ -12,7 +12,8 @@ import { env } from '@/lib/auth';
 import { REPORTS_REPO } from '@/lib/reports';
 import { parseCachedReleases, summarizeReleases, type ReleaseDownloads } from '@/lib/releaseCounts';
 import { THERMAL_PEAKS_SQL, thermalPeaks, type ThermalPeaks } from '@/lib/thermalPeaks';
-import { phoneReportLabel, runtimeEngine } from '@/lib/reportLabels';
+import { phoneReportLabel, modelLabel, runtimeEngine } from '@/lib/reportLabels';
+import { resolveCatalogNames } from '@/lib/modelLookup';
 import { FPS_MAX_SQL, GROUP_STATS_SQL, groupFilter, PHONE_KEY, RUNTIME_VERSION, type PhoneRuntimeGroup, type GroupOptions } from '@/lib/reportGroups';
 import { RUNTIME_ENGINE_SQL } from '@/lib/telemetry';
 
@@ -275,6 +276,22 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
   const failed = admin ? (batchRes[16] as Array<{ part: string; count: number; devices: number; phones: string }>) : null;
 
   const nameOf = new Map(names.map((d) => [d.slug, d.name]));
+  const unresolvedModels: string[] = [];
+  for (const r of [...phoneTel, ...phoneRep]) {
+    const slug = typeof r.device_slug === 'string' && r.device_slug ? r.device_slug : null;
+    if ((!slug || !nameOf.has(slug)) && typeof r.device_model === 'string' && r.device_model) {
+      unresolvedModels.push(r.device_model);
+    }
+  }
+  for (const pair of pairs) {
+    if ((!pair.slug || !nameOf.has(pair.slug)) && !nameOf.has(pair.device_key) && pair.model) {
+      unresolvedModels.push(pair.model);
+    }
+  }
+  const catalogNames = await resolveCatalogNames(unresolvedModels);
+  const resolvedName = (slug: string | null, key: string | null, model: string): string | null =>
+    (slug && nameOf.get(slug)) || (key && nameOf.get(key)) || catalogNames.get(modelLabel(model)) || null;
+
   const phones = new Map<string, PhoneStats>();
   const phone = (k: string, slug: unknown, model: unknown): PhoneStats => {
     let p = phones.get(k);
@@ -285,7 +302,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
         key: k,
         device_slug: s,
         device_model: m,
-        label: phoneReportLabel({ device_name: s && nameOf.get(s), device_slug: s, device_model: m }),
+        label: phoneReportLabel({ device_name: resolvedName(s, k, m), device_slug: s, device_model: m }),
         installs: 0,
         sessions: 0,
         reports: 0,
@@ -396,7 +413,7 @@ export async function telemetryStats(opts: { days: StatsDays; device: string | n
   const releases = new Set<string>();
   const groups: PhoneRuntimeGroup[] = [];
   for (const { slug, model, ...pair } of pairs) {
-    const label = phoneReportLabel({ device_slug: slug, device_name: nameOf.get(pair.device_key), device_model: model });
+    const label = phoneReportLabel({ device_slug: slug, device_name: resolvedName(slug, pair.device_key, model), device_model: model });
     choices.set(pair.device_key, label);
     releases.add(pair.runtime_version);
     if (device && pair.device_key !== device) continue;
