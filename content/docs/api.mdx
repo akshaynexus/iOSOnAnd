@@ -75,6 +75,9 @@ To [switch the main repo](/docs/maintain-a-repo#change-the-main-repo), send
 You must maintain both repos, and the replacement must already support the phone. An admin
 can choose any tracked repo or send `{"main_repo":null}` to clear it. Read the selection
 back in `device.main_repo`, `device.main_fork_id` and `device.supported_by[].is_main`.
+Moving a fork keeps its link to any phone that still uses it as the main repo.
+`DELETE /api/forks/{id}/devices?device=<slug>` returns 409 for that link until you
+switch the main repo or an admin clears it.
 
 ## Areas and statuses
 

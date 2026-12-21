@@ -103,4 +103,19 @@ describe.skipIf(!LOCAL)('main repo per phone', () => {
     expect((await patch(alice.who, { main_fork_id: forks.get(original) })).status).toBe(403);
     expect((await call('POST', `/api/forks/${forks.get(replacement)}/maintainers`, { who: bob.who, body: { github_login: owner } })).status).toBe(200);
   });
+
+  test('moving a repo or unlinking support cannot hide the current selection', async () => {
+    const fork = `/api/forks/${forks.get(original)}`;
+    const unlink = `${fork}/devices?device=${phone}`;
+    expect((await call('DELETE', unlink, { who: alice.who })).status).toBe(409);
+    expect((await call('DELETE', unlink, { who: admin })).status).toBe(409);
+    const moved = await call('PATCH', fork, { who: admin, body: { device_slug: otherPhone } });
+    expect(moved.status).toBe(200);
+    expect(moved.body.fork.supports).toContainEqual(expect.objectContaining({ device_slug: phone, is_main: true }));
+    expect((await call('GET', path)).body.device.main_repo).toBe(original);
+    expect((await patch(alice.who, { main_repo: replacement })).status).toBe(200);
+    expect((await call('DELETE', unlink, { who: alice.who })).status).toBe(200);
+    expect((await call('GET', path)).body.device.main_repo).toBe(replacement);
+    expect((await patch(alice.who, { main_repo: original })).status).toBe(403);
+  });
 });

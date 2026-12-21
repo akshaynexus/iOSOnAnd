@@ -630,11 +630,17 @@ describe('repo claims', () => {
     expect((await call('DELETE', `/api/devices/${slug}`, { who: admin })).status).toBe(200);
   });
 
-  test("a repo's maintainer maintains its primary/merged/ported phones without a claim", async () => {
+  test("verified support grants edit access only while the phone has no main repo", async () => {
     if (!LOCAL) return;
+    // Earlier claims can leave a selected repo even after its maintainers step down.
+    const selected = (await call('GET', `/api/devices/${DEVO}`)).body.device.main_repo;
     const before = await call('GET', '/api/auth/me', { who: alice.who });
     expect(before.body.maintains).not.toContain(DEVO);
     expect((await call('POST', `/api/forks/${ownFork}/devices`, { who: admin, body: { device_slug: DEVO, support: 'ported', note: 'test' } })).status).toBe(200);
+    if (selected) {
+      expect((await call('GET', '/api/auth/me', { who: alice.who })).body.maintains).not.toContain(DEVO);
+      expect((await call('PATCH', `/api/devices/${DEVO}`, { who: admin, body: { main_repo: null } })).status).toBe(200);
+    }
     const me = await call('GET', '/api/auth/me', { who: alice.who });
     expect(me.body.maintains).toContain(DEVO);
     expect((await call('PUT', `/api/status/${DEVO}/touch`, { who: alice.who, body: { state: 'works', detail: 'test', source: 'test' } })).status).toBe(200);
@@ -643,6 +649,7 @@ describe('repo claims', () => {
     expect((await call('DELETE', `/api/forks/${ownFork}/devices?device=${DEVO}`, { who: admin })).status).toBe(200);
     expect((await call('GET', '/api/auth/me', { who: alice.who })).body.maintains).not.toContain(DEVO);
     expect((await call('PUT', `/api/status/${DEVO}/touch`, { who: alice.who, body: { state: 'works', detail: 'test', source: 'test' } })).status).toBe(403);
+    if (selected) expect((await call('PATCH', `/api/devices/${DEVO}`, { who: admin, body: { main_repo: selected } })).status).toBe(200);
   });
 
   test('a phone the maintainer adds: theirs at once when nobody maintains it, else an admin decides; removing it drops it', async () => {

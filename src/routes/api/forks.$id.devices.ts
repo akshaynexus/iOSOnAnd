@@ -2,9 +2,10 @@
 // POST {device_slug|device, support: primary|merged|ported|claimed, via?:
 // "OWNER/REPO" (a tracked repo the work came from), note?} upserts one row.
 // DELETE ?device= (or {device_slug}) removes one. Admin; the repo's
-// maintainer may add and remove 'claimed' rows only. -> {fork}.
-// The repo's maintainer maintains its primary/merged/ported phones without a
-// claim (src/lib/auth.ts, MAINTAINING_SUPPORT). A phone they add themselves
+// maintainer may add and remove 'claimed' rows only. Change the main repo
+// before removing its link. -> {fork}.
+// Without a main repo, verified support grants edit access without a claim
+// (src/lib/auth.ts, MAINTAINING_SUPPORT). A phone they add themselves
 // also makes them its maintainer: at once when nobody maintains it, else a
 // pending device claim an admin decides -> {fork, device_claim: {status,
 // claim_id}}.
@@ -14,7 +15,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { queryFirst, exec } from '@/lib/db';
 import { HttpError, actorName, isAdmin, json, readJson, requireUser, str } from '@/lib/auth';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
-import { findForkByRepo, forkView, isRepoMaintainer, loadForkRow, normalizeRepo, setSupport, supportLevel, type ForkRow } from '@/lib/forks';
+import { SUPPORT_NOT_MAIN_SQL, findForkByRepo, forkView, isRepoMaintainer, loadForkRow, normalizeRepo, setSupport, supportLevel, type ForkRow } from '@/lib/forks';
 import { appendChangelog } from '@/lib/changelog';
 import { grantSupportedPhone, supportedPhoneNote } from '@/lib/repos';
 
@@ -66,7 +67,11 @@ async function handleDelete({ request, params }: ApiCtx): Promise<Response> {
   const row = await queryFirst<{ support: string }>('SELECT support FROM repo_devices WHERE fork_id = ? AND device_slug = ?', [fork.id, device]);
   if (!row) throw new HttpError(404, 'no support row', `${fork.repo} has no row for ${device}`);
   const user = await editor(request, fork, row.support);
-  await exec('DELETE FROM repo_devices WHERE fork_id = ? AND device_slug = ?', [fork.id, device]);
+  const removed = await queryFirst(
+    `DELETE FROM repo_devices WHERE fork_id = ? AND device_slug = ? AND support = ? AND ${SUPPORT_NOT_MAIN_SQL} RETURNING fork_id`,
+    [fork.id, device, row.support],
+  );
+  if (!removed) throw new HttpError(409, 'cannot unlink repo', 'refresh the phone and change or clear its main repo before unlinking it');
   // The repo maintainer's claim on that phone, made when they added it, goes with it.
   await exec(
     'DELETE FROM claims WHERE device_slug = ? AND note = ? AND user_id IN (SELECT user_id FROM repo_maintainers WHERE fork_id = ?)',

@@ -302,19 +302,25 @@ export async function setSupport(
   );
 }
 
+/** Keep the selected repo visible even if an unlink races with a switch. */
+export const SUPPORT_NOT_MAIN_SQL = `NOT EXISTS (
+  SELECT 1 FROM devices WHERE slug = repo_devices.device_slug AND main_fork_id = repo_devices.fork_id
+)`;
+
 /**
  * Keep the fork's own device (forks.device_slug) in repo_devices: 'primary'
  * for an upstream or standalone repo, 'merged' for a merged fork, else
  * 'claimed'. An existing stronger row (primary, merged, ported) is kept when
  * the computed level is only 'claimed'. `previous`: the device the fork moved
- * away from; its 'claimed' or 'primary' row is removed.
+ * away from; remove its 'claimed' or 'primary' row unless that phone still
+ * uses this fork as its main repo.
  */
 export async function syncOwnSupport(
   fork: { id: number; device_slug: string | null; kind?: string; verified?: string },
   previous?: string | null,
 ): Promise<void> {
   if (previous && previous !== fork.device_slug) {
-    await exec("DELETE FROM repo_devices WHERE fork_id = ? AND device_slug = ? AND support IN ('claimed', 'primary')", [
+    await exec(`DELETE FROM repo_devices WHERE fork_id = ? AND device_slug = ? AND support IN ('claimed', 'primary') AND ${SUPPORT_NOT_MAIN_SQL}`, [
       fork.id,
       previous,
     ]);
