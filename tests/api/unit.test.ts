@@ -269,6 +269,7 @@ describe('SKILL.md and agent prompts', () => {
     expect(skill).toContain('iosonand-verify');
     expect(skill).toContain('--new-device');
     expect(skill).toContain('Reddit links ONLY');
+    expect(skill).toContain('/docs/rust-crates');
   });
 
   test('all four agent prompts reference /SKILL.md, agent-prefs.json, and asking before images', () => {
@@ -287,19 +288,27 @@ describe('SKILL.md and agent prompts', () => {
     }
   });
 
-  test('portPrompt and continuePrompt tell agents to import crates via Cargo instead of rewriting reference crate logic', () => {
-    const site = 'https://hackios.appaiproxy.com';
+  test('new and existing ports use library APIs without depending on either upstream CLI', () => {
+    const site = 'https://tracker.example';
     const prompts = [
+      portPrompt({ site: site + '/' }),
       portPrompt({ site, device: 's24-ultra', deviceName: 'Galaxy S24 Ultra' }),
       continuePrompt({ site, device: 's24-ultra', deviceName: 'Galaxy S24 Ultra', repo: 'me/port' }),
     ];
     for (const p of prompts) {
+      expect(p).toContain(`${site}/docs/rust-crates`);
       expect(p).toContain('do not rewrite logic that already exists');
-      expect(p).toContain('git = "https://github.com/akshaynexus/OneiOS"');
-      expect(p).toContain('cargo install --git');
-      expect(p).toContain('akshaynexus/iOSPlus10');
-      expect(p).toMatch(/only write new Rust tools or code when what you need cannot be imported/i);
-      expect(p).not.toContain('Fork or vendor the crate you need');
+      expect(p).toContain('Do not wrap op10tool or oneios-tool');
+      expect(p).toContain('both binaries absent from PATH');
+      expect(p).not.toMatch(/cargo install --git|one central debug CLI|wraps both existing CLIs|call the wrapped CLIs/i);
+      expect(p).toContain('oneios-log = { git = "https://github.com/akshaynexus/OneiOS", rev = ');
+      expect(p).toContain('oneios_log::parse::parse');
+      expect(p).toMatch(/oneios-phone .*phone::stage/);
+      expect(p).toMatch(/oneios-ksym .*panic::blocks/);
+      expect(p).toMatch(/oneios-image .*remotezip::RemoteZip/);
+      expect(p).toMatch(/op10tool is binary-only.*android-sparse/);
+      expect(p).toContain('std::net::UdpSocket');
+      expect(p).toContain('onebridges');
     }
   });
 
@@ -331,10 +340,7 @@ describe('SKILL.md and agent prompts', () => {
     expect(p).toContain('https://raw.githubusercontent.com/akshaynexus/OneiOS/main/tools/oneios-tool/README.md');
     expect(p).toContain('https://github.com/akshaynexus/iOSPlus10');
     expect(p).toContain('https://github.com/akshaynexus/OneiOS');
-    // one central debug CLI wrapping both tools
-    expect(p).toMatch(/One central debug CLI for the port/);
-    expect(p).toMatch(/wraps both existing CLIs \(op10tool .* oneios-tool/);
-    expect(p).toContain('do not reimplement what they already do');
+    expect(p).toContain('manual reference checks');
   });
 });
 

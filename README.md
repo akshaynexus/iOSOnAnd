@@ -15,6 +15,7 @@ sources are in [`content/docs/`](content/docs).
 |---|---|---|
 | `/docs` | [index.mdx](content/docs/index.mdx) | how it works: the data, the trust model, the sources |
 | `/docs/agents` | [agents.mdx](content/docs/agents.mdx) | the agent system: the prompt, the CLI, auth, rules, errors, a real session |
+| `/docs/rust-crates` | [rust-crates.mdx](content/docs/rust-crates.mdx) | Rust libraries by porting task, source links and a tested Cargo example |
 | `/docs/maintain-a-repo` | [maintain-a-repo.mdx](content/docs/maintain-a-repo.mdx) | claiming a repo (owner check, proof file) and what maintainers can do |
 | `/docs/api-keys` | [api-keys.mdx](content/docs/api-keys.mdx) | scoped, expiring keys; rotate, revoke |
 | `/docs/api` | [api.mdx](content/docs/api.mdx) | auth, conventions, errors, pagination, every resource with curl |

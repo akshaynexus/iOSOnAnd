@@ -86,18 +86,21 @@ device (`references --device`, `status-get`); when the tracker has nothing for i
 from the phone's specs to the phones with similar ones (same chip, chip family, then GPU) and
 searches those phones' repos, status, metal acceleration and other drivers. Before writing code it
 gathers the found port, repos and references in the working directory (clones or one `REFS` file
-with branch and commit) and starts the project from that combined set, reusing code instead of
-rewriting it per repo. The plan also wires the reference projects' boot-debugging into the first
-image: iOSPlus10's kernel boot-log patch and USB logging (native boot — the console kept on
-userdata across a lost USB link, panic-over-USB, the USB Ethernet gadget's live console log and
-`op10tool ctl`/`bootlog`), and OneiOS's adb logging (`oneios-tool phone log --follow`, `ioslog`,
-the session logs) for OneOS ports on Samsung phones past One UI 8 with no OEM unlocking, where
-XNU runs under Android and nothing is flashed. The prompt carries the raw GitHub links to every
-patch, script and README it names (`raw.githubusercontent.com/akshaynexus/...`), so the agent can
-fetch them with `curl` without cloning, and requires one central debug CLI in the new port's repo
-wrapping both `op10tool` and `oneios-tool` behind a single command (boot-log, panic, live log,
-ctl, phone staging), so development and debugging go through one entry point. It uses
-`references`, which needs no login:
+with branch and commit) and starts the project from that combined set.
+
+The plan includes diagnostics for the first boot. For native ports, iOSPlus10's kernel boot log
+survives a lost USB link. Its USB Ethernet gadget also streams the console during a panic.
+For XNU hosted under Android, OneiOS uses adb to follow the session log. The prompt links the
+source patches and scripts and gives manual checks such as `op10tool bootlog` and
+`oneios-tool phone log --follow`.
+
+Both prompts use the [Rust crate guide](/docs/rust-crates). The agent names the library and
+public API for each operation in the plan. For example, `oneios-phone` can collect a live log,
+`oneios-log` parses a saved session and `oneios-ksym` resolves kernel addresses. If an upstream
+command already covers the task, the agent documents it. Port code calls libraries directly.
+Neither prompt asks for a wrapper CLI.
+
+The tracker has these public commands for finding related work.
 
 | Command | What it answers |
 |---|---|
@@ -115,20 +118,10 @@ publishes Apple's paravirtualized encoder service backed by the phone's MediaCod
 session), black widgets, blurs or lock screen (a Metal path that fails), and GPU faults or out-of-memory
 with heavy wallpapers. Each is recorded on the `metal`, `gles`, `gpu` or `video-encode` area.
 
-The agent shows the plan (base repo and branch, then the order of bring-up and the repos to borrow
-from) before it changes anything. Rather than rewriting existing crate logic, it imports existing
-crates via Cargo first: popular crates.io libraries for standard formats, Cargo git dependencies
-into `akshaynexus/OneiOS` (`tools/oneios-tool/crates/*` for image/IPSW/APFS/AEA/IM4P, tweaks,
-codesign/TBDs, DSC and kernel symbolizers, session and unified logs, `arm64e`->`arm64` lowering,
-prelink and ADB staging; and `runtime/*` for `xh-core`, `xnuloader`, `onebridges`, `onecamera`,
-`oneencoder`, `oneios-display` and GPU bridges), and `cargo install --git` for CLI binaries
-(`op10tool` in `akshaynexus/iOSPlus10` for sparse images, HFS+ trimming, parallel IPSW range fetch,
-Qualcomm `uefi.img` unpack/patch porting, IM4P, USB control and boot logs; `oneios-tool` in
-`akshaynexus/OneiOS`). New Rust tools or code are written only when what is needed cannot be
-imported from popular libraries or `akshaynexus`'s existing crates and reference repos; C or C++
-only where Rust can't go (XNU, IOKit's C++ interfaces, patches to existing C code, vendor ABIs);
-Python only for small dev scripts. As soon as the port's repo exists on GitHub, before it boots, the
-agent puts it on the tracker:
+The agent shows the base repo, branch, bring-up order and libraries before it changes anything.
+New logic uses Rust where possible. C and C++ cover XNU, IOKit interfaces, existing C/C++ patches
+and vendor ABIs. Python is for small development scripts. As soon as the port's repo exists on
+GitHub, the agent puts it on the tracker.
 
 1. `login`, then `repo-add OWNER/REPO --device <slug>`, or `--new-device "<phone name>" --model
    <codename> --soc "<chip>"` when the tracker doesn't list the phone yet. The porter's GitHub login

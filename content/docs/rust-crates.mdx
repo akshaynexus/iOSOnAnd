@@ -1,0 +1,146 @@
+---
+title: "Rust crates for ports"
+description: "Choose a library for boot logs, images, kernel builds or Android hardware and call it directly from Rust."
+---
+
+Start with the operation the port needs. If you just want to follow a live log, use the upstream
+command in the README. If the port needs to decide whether a boot succeeded, feed the log to a
+parser and test that decision with a saved sample. Add a CLI only when the port has its own
+workflow to expose.
+
+For each step in the plan, record the input, Cargo package, public API and any logic the port must
+add. Do not wrap `op10tool` or `oneios-tool` with `std::process::Command`, a shell script or an
+argument-forwarding `main` or `run` call. A CLI's printed output can change independently of its
+library API.
+
+## Read a session log
+
+This example counts host errors and ignores guest messages. It uses the
+[session parser](https://github.com/akshaynexus/OneiOS/blob/130ca49c6094bfc89dc5c15f80140fbc5eb32b0e/tools/oneios-tool/crates/oneios-log/src/parse.rs)
+with a synthetic log. It needs neither a phone nor a separate tool binary.
+
+In an empty directory, save this as `Cargo.toml`.
+
+```toml
+[package]
+name = "port-log-check"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+oneios-log = { git = "https://github.com/akshaynexus/OneiOS", rev = "130ca49c6094bfc89dc5c15f80140fbc5eb32b0e" }
+```
+
+Save this as `src/lib.rs` and run `cargo test`.
+
+```rust
+use oneios_log::parse::{parse, Src};
+
+pub fn host_errors(bytes: &[u8]) -> usize {
+    parse("xnuhost.log", bytes)
+        .recs
+        .iter()
+        .filter(|record| record.src == Src::Host('E'))
+        .count()
+}
+
+#[test]
+fn counts_only_host_errors() {
+    let log = b"[0.1] xnuhost I ready\n[0.2] guest E hello\n[0.3] xnuhost E timeout\n";
+    assert_eq!(host_errors(log), 1);
+}
+```
+
+Inside a OneiOS checkout, reuse the workspace dependency or the path to the package. In another
+repo, [pin the Git dependency](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#specifying-dependencies-from-git-repositories)
+to the revision you checked. Cargo finds the package by name. Check its
+[library target](https://doc.rust-lang.org/cargo/reference/cargo-targets.html#library) and public
+exports before using it. For example, the package `oneios-log` exports the crate `oneios_log`.
+
+## Logs and device access
+
+The [`oneios-tool` package](https://github.com/akshaynexus/OneiOS/blob/130ca49c6094bfc89dc5c15f80140fbc5eb32b0e/tools/oneios-tool/crates/oneios-tool/Cargo.toml)
+builds a binary. Its [dispatcher](https://github.com/akshaynexus/OneiOS/blob/130ca49c6094bfc89dc5c15f80140fbc5eb32b0e/tools/oneios-tool/crates/oneios-tool/src/main.rs)
+shows which [host library](https://github.com/akshaynexus/OneiOS/blob/130ca49c6094bfc89dc5c15f80140fbc5eb32b0e/tools/oneios-tool/Cargo.toml) handles each
+command. Use the package in the middle column as the dependency. The API names are relative to it.
+
+| Task | Cargo package | Public API |
+|---|---|---|
+| Follow a live hosted log over adb | `oneios-phone` | `adb::Adb::connect`, `log::Filter`, `log::log` |
+| Stage or check an image | `oneios-phone` | `phone::stage`, `phone::image_check` |
+| Look up devices or classify hardware checks | `oneios-phone` | `devices::manifest_json`, `checks::classify` |
+| Parse, summarize or redact a saved session | `oneios-log` | `parse::load`, `parse::parse`, `timeline::report`, `redact::Engine` |
+| Read unified log health reports from a Data image or log archive | `oneios-ioslog` | `health::read` with `How::default()`. For individual events see its [macos-unifiedlogs dependency](https://github.com/akshaynexus/OneiOS/blob/130ca49c6094bfc89dc5c15f80140fbc5eb32b0e/tools/oneios-tool/crates/oneios-ioslog/Cargo.toml) |
+| Resolve hosted kernel panics and DWARF frames | `oneios-ksym` | `panic::blocks`, `Index::resolve` with the matching kernel index |
+| Resolve user addresses in the dyld shared cache | `oneios-sym` | `open_index`, `Index::name` with an unslid address |
+
+For offline work, start at the saved file. The [adb transport](https://github.com/akshaynexus/OneiOS/blob/130ca49c6094bfc89dc5c15f80140fbc5eb32b0e/tools/oneios-tool/crates/oneios-phone/src/adb.rs)
+needs adb. Check higher-level helpers for extra requirements. For example,
+[`cycle`](https://github.com/akshaynexus/OneiOS/blob/130ca49c6094bfc89dc5c15f80140fbc5eb32b0e/tools/oneios-tool/crates/oneios-phone/src/cycle.rs) can relaunch the current executable,
+and [`pulllog`](https://github.com/akshaynexus/OneiOS/blob/130ca49c6094bfc89dc5c15f80140fbc5eb32b0e/tools/oneios-tool/crates/oneios-phone/src/pulllog.rs) can invoke a staged
+`oneios-tool` on the phone.
+
+## Images and builds
+
+| Task | Cargo package | Public API |
+|---|---|---|
+| Fetch IPSW members by range or serve files | `oneios-image` | `remotezip::RemoteZip::open`, `read` or `get`, `rangeserve::serve_on` |
+| Decode IM4P, inspect AEA headers or convert UDIF | `oneios-image` | `im4p::decode`, `aea_decrypt::read_prologue`, `udif::to_raw` |
+| Inspect APFS or verify an image set | `oneios-image` | `apfs::apfs_info`, `apfs::ApfsTree::open`, `verify_set` |
+| Build a complete image set | `oneios-imagebuild` | `build` with `Args` and a space check |
+| Apply root filesystem edits | `oneios-tweaks` | `apply`, `plist`, `launchd`, `run_hook` |
+| Read Mach-O, check binaries or generate TBD stubs | `oneios-ios` | `macho::MachO::parse`, `check::check`, `tbds::image_stub`, `tbd::exports` |
+| Inspect ARM64 instructions and verify lowering | `oneios-a64` | `census`, `lower::verify` |
+| Build hosted XNU and inspect its layout | `oneios-kernel` | `hosted_build::run`, `layout::Cache`, `build_record` |
+| Prelink a kernel collection | `oneios-prelink` | `build::build`, `image::Image` |
+| Validate and package the runtime | `oneios-package` | `pack::check`, `pack::manifest`, `pack::archive` |
+| Read and edit `xnuhost.conf` | `oneios-conf` | `conf::parse`, `conf::edit` |
+| List switches and validate settings | `oneios-switches` | `SWITCHES`, `check` |
+| Select or update fields in JSON records | `oneios-json` | `select`, `set` |
+| Hash files or resolve log names | `oneios-common` | `sha256_file`, `logs` |
+| Work with service requests and events | `oneios-serve` | `proto::Req`, `proto::Ev` |
+| Prepare an ikernel firmware root | `oneios-fwprep` | `localipsw`, `image`, `install` |
+| Generate synthetic fixtures | `oneios-testkit` | `fixture`, `mkapfs` |
+
+Check licenses per package and dependency. For example, [`oneios-phone`](https://github.com/akshaynexus/OneiOS/blob/130ca49c6094bfc89dc5c15f80140fbc5eb32b0e/tools/oneios-tool/crates/oneios-phone/Cargo.toml)
+depends on [`oneios-fwprep`](https://github.com/akshaynexus/OneiOS/blob/130ca49c6094bfc89dc5c15f80140fbc5eb32b0e/tools/oneios-tool/crates/oneios-fwprep/Cargo.toml), which declares
+`GPL-3.0-or-later`. Keep attribution and check compatibility before reuse.
+
+## Native boot and USB
+
+[iOSPlus10's op10tool](https://github.com/akshaynexus/iOSPlus10/blob/146e889430bab755329dde7104cc0fa002f44bfb/tools/op10tool/Cargo.toml) is binary-only.
+Its [command modules](https://github.com/akshaynexus/iOSPlus10/blob/146e889430bab755329dde7104cc0fa002f44bfb/tools/op10tool/src/main.rs) are private.
+Use the following libraries where they fit. When only the binary implements a feature, document
+the standalone command or propose exposing the needed function upstream. Write new code only for
+the missing device behavior.
+
+| Operation | Library or reference |
+|---|---|
+| Android sparse images | `android-sparse` has `Reader`, `Writer` and `Block`. Check [img2simg.rs](https://github.com/akshaynexus/iOSPlus10/blob/146e889430bab755329dde7104cc0fa002f44bfb/tools/op10tool/src/img2simg.rs) for HFS+ size, trimming and zero-fill rules. Skipping allocated zero blocks can leave old data in place. |
+| Filesystem holes | `oneios_phone::sparse::copy` writes zero runs as holes in a regular file. It does not encode the Android sparse image format. |
+| IPSW downloads | Prefer `oneios_image::remotezip::RemoteZip`. [ipsw.rs](https://github.com/akshaynexus/iOSPlus10/blob/146e889430bab755329dde7104cc0fa002f44bfb/tools/op10tool/src/ipsw.rs) uses `zip`, `ureq`, `rayon`, `flate2` and `crc32fast`. |
+| IM4P payloads | Prefer `oneios_image::im4p::decode`. [im4p.rs](https://github.com/akshaynexus/iOSPlus10/blob/146e889430bab755329dde7104cc0fa002f44bfb/tools/op10tool/src/im4p.rs) uses `simple_asn1` and `lzfse_rust`. |
+| UEFI | Use [`uefi`](https://docs.rs/uefi/latest/uefi/) to write an app. For Qualcomm image unpacking, [uefi.rs](https://github.com/akshaynexus/iOSPlus10/blob/146e889430bab755329dde7104cc0fa002f44bfb/tools/op10tool/src/uefi.rs) uses `flate2` and `lzma-rs` for compressed sections. The firmware layout and driver patch logic are specific to the tool. |
+| NEGRONI USB Ethernet | `std::net::UdpSocket` provides transport. The live console uses UDP 5140. [ctl.rs](https://github.com/akshaynexus/iOSPlus10/blob/146e889430bab755329dde7104cc0fa002f44bfb/tools/op10tool/src/ctl.rs) and [bootlog.rs](https://github.com/akshaynexus/iOSPlus10/blob/146e889430bab755329dde7104cc0fa002f44bfb/tools/op10tool/src/bootlog.rs) describe control and stored log retrieval on UDP 5141. Check the target kernel's protocol and log layout first. |
+
+## Hosted runtime
+
+Choose only the [runtime packages](https://github.com/akshaynexus/OneiOS/blob/130ca49c6094bfc89dc5c15f80140fbc5eb32b0e/runtime/Cargo.toml) that match the
+boot path. Check each manifest's `[lib]` path, target and features. For example, the
+[HAL library](https://github.com/akshaynexus/OneiOS/blob/130ca49c6094bfc89dc5c15f80140fbc5eb32b0e/runtime/bridges/hal/Cargo.toml) starts at `mod.rs`.
+Some backends require Android libraries or device services.
+
+| Task | Package and entry points |
+|---|---|
+| MMIO, virtio, input and pixels | `xh-core` exposes `mmio`, `virtio`, `evdev` and `pixels` |
+| Host calls, kernel loading and boot arguments | `xnuhost-abi` defines `hostcall` and `stub`. `xnuloader` provides `Kernel`, `adt` and `BootRequest` |
+| Android HALs | `onehal` provides `Hal`, `binder`, `aidl` and `hidl` |
+| Audio, networking and hardware | `onebridges` exposes `audio`, `net`, `wifi`, `bt`, `sensors`, `haptics`, `brightness`, `battery` and `thermal` |
+| Cellular | `onecell-parse` for offline state and uplink decisions, `onecell` for the radio client |
+| Camera, video and display | `onecamera` for `virtio_camera` and `ring`, `oneencoder` for `media_device` and `decoder`, `oneios-display` for `xhd` and `frame_perf` |
+| GPU | `xnuhost` exposes `virtio_gpu`, `gpu3d_kgsl` and `gpu3d_amdgpu`. Check `drm2kgsl_sys::AVAILABLE` before using the `drm2kgsl-sys` renderer |
+| Session lifecycle | `xnuhost::session` for hosted XNU, `oneios-gunyah` for VM sessions and `oneios-native-bridge` for the lifecycle handshake |
+
+Run `cargo check` for the intended target. Test the port's behavior with a fixture and both CLI
+binaries absent from `PATH`. Record the package, revision and API in the port's agent instructions.
+A host test alone cannot establish that a feature works on the phone.

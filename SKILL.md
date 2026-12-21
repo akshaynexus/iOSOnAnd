@@ -122,6 +122,13 @@ $CLI post-add --title "..." --link "https://www.reddit.com/r/hackios/..." [--not
 
 States: `works | broken | in-progress | unknown`. The CLI rejects unknown states and area slugs before sending. `return-to-oneui`, `ipc` and `kernel-mem` apply only to OneiOS-based ports: for any other phone the server answers 400 `area not applicable`. `--os ios` (the default) covers iPadOS too; use `--os macos` or `--os tvos` for those systems.
 
+## Choosing Rust libraries
+
+When researching a port, use the [Rust crate guide](https://hackios.appaiproxy.com/docs/rust-crates)
+to match each task to a Cargo package and public API. Call those APIs directly in port code.
+If an existing command covers the whole task, document it. Do not create a CLI that wraps
+`op10tool` or `oneios-tool`. Tracker updates still use `cli.mjs`.
+
 ## Fill repo and device info properly
 
 When setting up or syncing a port on a phone, fill the phone's fields and organize its dependencies cleanly instead of attaching every dependency repo directly to the phone:

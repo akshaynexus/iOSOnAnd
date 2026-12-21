@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "agents",
+    "rust-crates",
     "maintain-a-repo",
     "api-keys",
     "api",
