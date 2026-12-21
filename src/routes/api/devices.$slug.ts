@@ -23,7 +23,7 @@ import {
 } from '@/lib/auth';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { DEVICE_ADMIN_FIELDS, DEVICE_TEXT, deviceField, withDetails } from '@/lib/devices';
-import { findForkByRepo, loadForkRow, normalizeRepo, setSupport } from '@/lib/forks';
+import { findForkByRepo, loadForkRow, normalizeRepo, setSupport, type ForkRow } from '@/lib/forks';
 import { appendChangelog } from '@/lib/changelog';
 import type { Device } from '@/lib/types';
 
@@ -76,40 +76,46 @@ async function handlePatch({ request, params }: ApiCtx): Promise<Response> {
     sets.push(`${f} = ?`);
     vals.push(deviceField(body, f));
   }
-  let ensureMainSupport: number | null = null;
+  let main: ForkRow | null | undefined;
   if (body.main_repo !== undefined || body.main_fork_id !== undefined) {
-    if (!isAdmin(user)) {
-      throw new HttpError(403, 'admin required', 'only an admin sets main_repo or main_fork_id for a device');
-    }
     if (body.main_repo === null || body.main_repo === '' || body.main_fork_id === null || body.main_fork_id === '') {
-      sets.push('main_fork_id = ?');
-      vals.push(null);
+      if (!isAdmin(user)) throw new HttpError(403, 'admin required', 'only an admin can clear the main repo');
+      main = null;
     } else if (body.main_repo !== undefined) {
       const norm = normalizeRepo(str(body, 'main_repo', 200));
-      const fork = norm ? await findForkByRepo(norm) : null;
-      if (!fork) throw new HttpError(404, 'unknown fork', 'main_repo must be a tracked repo (OWNER/REPO); add it first');
-      sets.push('main_fork_id = ?');
-      vals.push(fork.id);
-      ensureMainSupport = fork.id;
+      main = norm ? await findForkByRepo(norm) : null;
+      if (!main) throw new HttpError(404, 'unknown fork', 'main_repo must be a tracked repo (OWNER/REPO); add it first');
     } else {
-      const fork = await loadForkRow(body.main_fork_id);
-      sets.push('main_fork_id = ?');
-      vals.push(fork.id);
-      ensureMainSupport = fork.id;
+      main = await loadForkRow(body.main_fork_id);
     }
+    sets.push('main_fork_id = ?');
+    vals.push(main?.id ?? null);
   }
   if (!sets.length) {
     throw new HttpError(400, 'nothing to update', `send any of: ${[...Object.keys(PATCHABLE), ...Object.keys(DEVICE_TEXT), 'main_repo', 'main_fork_id'].join(', ')}`);
   }
   sets.push('updated = ?');
   vals.push(nowIso(), slug);
-  await exec(`UPDATE devices SET ${sets.join(', ')} WHERE slug = ?`, vals);
-  if (ensureMainSupport != null) {
-    const existing = await queryFirst('SELECT 1 AS ok FROM repo_devices WHERE fork_id = ? AND device_slug = ?', [ensureMainSupport, slug]);
-    if (!existing) await setSupport(ensureMainSupport, slug, 'primary', null, 'set as main repo');
+  let where = 'slug = ?';
+  if (main && !isAdmin(user)) {
+    // Switching changes who inherits edit rights. Check both memberships and
+    // the existing phone link in the write itself, including for mixed PATCHes.
+    where += ` AND EXISTS (SELECT 1 FROM repo_maintainers WHERE fork_id = devices.main_fork_id AND user_id = ?)
+               AND EXISTS (SELECT 1 FROM repo_maintainers rm JOIN repo_devices rd ON rd.fork_id = rm.fork_id
+                           WHERE rd.device_slug = devices.slug AND rm.fork_id = ? AND rm.user_id = ?)`;
+    vals.push(user.id, main.id, user.id);
   }
-  const [row] = await withDetails([await loadDevice(slug)], false);
-  await appendChangelog(actorName(user), `device ${slug} updated (${sets.length - 1} field(s))`);
+  const updated = await queryFirst<Device>(`UPDATE devices SET ${sets.join(', ')} WHERE ${where} RETURNING *`, vals);
+  if (!updated) {
+    throw new HttpError(403, 'cannot change main repo', 'you must maintain both the current main repo and its replacement. Add the replacement to this phone first.');
+  }
+  if (main && isAdmin(user)) {
+    const existing = await queryFirst('SELECT 1 AS ok FROM repo_devices WHERE fork_id = ? AND device_slug = ?', [main.id, slug]);
+    if (!existing) await setSupport(main.id, slug, 'primary', null, 'set as main repo');
+  }
+  const [row] = await withDetails([updated], false);
+  const change = main === undefined ? `${sets.length - 1} field(s)` : main ? `main repo set to ${main.repo}` : 'main repo cleared';
+  await appendChangelog(actorName(user), `device ${slug} updated (${change})`);
   return json({ device: row });
 }
 

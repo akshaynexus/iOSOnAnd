@@ -9,7 +9,7 @@
 // Read shape (ForkView): the forks row plus
 //   maintainer  {id, display_name, github_login} | null  (the first maintainer)
 //   maintainers [{id, display_name, github_login, since}]  (repo_maintainers)
-//   supports    [{device_slug, device_name, support, via, note}]  (repo_devices)
+//   supports    [{device_slug, device_name, is_main, support, via, note}]  (repo_devices)
 //   based_on    [{base, base_repo_url, relation, note}]  (repo_lineage, migrations/0006)
 //   base_project  the family label (forks.base_project)
 
@@ -107,6 +107,7 @@ export interface UserRef {
 export interface SupportRow {
   device_slug: string;
   device_name: string;
+  is_main: boolean;
   support: string;
   via: string | null;
   note: string;
@@ -159,7 +160,8 @@ export async function repoMaintainerIds(forkId: number): Promise<number[]> {
   return (await queryAll<{ user_id: number }>('SELECT user_id FROM repo_maintainers WHERE fork_id = ? ORDER BY since, user_id', [forkId])).map((r) => r.user_id);
 }
 
-export const FORK_SUP_SQL = `SELECT rd.fork_id, rd.device_slug, COALESCE(d.name, rd.device_slug) AS device_name, rd.support, v.repo AS via, rd.note
+export const FORK_SUP_SQL = `SELECT rd.fork_id, rd.device_slug, COALESCE(d.name, rd.device_slug) AS device_name, rd.support, v.repo AS via, rd.note,
+       CASE WHEN d.main_fork_id = rd.fork_id THEN 1 ELSE 0 END AS is_main
        FROM repo_devices rd LEFT JOIN devices d ON d.slug = rd.device_slug LEFT JOIN forks v ON v.id = rd.via_fork_id`;
 export const FORK_SUP_ORDER = `ORDER BY ${SUPPORT_ORDER}, rd.device_slug`;
 export const FORK_LIN_SQL = 'SELECT fork_id, base, relation, category, note, base_exists FROM repo_lineage';
@@ -167,15 +169,15 @@ export const FORK_LIN_ORDER = `ORDER BY CASE relation WHEN 'fork-of' THEN 0 WHEN
 export const FORK_MNT_SQL = 'SELECT rm.fork_id, u.id, u.display_name, u.github_login, rm.since FROM repo_maintainers rm JOIN users u ON u.id = rm.user_id';
 export const FORK_MNT_ORDER = 'ORDER BY rm.since, u.id';
 
-export type ForkSupRow = SupportRow & { fork_id: number };
+export type ForkSupRow = Omit<SupportRow, 'is_main'> & { fork_id: number; is_main: number };
 export type ForkLinRow = { fork_id: number; base: string; relation: string; category?: string; note: string; base_exists: number };
 export type ForkMntRow = { fork_id: number; id: number; display_name: string | null; github_login: string | null; since: string };
 
 export function assembleForkViews(rows: ForkRow[], sup: ForkSupRow[], lin: ForkLinRow[], mnt: ForkMntRow[]): ForkView[] {
   const byFork = new Map<number, SupportRow[]>();
-  for (const { fork_id, ...s } of sup) {
+  for (const { fork_id, is_main, ...s } of sup) {
     if (!byFork.has(fork_id)) byFork.set(fork_id, []);
-    byFork.get(fork_id)!.push(s);
+    byFork.get(fork_id)!.push({ ...s, is_main: Boolean(is_main) });
   }
   const mntByFork = new Map<number, Array<UserRef & { since: string }>>();
   for (const { fork_id, id, display_name, github_login, since } of mnt) {

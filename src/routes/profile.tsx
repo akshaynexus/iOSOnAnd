@@ -28,6 +28,7 @@ import {
   type RepoClaim,
 } from "@/lib/client";
 import { ClaimNextStep, ClaimRepoDialog, TrackerSupportBox } from "@/components/RepoClaim";
+import { SetMainRepo } from "@/components/SetMainRepo";
 import { CopyButton, PrimaryAction } from "@/components/common";
 import { CodeLine, Panel, Steps, siteOrigin } from "@/components/ProfileParts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -642,6 +643,12 @@ function MyReposSection() {
   });
 
   if (!maintainsRepos.length) return null;
+  const mainByPhone = new Map<string, string>();
+  for (const fork of forks ?? []) {
+    for (const phone of fork.supports ?? []) {
+      if (phone.is_main) mainByPhone.set(phone.device_slug, fork.repo);
+    }
+  }
   return (
     <Panel title="My repos">
       {forks === null ? (
@@ -654,21 +661,28 @@ function MyReposSection() {
             const selectId = `add-phone-${f.id}`;
             return (
               <li key={f.id} className="flex flex-col gap-3 px-4 py-3 text-sm">
-                <a href={`https://github.com/${f.repo}`} target="_blank" rel="noopener noreferrer" className="font-medium underline-offset-4 hover:underline">
+                <a href={`https://github.com/${f.repo}`} target="_blank" rel="noopener noreferrer" className="break-all font-medium underline-offset-4 hover:underline">
                   {f.repo}
                 </a>
-                <p className="text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground">
                   {listed.size
-                    ? [...listed].map((slug, i) => (
-                        <span key={slug}>
-                          {i > 0 ? ", " : null}
-                          <Link to="/device/$slug" params={{ slug }} className="text-foreground underline-offset-4 hover:underline">
-                            {phones.find((p) => p.slug === slug)?.name ?? slug}
-                          </Link>
-                        </span>
-                      ))
+                    ? [...listed].map((slug) => {
+                        const link = f.supports?.find((s) => s.device_slug === slug);
+                        const name = link?.device_name ?? phones.find((p) => p.slug === slug)?.name ?? slug;
+                        const current = mainByPhone.get(slug);
+                        return (
+                          <span key={slug} className="inline-flex flex-wrap items-center gap-2">
+                            <Link to="/device/$slug" params={{ slug }} className="text-foreground underline-offset-4 hover:underline">
+                              {name}
+                            </Link>
+                            {link?.is_main ? <span className="text-xs">Main repo</span> : link && current ? (
+                              <SetMainRepo device={{ slug, name }} repo={f.repo} current={current} onChanged={reload} />
+                            ) : null}
+                          </span>
+                        );
+                      })
                     : "No phones yet"}
-                </p>
+                </div>
                 <RepoMaintainers fork={f} onChange={() => void reload()} />
                 <TrackerSupportBox repo={f.repo} device={f.device_slug ?? [...listed][0]} />
                 <form

@@ -29,7 +29,7 @@ export interface Device {
   image_credit: string;
   image_license: string;
   image_source_url: string;
-  /** Admin-selected main repo fork id (migration 0023). */
+  /** Selected main repo fork id (migration 0023). */
   main_fork_id?: number | null;
 }
 

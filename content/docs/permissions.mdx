@@ -103,18 +103,17 @@ Each endpoint has one of these levels. `GET /api/docs` and the
 | poster | admin, or a maintainer of any device | add Reddit posts |
 | admin | set by the people who run the tracker | everything, plus review claims, add devices, areas and users, delete rows, set `reproduced` or `merged`, `kind`, `base`, photos, `merged`/`ported`/`primary` support, run the Reddit fetch |
 
-You maintain a device when you hold an approved claim on it. There are two ways to get one:
+There are two ways to maintain a phone.
 
-1. **Claim the repo** ([Maintain a repo](/docs/maintain-a-repo)): approved at once when your GitHub
-   login owns the repo. An organization's repo takes a proof file and a login that is a member of
-   the organization or a contributor; an admin can approve any claim. Anyone else gets 403.
-   A repo can have several maintainers (collaborators; a contributor's claim waits for a
-   maintainer's yes, and a maintainer can add someone by GitHub login). Each repo maintainer maintains all its phones: the ones an admin lists on it (`primary`,
-   `merged`, `ported`) as long as they maintain the repo, and the ones they add themselves
-   (`claimed`) when nobody else maintains them (otherwise an admin approves a device claim). The approval also makes you
-   a maintainer of the repo's phone.
-2. **Claim the device**: `node cli.mjs claim-add <slug> --note "..."` (`POST /api/claims`); an
-   admin approves it (`claim-approve`). Use this when there is no repo yet.
+1. **Maintain its main repo.** [Claim the repo](/docs/maintain-a-repo) or join its maintainers.
+   When no main repo is selected, maintainers of the phone’s own forks and repos with
+   `primary`, `merged` or `ported` support can edit it.
+2. **Hold an approved device claim.** Request one with `node cli.mjs claim-add <slug> --note "..."`
+   (`POST /api/claims`). An admin can approve it. Approved claims survive main repo changes.
+
+To [change the main repo](/docs/maintain-a-repo#change-the-main-repo), you must maintain both
+the current repo and its replacement. The replacement must already be linked to that phone.
+A device claim alone cannot change the selection. An admin can select any tracked repo or clear it.
 
 Rules on top of the levels:
 

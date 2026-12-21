@@ -104,18 +104,34 @@ to claim"). The claim dialog's agent prompt claims the repo and then sets up tra
    - The tracker does not list the repo yet: `--device` is required; the claim adds the repo as a
      fork of that phone (`fork-claim`). `repo-add OWNER/REPO --device <slug> --branch main
      --best-result "..."` does the same with the repo's branch and best result.
-   - Another user maintains the repo: 409, and the hint names them. They (or an admin) can step
-     down with `repo-unmaintain`.
+   - If others already maintain the repo, you can join them as described below.
 3. **Owner check or proof file** (below). A repo is claimed by its owner: the claim needs a
    linked GitHub account, and that login must be the repo's owner (or, for an organization's
    repo, one of its members).
-4. **Work.** `whoami` lists the repo under `maintains_repos` and its phone under `maintains`.
+4. **Work.** `whoami` lists your repos under `maintains_repos` and the phones you can edit under `maintains`.
+
+## Change the main repo
+
+Each phone has its own main repo. If you maintain it, open the phone’s **Repos** section or
+**Profile → My repos**. Choose **Set as main** beside another repo you maintain for that phone
+and confirm the change.
+
+Missing the replacement? Use **Add your repo** on the phone first. If you already maintain
+the repo, you can also use **Add a phone** under **My repos**. Wait for any pending repo claim
+to be approved before switching.
+
+```sh
+node cli.mjs device-set <slug> --main-repo OWNER/REPO
+```
+
+Both repos stay linked. The phone keeps its statuses, history and uploads. The new repo’s
+maintainers can edit the phone. Anyone who had access only through the previous repo loses
+it. Approved device claims still apply. Only an admin can clear the selection.
 
 ## Several maintainers
 
-A repo can have any number of maintainers: people working on one port together (OneiOS has
-several). Each of them maintains the repo and all its phones, and none of them takes it from the
-others. Ways in:
+A repo can have several maintainers. Each can edit phones where it is the main repo. You
+can join in any of these ways.
 
 - **The repo's GitHub owner** claims it and is approved at once, also when others maintain it
   already.
@@ -163,7 +179,7 @@ code. A claim lasts 24 hours; asking again within that time returns the same cla
 
 | Answer | Meaning |
 |---|---|
-| 200 | approved: you maintain the repo and its phone |
+| 200 | approved, you maintain the repo |
 | 403 | your GitHub login is neither a public member of the organization nor a contributor to the repo: make your membership public on `github.com/orgs/OWNER/people`, then verify again |
 | 422 | `verification file not found or wrong`: the hint says which |
 | 410 | the claim expired: run `repo-claim` again for a new code |
@@ -176,11 +192,12 @@ repo removes that repo again, unless someone maintains it.
 
 ## What a maintainer may do
 
-After approval you are the repo's maintainer (`forks.maintainer_user_id`) and a maintainer of its
-phones. One claim covers every phone the repo runs on; there is no claim per phone:
+After approval you maintain the repo. The tracker checks access separately for each phone.
 
-- **Its own phone, and the phones an admin lists on it** (`primary`, `merged`, `ported`): you
-  maintain them as long as you maintain the repo. A phone an admin adds later is yours at once.
+- **Phones with a main repo** give its maintainers edit access. A secondary repo alone gives
+  no such access. An approved device claim also lets you edit the phone.
+- **Phones without a main repo** give access to maintainers of the phone’s own forks and
+  repos with `primary`, `merged` or `ported` support.
 - **A phone you add yourself**: on your profile (Overview tab, My repos, Add a phone), with
   `repo-support OWNER/REPO <phone> --support claimed`, or with `repo-claim OWNER/REPO --device
   <phone>` for a repo you already maintain. You maintain it at once when nobody else does; when

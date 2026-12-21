@@ -484,10 +484,12 @@ Media (proof screenshots and clips; images 15 MB, videos 95 MB):
   media-list [--device SLUG] [--area A] [--history ID] [--feature ID] [--fork-id N] [--limit N]
   media-delete <id>         the uploader or an admin
 
-Devices (admin):
+Devices (maintainer or admin):
   device-set <slug> [--main-repo OWNER/REPO] [--gpu G] [--base oneios|other] [--ios-version V] [--image-url URL]
              [--image-credit T] [--image-license L] [--image-source-url URL]
-                            --main-repo (admin only; "" clears it): set the main repo for the phone
+                            --main-repo: switch to another repo linked to this phone.
+                            Maintain both repos, or be an admin. Only admins can clear it ("").
+                            --base and --image-* are admin only.
                             --gpu (a maintainer may set it too): the GPU when the
                             chip table gets it wrong, e.g. --gpu "Adreno 619"
 

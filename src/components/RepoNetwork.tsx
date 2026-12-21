@@ -11,7 +11,7 @@ import { GitBranch, GitFork, Package } from "lucide-react";
 import { Link, useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth";
-import { Button } from "@/components/ui/button";
+import { SetMainRepo } from "@/components/SetMainRepo";
 import { useAction } from "@/components/useAction";
 import { ForkDialog } from "@/components/ForkDialog";
 import { RepoPorting } from "@/components/PortingRecords";
@@ -20,7 +20,7 @@ import { isDependency, isUnclaimed } from "@/components/ClaimCallout";
 import { VerifiedBadge } from "@/components/StatusBadge";
 import { forkBranches, branchHref, forkHref } from "@/components/ReposTable";
 import { MODE_LABELS, familyName, supportPhrase, supportersOf } from "@/components/repoInfo";
-import { FORK_MODES, RELATION_LABELS, getLineage, setDeviceMainRepo, updateFork, type Device, type Fork, type ForkMode, type Lineage, type SupportedBy } from "@/lib/client";
+import { FORK_MODES, RELATION_LABELS, getLineage, updateFork, type Device, type Fork, type ForkMode, type Lineage, type SupportedBy } from "@/lib/client";
 import { UsesGroups } from "@/components/UsesGroups";
 import { cn } from "@/lib/utils";
 
@@ -80,14 +80,9 @@ function PhoneRepoRow({ node, device, editable }: { node: Node; device: Device; 
   const people = maintainerOf(f);
   const branches = f ? forkBranches(f) : [];
   const uses = (f?.based_on ?? []).filter((b) => b.relation === "uses" || (!node.parent && s.kind === "upstream"));
-  const kind = s.kind === "upstream" ? "Main repo" : s.kind === "standalone" ? "Standalone" : "Fork";
+  const kind = s.kind === "upstream" ? "Upstream" : s.kind === "standalone" ? "Standalone" : "Fork";
   const isMain = Boolean(s.is_main || (device.main_repo && key(device.main_repo) === key(s.repo)));
   const mode = s.mode || f?.mode || "native";
-  const [makeMain, settingMain] = useAction(async () => {
-    await setDeviceMainRepo(device.slug, s.repo);
-    toast.success(`${s.repo} set as main repo for ${device.name}`);
-    await router.invalidate();
-  });
   const [changeMode, savingMode] = useAction(async (nextMode: ForkMode) => {
     const fid = s.fork_id ?? f?.id;
     if (!fid) return;
@@ -130,11 +125,7 @@ function PhoneRepoRow({ node, device, editable }: { node: Node; device: Device; 
               ))}
             </select>
           ) : null}
-          {user?.is_admin && !isMain ? (
-            <Button type="button" variant="outline" size="xs" disabled={settingMain} onClick={() => void makeMain()}>
-              Set main
-            </Button>
-          ) : null}
+          {!isMain ? <SetMainRepo device={device} repo={s.repo} current={device.main_repo} /> : null}
           {f && isUnclaimed(f) && !isDependency(f) ? (
             <ThisIsMine repo={s.repo} device={device.slug} devices={[{ slug: device.slug, name: device.name }]} label="Claim" />
           ) : null}
@@ -313,7 +304,7 @@ export function RepoNetwork({ device, editable }: { device: Device; editable: bo
           {count ? (
             <span className="truncate text-xs text-muted-foreground">
               {roots.length === 1 ? "one family" : `${roots.length} families`}
-              {upstream ? `, ${upstream} main repo${upstream === 1 ? "" : "s"}` : ""}
+              {upstream ? `, ${upstream} upstream repo${upstream === 1 ? "" : "s"}` : ""}
             </span>
           ) : null}
         </div>

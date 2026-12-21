@@ -94,7 +94,7 @@ export interface DeviceDetail extends Device {
   posts: RedditPost[];
   /** Every repo that supports the device (repo_devices), main repo first. */
   supported_by: SupportedBy[];
-  /** Admin-selected main repo for this device (OWNER/REPO), or null. */
+  /** Selected main repo for this device (OWNER/REPO), or null. */
   main_repo: string | null;
   /** The newest image uploaded for the device. */
   latest_media: Media | null;

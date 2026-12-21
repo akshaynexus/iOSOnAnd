@@ -26,9 +26,8 @@ The full tables are in [Data model](/docs/data-model).
 
 Reads are public. A write needs a login (a session cookie, or a token or API key sent as
 `Authorization: Bearer`). A device's statuses, forks and uploads may be written by an admin or a
-**maintainer** of that device. You become a maintainer by claiming the device (an admin approves)
-or, faster, by claiming its repo: the GitHub owner of a repo is approved at once, anyone else
-proves push access with a one-line file. API keys narrow what a token may do with scopes; they
+**maintainer** of that device. You can maintain the phone’s main repo or get an approved device
+claim. API keys narrow what a token may do with scopes; they
 never add rights. Details: [Permissions](/docs/permissions), [Maintain a repo](/docs/maintain-a-repo),
 [API keys](/docs/api-keys).
 

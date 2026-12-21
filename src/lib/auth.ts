@@ -802,7 +802,7 @@ const SUPPORT_IN = `(${MAINTAINING_SUPPORT.map((s) => `'${s}'`).join(', ')})`;
  * (device_slug, uid) pairs: every device maintainer. One user per row; the
  * same pair may repeat.
  *   1. Approved explicit device claims (`claims.status = 'approved'`).
- *   2. Maintainers of the device's admin-selected main repo (`devices.main_fork_id`).
+ *   2. Maintainers of the device's main repo (`devices.main_fork_id`).
  *   3. When a device has no `main_fork_id` yet: maintainers of its own fork or
  *      admin-verified (`primary`/`merged`/`ported`) supporting repos.
  * Once a device has a `main_fork_id`, secondary/fork repo maintainers do NOT

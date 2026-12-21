@@ -18,7 +18,7 @@ export const MODE_LABELS: Record<string, string> = {
 };
 
 /**
- * Repos that support the device: admin-set main repo first, then upstream,
+ * Repos that support the device: selected main repo first, then upstream,
  * then the phone's own repos before repos ported in from elsewhere, then by
  * support level.
  */
@@ -53,7 +53,7 @@ export function supportersOf(d: Pick<Device, "supported_by" | "forks" | "repo_ki
   return rows;
 }
 
-/** The repo to show for a device: its admin-set main_repo, else its first supporter, or null. */
+/** The repo to show for a device: its main_repo, else its first supporter, or null. */
 export function mainRepoOf(d: Pick<Device, "supported_by" | "forks" | "repo_kind" | "main_repo"> & { slug?: string }): string | null {
   return d.main_repo || supportersOf(d)[0]?.repo || null;
 }

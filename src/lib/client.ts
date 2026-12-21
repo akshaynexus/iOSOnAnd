@@ -47,15 +47,16 @@ export type SupportLevel = "primary" | "merged" | "ported" | "claimed";
 export interface RepoSupport {
   device_slug: string;
   device_name?: string;
+  is_main?: boolean;
   support: SupportLevel | string;
   via: string | null;
   note: string;
 }
 
-/** A repo that supports a device (device.supported_by), upstream first. */
 export const FORK_MODES = ["native", "emulator", "emu-nativeboot"] as const;
 export type ForkMode = (typeof FORK_MODES)[number];
 
+/** A repo that supports a device (device.supported_by), main repo first. */
 export interface SupportedBy {
   fork_id?: number;
   repo: string;

@@ -131,7 +131,10 @@ GitHub, the agent puts it on the tracker.
 
 1. `login`, then `repo-add OWNER/REPO --device <slug>`, or `--new-device "<phone name>" --model
    <codename> --soc "<chip>"` when the tracker doesn't list the phone yet. The porter's GitHub login
-   owns the repo, so the claim is approved at once and they maintain the phone.
+   owns the repo, so the repo claim is approved at once. Check `whoami` for phone access.
+   If they maintain both the existing main repo and this replacement, they can
+   [switch the main repo](/docs/maintain-a-repo#change-the-main-repo) with
+   `device-set <slug> --main-repo OWNER/REPO`.
 2. `repo-lineage OWNER/REPO --base <base repo> --relation fork-of` records what it started from.
 3. The areas the plan starts on are set to `in-progress`, citing the repo.
 4. The first commit adds the `.gitignore` lines and an "iOSOnAnd tracker" section to the repo's
