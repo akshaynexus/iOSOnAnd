@@ -99,3 +99,53 @@ describe('migration 0028_merge_renamed_vios_fork', () => {
     }
   });
 });
+
+describe('migration 0029_remove_missing_vios_fork', () => {
+  const migration0029 = readFileSync(path.join(MIGRATIONS_DIR, '0029_remove_missing_vios_fork.sql'), 'utf8');
+
+  test('removes missing fork #797 and clears main_fork_id on vivo-v50-lite-5g', () => {
+    const db = new Database(':memory:');
+    try {
+      migrateUpTo(db, '0028_merge_renamed_vios_fork.sql');
+      db.run(`INSERT INTO users (id, display_name, token_hash, github_login) VALUES (53, 'hamza', 'hash-53', 'HelloGuyWhoSeesThis')`);
+      db.run(`INSERT INTO devices (slug, name) VALUES ('vivo-v50-lite-5g', 'vivo V50 Lite 5G')`);
+      db.run(`INSERT INTO forks (id, device_slug, repo, url, maintainer_user_id)
+              VALUES (797, 'vivo-v50-lite-5g', 'HelloGuyWhoSeesThis/viOS', 'https://github.com/HelloGuyWhoSeesThis/viOS', 53)`);
+      db.run(`UPDATE devices SET main_fork_id = 797 WHERE slug = 'vivo-v50-lite-5g'`);
+      db.run(`INSERT INTO repo_devices (fork_id, device_slug, support, note) VALUES (797, 'vivo-v50-lite-5g', 'claimed', '')`);
+      db.run(`INSERT INTO repo_maintainers (fork_id, user_id, since) VALUES (797, 53, '2026-12-04')`);
+      db.run(`INSERT INTO repo_claims (id, user_id, repo, fork_id, device_slug, method, status)
+              VALUES (2, 53, 'HelloGuyWhoSeesThis/viOS', 797, 'vivo-v50-lite-5g', 'owner', 'approved')`);
+      db.run(`INSERT INTO repo_lineage (repo, fork_id, base, relation) VALUES ('HelloGuyWhoSeesThis/viOS', 797, 'LittleStar-OuO/UniXNU-tb365fc', 'fork-of')`);
+
+      db.exec(migration0029);
+
+      expect(db.query('SELECT id FROM forks WHERE id = 797').get()).toBeNull();
+      expect(db.query("SELECT main_fork_id FROM devices WHERE slug = 'vivo-v50-lite-5g'").get()).toEqual({ main_fork_id: null });
+      expect(db.query('SELECT * FROM repo_devices WHERE fork_id = 797').all()).toEqual([]);
+      expect(db.query('SELECT * FROM repo_maintainers WHERE fork_id = 797').all()).toEqual([]);
+      expect(db.query('SELECT * FROM repo_lineage WHERE fork_id = 797').all()).toEqual([]);
+      expect(db.query('SELECT fork_id FROM repo_claims WHERE id = 2').get()).toEqual({ fork_id: null });
+      expect(db.query("SELECT COUNT(*) AS n FROM changelog WHERE summary LIKE '%#797%'").get()).toEqual({ n: 1 });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('is a strict no-op when fork #797 is a different repo', () => {
+    const db = new Database(':memory:');
+    try {
+      migrateUpTo(db, '0028_merge_renamed_vios_fork.sql');
+      db.run(`INSERT INTO devices (slug, name) VALUES ('vivo-v50-lite-5g', 'vivo V50 Lite 5G')`);
+      db.run(`INSERT INTO forks (id, device_slug, repo) VALUES (797, 'vivo-v50-lite-5g', 'someone/other-repo')`);
+      db.run(`UPDATE devices SET main_fork_id = 797 WHERE slug = 'vivo-v50-lite-5g'`);
+
+      db.exec(migration0029);
+
+      expect(db.query('SELECT id FROM forks WHERE id = 797').get()).toEqual({ id: 797 });
+      expect(db.query("SELECT main_fork_id FROM devices WHERE slug = 'vivo-v50-lite-5g'").get()).toEqual({ main_fork_id: 797 });
+    } finally {
+      db.close();
+    }
+  });
+});
