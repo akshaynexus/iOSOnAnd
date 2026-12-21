@@ -108,7 +108,13 @@ A repo has `kind` (`upstream`, `fork`, `standalone`), `verified`, `maintainer`, 
 devices it supports: `primary`, `merged`, `ported` or `claimed`, with `via`, the repo the work came
 from) and `based_on` (`fork-of`, `derived-from`, `ported-from`, `uses`), plus the family label
 `base_project`. Rows: `POST /api/forks/{id}/devices` and `POST /api/forks/{id}/lineage` (CLI
-`repo-support`, `repo-lineage`). The repo name is unique.
+`repo-support`, `repo-lineage`). The repo name is unique. To rename a repo in place, send
+`{"repo":"NEW_OWNER/REPO"}` to `PATCH /api/forks/{id}` (CLI `fork-set OLD/REPO --new-repo NEW/REPO`):
+only the repo’s GitHub owner (whose linked login owns the new name) or an admin may rename it
+(409 if the target name is already tracked). Renaming keeps the fork ID, `devices.main_fork_id`,
+maintainers, lineage and claims, and updates default GitHub URLs automatically. Re-claiming the
+same repo name on the same phone after a GitHub username change via `POST /api/repos/claim`
+also renames the existing fork in place.
 
 ## Repo claims
 

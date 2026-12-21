@@ -94,3 +94,11 @@ export async function queryFirst<T>(sql: string, params: unknown[] = []): Promis
 export async function exec(sql: string, params: unknown[] = []): Promise<void> {
   await getDb().prepare(sql).bind(...params).run();
 }
+
+/** Run multiple write statements atomically in a single D1 batch transaction. */
+export async function execBatch(queries: BatchQuery[]): Promise<void> {
+  if (!queries.length) return;
+  const db = getDb();
+  const stmts = queries.map((q) => (q.params?.length ? db.prepare(q.sql).bind(...q.params) : db.prepare(q.sql)));
+  await db.batch(stmts);
+}

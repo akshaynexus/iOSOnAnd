@@ -14,14 +14,32 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, NativeSelect } from "@/components/Field";
+import { useAuth } from "@/components/auth";
 import { useAction } from "@/components/useAction";
 import { MODE_LABELS } from "@/components/repoInfo";
-import { FORK_MODES, VERIFIED, addFork, updateFork, type Fork, type ForkMode, type Verified } from "@/lib/client";
+import { FORK_MODES, VERIFIED, addFork, updateFork, type Fork, type ForkInput, type ForkMode, type Verified } from "@/lib/client";
 
-/** Add a fork to a device, or edit one (`fork` given). Editors only. */
-export function ForkDialog({ deviceSlug, fork }: { deviceSlug: string; fork?: Fork }) {
+function isDefaultGithubUrl(url: string, repo: string): boolean {
+  const u = url.trim();
+  if (!u) return true;
+  const m = /^https?:\/\/(?:www\.)?github\.com\/([^?#]+?)(?:\/|\.git)?$/i.exec(u);
+  return !!m && m[1].toLowerCase() === repo.toLowerCase();
+}
+
+/** Add a fork to a device, or edit one (`fork` given). Editors and repo maintainers only. */
+export function ForkDialog({
+  deviceSlug,
+  fork,
+  onSaved,
+}: {
+  deviceSlug?: string | null;
+  fork?: Fork;
+  onSaved?: () => void | Promise<void>;
+}) {
   const router = useRouter();
+  const { user, isAdmin, canManageRepo, refresh } = useAuth();
   const editing = !!fork;
+  const canRename = editing && (isAdmin || (!!user?.github_login && canManageRepo(fork.repo)));
   const [open, setOpen] = useState(false);
   const [repo, setRepo] = useState(fork?.repo ?? "");
   const [branch, setBranch] = useState(fork?.branch ?? "");
@@ -30,20 +48,53 @@ export function ForkDialog({ deviceSlug, fork }: { deviceSlug: string; fork?: Fo
   const [verified, setVerified] = useState<Verified>(fork?.verified ?? "fork-claim");
   const [mode, setMode] = useState<ForkMode>((FORK_MODES.includes(fork?.mode as ForkMode) ? (fork?.mode as ForkMode) : "native"));
   const [notes, setNotes] = useState(fork?.notes ?? "");
-  const idp = fork ? `fork-${fork.id}` : `fork-new-${deviceSlug}`;
+  const idp = fork ? `fork-${fork.id}` : `fork-new-${deviceSlug ?? "none"}`;
+
+  function handleOpenChange(next: boolean) {
+    if (next && fork) {
+      setRepo(fork.repo);
+      setBranch(fork.branch ?? "");
+      setUrl(fork.url ?? "");
+      setBestResult(fork.best_result ?? "");
+      setVerified(fork.verified ?? "fork-claim");
+      setMode(FORK_MODES.includes(fork.mode as ForkMode) ? (fork.mode as ForkMode) : "native");
+      setNotes(fork.notes ?? "");
+    }
+    setOpen(next);
+  }
 
   const [save, saving] = useAction(async () => {
-    const fields = { branch, url: url.trim(), best_result: bestResult, verified, mode, notes };
     if (fork) {
-      await updateFork(fork.id, fields);
-      toast.success(`${fork.repo} saved`);
+      const trimmedRepo = repo.trim();
+      const repoChanged = canRename && trimmedRepo !== "" && trimmedRepo !== fork.repo;
+      const trimmedUrl = url.trim();
+      const autoUpdateUrl =
+        repoChanged &&
+        trimmedUrl.toLowerCase() === (fork.url ?? "").trim().toLowerCase() &&
+        isDefaultGithubUrl(fork.url ?? "", fork.repo);
+      const fields: ForkInput = {
+        ...(repoChanged ? { repo: trimmedRepo } : {}),
+        branch,
+        ...(autoUpdateUrl ? {} : { url: trimmedUrl }),
+        best_result: bestResult,
+        ...(isAdmin || verified !== fork.verified ? { verified } : {}),
+        mode,
+        notes,
+      };
+      const saved = await updateFork(fork.id, fields);
+      toast.success(repoChanged ? `${fork.repo} renamed to ${saved.fork.repo}` : `${saved.fork.repo} saved`);
+      if (repoChanged) await refresh();
     } else {
       const r = repo.trim();
       await addFork({
-        ...fields,
-        device_slug: deviceSlug,
+        device_slug: deviceSlug ?? null,
         repo: r,
-        url: fields.url || `https://github.com/${r}`,
+        branch,
+        url: url.trim() || `https://github.com/${r}`,
+        best_result: bestResult,
+        verified,
+        mode,
+        notes,
       });
       toast.success(`${r} added`);
       setRepo("");
@@ -55,6 +106,7 @@ export function ForkDialog({ deviceSlug, fork }: { deviceSlug: string; fork?: Fo
       setNotes("");
     }
     setOpen(false);
+    if (onSaved) await onSaved();
     await router.invalidate();
   });
 
@@ -65,27 +117,33 @@ export function ForkDialog({ deviceSlug, fork }: { deviceSlug: string; fork?: Fo
 
   return (
     <>
-    <PrimaryAction onClick={() => setOpen(true)} aria-label={editing ? `Edit ${fork.repo}` : undefined}>
+    <PrimaryAction onClick={() => handleOpenChange(true)} aria-label={editing ? `Edit ${fork.repo}` : undefined}>
       {editing ? "Edit" : "Add fork"}
     </PrimaryAction>
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{editing ? `Edit ${fork.repo}` : "Add fork"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4">
-          {editing ? null : (
-            <Field id={`${idp}-repo`} label="Repo" hint="owner/name on GitHub">
+          {!editing || canRename ? (
+            <Field
+              id={`${idp}-repo`}
+              label="Repo"
+              hint={editing ? "owner/name on GitHub (keeps links and main repo)" : "owner/name on GitHub"}
+            >
               <Input
                 id={`${idp}-repo`}
                 value={repo}
                 onChange={(e) => setRepo(e.target.value)}
                 placeholder="owner/OneiOS"
-                pattern="[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+"
+                pattern={editing ? undefined : "[A-Za-z0-9_.\\-]+/[A-Za-z0-9_.\\-]+"}
+                autoCapitalize="none"
+                spellCheck={false}
                 required
               />
             </Field>
-          )}
+          ) : null}
           <Field id={`${idp}-branch`} label="Branch">
             <Input
               id={`${idp}-branch`}

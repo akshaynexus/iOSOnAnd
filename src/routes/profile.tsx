@@ -28,6 +28,7 @@ import {
   type RepoClaim,
 } from "@/lib/client";
 import { ClaimNextStep, ClaimRepoDialog, TrackerSupportBox } from "@/components/RepoClaim";
+import { ForkDialog } from "@/components/ForkDialog";
 import { SetMainRepo } from "@/components/SetMainRepo";
 import { CopyButton, PrimaryAction } from "@/components/common";
 import { CodeLine, Panel, Steps, siteOrigin } from "@/components/ProfileParts";
@@ -674,9 +675,12 @@ function MyReposSection() {
             const selectId = `add-phone-${f.id}`;
             return (
               <li key={f.id} className="flex flex-col gap-3 px-4 py-3 text-sm">
-                <a href={`https://github.com/${f.repo}`} target="_blank" rel="noopener noreferrer" className="break-all font-medium underline-offset-4 hover:underline">
-                  {f.repo}
-                </a>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <a href={`https://github.com/${f.repo}`} target="_blank" rel="noopener noreferrer" className="break-all font-medium underline-offset-4 hover:underline">
+                    {f.repo}
+                  </a>
+                  <ForkDialog deviceSlug={f.device_slug} fork={f} onSaved={reload} />
+                </div>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground">
                   {listed.size
                     ? [...listed].map((slug) => {

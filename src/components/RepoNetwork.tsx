@@ -72,7 +72,7 @@ function maintainerOf(f: Fork | undefined) {
 }
 
 function PhoneRepoRow({ node, device, editable }: { node: Node; device: Device; editable: boolean }) {
-  const { user } = useAuth();
+  const { user, canManageRepo } = useAuth();
   const router = useRouter();
   const record = (device.porting ?? []).find((p) => p.repo && key(p.repo) === key(node.repo));
   const s = node.here!;
@@ -129,7 +129,7 @@ function PhoneRepoRow({ node, device, editable }: { node: Node; device: Device; 
           {f && isUnclaimed(f) && !isDependency(f) ? (
             <ThisIsMine repo={s.repo} device={device.slug} devices={[{ slug: device.slug, name: device.name }]} label="Claim" />
           ) : null}
-          {editable && f && f.device_slug === device.slug ? <ForkDialog deviceSlug={device.slug} fork={f} /> : null}
+          {f && (canManageRepo(f.repo) || (editable && f.device_slug === device.slug)) ? <ForkDialog deviceSlug={device.slug} fork={f} /> : null}
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">

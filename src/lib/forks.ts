@@ -52,6 +52,13 @@ export function normalizeRepo(raw: string): string | null {
   return validRepo(repo) ? repo : null;
 }
 
+/** True when `url` is empty or points to `repo`'s default GitHub page. */
+export function isDefaultGithubUrl(url: string, repo: string): boolean {
+  const u = String(url || '').trim();
+  if (!u) return true;
+  return /^https?:\/\/(www\.)?github\.com\//i.test(u) && normalizeRepo(u)?.toLowerCase() === repo.toLowerCase();
+}
+
 export function forkRepo(body: Record<string, any>): string {
   const raw = str(body, 'repo', 200);
   if (!raw) throw new HttpError(400, 'repo required', 'send {"repo":"OWNER/NAME"} plus optional device_slug/branch/url');

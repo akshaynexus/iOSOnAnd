@@ -414,7 +414,7 @@ Porting records (UniXNU's device records, as on unixnu.com/devices; no login):
   fork-add --repo OWNER/REPO [--device SLUG] [--branch B] [--fork-url URL]
            [--mode native|emulator|emu-nativeboot] [--best-result T] [--ported T] [--fork-only T] [--notes T]
   fork-sync --repo OWNER/REPO [--device SLUG] [--mode native|emulator|emu-nativeboot] --best-result TEXT
-  fork-set <OWNER/REPO|id> [--mode native|emulator|emu-nativeboot] [--kind upstream|fork|standalone]
+  fork-set <OWNER/REPO|id> [--new-repo OWNER/REPO] [--mode native|emulator|emu-nativeboot] [--kind upstream|fork|standalone]
            [--verified fork-claim|reproduced|merged] [--base-project P] [--branch B] [--best-result T] [--notes T]
   post-add --title TEXT --link URL [--published DATE] [--note TEXT] [--image-url URL]
                             admin or any maintainer
@@ -1357,11 +1357,14 @@ async function main() {
     }
     case "fork-set": {
       const target = positionals[0] || str(flags, "repo");
-      if (!target) throw usage("usage: fork-set <OWNER/REPO|id> [--mode native|emulator|emu-nativeboot] [--kind upstream|fork|standalone] [--verified fork-claim|reproduced|merged] [--base-project P] [--branch B] [--best-result T] [--notes T]");
+      if (!target) throw usage("usage: fork-set <OWNER/REPO|id> [--new-repo OWNER/REPO] [--mode native|emulator|emu-nativeboot] [--kind upstream|fork|standalone] [--verified fork-claim|reproduced|merged] [--base-project P] [--branch B] [--best-result T] [--notes T]");
       const id = /^\d+$/.test(target) ? target : String((await forkOf(target)).id);
-      const b = body(flags, { mode: "mode", kind: "kind", verified: "verified", base_project: "base-project", branch: "branch", url: "fork-url", best_result: "best-result", ported: "ported", fork_only: "fork-only", notes: "notes" });
+      const map = { repo: "new-repo", mode: "mode", kind: "kind", verified: "verified", base_project: "base-project", branch: "branch", url: "fork-url", best_result: "best-result", ported: "ported", fork_only: "fork-only", notes: "notes" };
+      const b = {};
+      for (const [k, fl] of Object.entries(map)) if (typeof flags[fl] === "string") b[k] = flags[fl];
+      if (!b.repo && positionals[0] && typeof flags.repo === "string") b.repo = flags.repo;
       if (b.mode && !FORK_MODES.includes(b.mode)) throw invalid(`--mode must be one of: ${FORK_MODES.join(" | ")}`);
-      if (!Object.keys(b).length) throw usage("fork-set: give at least one field, e.g. --mode emulator");
+      if (!Object.keys(b).length) throw usage("fork-set: give at least one field, e.g. --new-repo OWNER/REPO or --mode emulator");
       out(await api(`/api/forks/${id}`, { method: "PATCH", auth: true, body: b }));
       return;
     }

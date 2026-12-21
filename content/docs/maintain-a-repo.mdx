@@ -129,6 +129,23 @@ maintainers can edit the phone. Anyone who had access only through the previous 
 it. Approved device claims still apply. To unlink the main repo, first switch to another
 repo or ask an admin to clear the selection.
 
+## Rename a repo
+
+If you rename your GitHub account or repository, sign in with GitHub so the tracker picks up
+your new login, then update the existing entry instead of adding a second one. Open **Edit** on
+the repo from the phone’s **Repos** section or **Profile → My repos**, or run:
+
+```sh
+node cli.mjs fork-set OLD_OWNER/REPO --new-repo NEW_OWNER/REPO
+```
+
+Renaming updates the repo in place: its fork ID, main-repo selection, maintainers, lineage,
+uploads and claims follow automatically, and a default GitHub URL updates to match. Only the
+repo’s GitHub owner (whose linked login owns the new name) or an admin may rename a repo;
+collaborators cannot redirect someone else’s fork. If you renamed your GitHub username and run
+`repo-claim` or `repo-add` for the same repo name on the same phone, the tracker renames your
+existing fork in place instead of creating a duplicate.
+
 ## Several maintainers
 
 A repo can have several maintainers. Each can edit phones where it is the main repo. You
@@ -220,8 +237,9 @@ You may:
   port is not OneiOS-based (400 `area not applicable`);
 - update the phone's fields, such as `best_result` and `ios_version` (PATCH /api/devices/slug);
   its photo and `base` are admin-only;
-- update the repo (`fork-sync`, PATCH /api/forks/id): branch, URL, best result, ported,
-  fork-only, notes; `verified` stays `fork-claim` (only an admin sets `reproduced` or `merged`);
+- update or rename the repo (`fork-sync`, `fork-set`, PATCH /api/forks/id): repo name (owner or
+  admin), branch, URL, best result, ported, fork-only, notes; `verified` stays `fork-claim` (only
+  an admin sets `reproduced` or `merged`);
 - record what the repo is based on (`repo-lineage`) and that it supports another phone as
   `claimed` (`repo-support ... --support claimed`); `merged`, `ported` and `primary` are admin-only;
 - upload screenshots and clips for the phone (`media-upload`) and delete your own uploads;

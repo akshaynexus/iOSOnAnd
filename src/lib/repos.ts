@@ -25,11 +25,11 @@
 // claim for the fork's device (the user becomes its maintainer; its id is
 // kept in repo_claims.device_claim_id), and a changelog line.
 
-import { queryAll, queryFirst, exec } from '@/lib/db';
+import { queryAll, queryFirst, exec, type BatchQuery } from '@/lib/db';
 import { HttpError, MAINTAINERS_SQL, actorName, env, isAdmin, isMaintainer, nowIso, randomTokenString } from '@/lib/auth';
 import type { UserRow } from '@/lib/auth';
 import { appendChangelog } from '@/lib/changelog';
-import { findForkByRepo, isRepoMaintainer, loadForkRow, setSupport, syncOwnSupport, type ForkRow } from '@/lib/forks';
+import { FORK_SELECT, findForkByRepo, isDefaultGithubUrl, isRepoMaintainer, loadForkRow, setSupport, syncOwnSupport, type ForkRow } from '@/lib/forks';
 import { PROOF_PATH } from '@/lib/repoproof';
 
 export const CLAIM_TTL_MS = 24 * 3600 * 1000;
@@ -123,6 +123,176 @@ export function newNonce(): string {
 export function ownsRepo(user: UserRow, repo: string): boolean {
   const owner = repo.split('/')[0].toLowerCase();
   return !!user.github_login && user.github_login.toLowerCase() === owner;
+}
+
+/**
+ * Who may rename a fork to `nextRepo`:
+ *   - an admin, or
+ *   - a maintainer of the fork whose linked GitHub login owns `nextRepo` and
+ *     who owns the current fork (either their login still owns `fork.repo` or
+ *     they hold an approved 'owner' claim on it, covering a GitHub account rename).
+ * Collaborators and device editors cannot redirect someone else's fork.
+ */
+export async function assertCanRenameFork(user: UserRow, fork: ForkRow, nextRepo: string): Promise<void> {
+  if (isAdmin(user)) return;
+  if (!user.github_login) {
+    throw new HttpError(
+      403,
+      'link your GitHub account first',
+      `renaming ${fork.repo} requires an admin or a linked GitHub account that owns ${nextRepo}`,
+    );
+  }
+  if (!ownsRepo(user, nextRepo)) {
+    throw new HttpError(
+      403,
+      'not the repo owner',
+      `your linked GitHub account (@${user.github_login}) must own ${nextRepo} to rename ${fork.repo} to it`,
+    );
+  }
+  if (!(await isRepoMaintainer(user.id, fork.id))) {
+    throw new HttpError(403, 'not the repo owner', `only an admin or the owner of ${fork.repo} can rename it`);
+  }
+  if (ownsRepo(user, fork.repo)) return;
+  const ownerClaim = await queryFirst(
+    "SELECT 1 AS ok FROM repo_claims WHERE fork_id = ? AND user_id = ? AND method = 'owner' AND status = 'approved' LIMIT 1",
+    [fork.id, user.id],
+  );
+  if (!ownerClaim) {
+    throw new HttpError(403, 'not the repo owner', `only an admin or the GitHub owner who claimed ${fork.repo} can rename it`);
+  }
+}
+
+/** Reject a rename when another fork already uses `nextRepo` (case-insensitive). */
+export async function assertRepoAvailableForRename(fork: ForkRow, nextRepo: string): Promise<void> {
+  const taken = await findForkByRepo(nextRepo);
+  if (taken && taken.id !== fork.id) {
+    throw new HttpError(
+      409,
+      'repo already tracked',
+      `${taken.repo} is already fork #${taken.id}; update or remove that duplicate instead of renaming into it`,
+    );
+  }
+}
+
+/**
+ * Statements to rename `fork` to `nextRepo` in place inside one D1 batch,
+ * keeping `fork.id`, `devices.main_fork_id`, maintainers, support links,
+ * media, both sides of lineage, repo claims, device-claim notes and porting
+ * records in step.
+ */
+export function renameForkQueries(
+  fork: ForkRow,
+  nextRepo: string,
+  opts?: { sets?: string[]; vals?: unknown[]; autoUrl?: boolean; now?: string },
+): BatchQuery[] {
+  const sets = opts?.sets ? [...opts.sets] : [];
+  const vals = opts?.vals ? [...opts.vals] : [];
+  const now = opts?.now ?? nowIso();
+  sets.push('repo = ?');
+  vals.push(nextRepo);
+  if (opts?.autoUrl !== false && isDefaultGithubUrl(fork.url, fork.repo)) {
+    sets.push('url = ?');
+    vals.push(`https://github.com/${nextRepo}`);
+  }
+  sets.push('updated = ?');
+  vals.push(now, fork.id);
+  const oldPrefix = `maintainer of ${fork.repo} (`;
+  const newPrefix = `maintainer of ${nextRepo} (`;
+  return [
+    { sql: `UPDATE forks SET ${sets.join(', ')} WHERE id = ?`, params: vals },
+    // Lineage: drop any self-loop or colliding untracked row before rewriting both sides.
+    { sql: 'DELETE FROM repo_lineage WHERE fork_id = ? AND base = ? COLLATE NOCASE', params: [fork.id, nextRepo] },
+    {
+      sql: `DELETE FROM repo_lineage
+             WHERE (fork_id IS NULL OR fork_id != ?)
+               AND repo = ? COLLATE NOCASE
+               AND EXISTS (
+                 SELECT 1 FROM repo_lineage cur
+                  WHERE cur.fork_id = ?
+                    AND cur.base = repo_lineage.base COLLATE NOCASE
+                    AND cur.relation = repo_lineage.relation
+               )`,
+      params: [fork.id, nextRepo, fork.id],
+    },
+    { sql: 'UPDATE repo_lineage SET repo = ? WHERE fork_id = ?', params: [nextRepo, fork.id] },
+    {
+      sql: `DELETE FROM repo_lineage
+             WHERE base = ? COLLATE NOCASE
+               AND (base_fork_id IS NULL OR base_fork_id != ?)
+               AND EXISTS (
+                 SELECT 1 FROM repo_lineage cur
+                  WHERE cur.base_fork_id = ?
+                    AND cur.repo = repo_lineage.repo COLLATE NOCASE
+                    AND cur.relation = repo_lineage.relation
+               )`,
+      params: [nextRepo, fork.id, fork.id],
+    },
+    {
+      sql: 'UPDATE repo_lineage SET base = ?, base_fork_id = ?, base_exists = 1 WHERE base_fork_id = ? OR (base_fork_id IS NULL AND base = ? COLLATE NOCASE)',
+      params: [nextRepo, fork.id, fork.id, fork.repo],
+    },
+    {
+      sql: 'UPDATE OR IGNORE repo_lineage SET fork_id = ?, repo = ? WHERE repo = ? COLLATE NOCASE AND fork_id IS NULL',
+      params: [fork.id, nextRepo, nextRepo],
+    },
+    {
+      sql: 'UPDATE OR IGNORE repo_lineage SET base_fork_id = ?, base = ?, base_exists = 1 WHERE base = ? COLLATE NOCASE AND base_fork_id IS NULL',
+      params: [fork.id, nextRepo, nextRepo],
+    },
+    { sql: 'DELETE FROM lineage_repos WHERE repo = ? COLLATE NOCASE', params: [nextRepo] },
+    // Repo claims and device-claim notes that reference the old repo name.
+    {
+      sql: `DELETE FROM repo_claims
+             WHERE status = 'pending'
+               AND fork_id IS NULL
+               AND repo = ? COLLATE NOCASE
+               AND user_id IN (SELECT user_id FROM repo_claims WHERE fork_id = ? AND status = 'pending')`,
+      params: [nextRepo, fork.id],
+    },
+    { sql: 'UPDATE repo_claims SET repo = ? WHERE fork_id = ?', params: [nextRepo, fork.id] },
+    { sql: 'UPDATE claims SET note = ? WHERE note = ?', params: [supportedPhoneNote(nextRepo), supportedPhoneNote(fork.repo)] },
+    {
+      sql: `UPDATE claims SET note = REPLACE(note, ?, ?)
+             WHERE id IN (SELECT device_claim_id FROM repo_claims WHERE fork_id = ? AND device_claim_id IS NOT NULL)
+               AND INSTR(note, ?) = 1`,
+      params: [oldPrefix, newPrefix, fork.id, oldPrefix],
+    },
+    { sql: 'UPDATE porting_records SET repo = ? WHERE repo = ? COLLATE NOCASE', params: [nextRepo, fork.repo] },
+  ];
+}
+
+/**
+ * When an owner claims `NEW_OWNER/REPO` and that name is not tracked yet, check
+ * whether they already own and maintain a single fork with the same repo name
+ * under a previous GitHub username (scoped to `device` when given). Narrowly
+ * guarded so genuinely separate repos are never conflated.
+ */
+export async function findRenamedOwnerFork(user: UserRow, repo: string, device: string | null): Promise<ForkRow | null> {
+  if (!ownsRepo(user, repo)) return null;
+  const slash = repo.indexOf('/');
+  if (slash < 1) return null;
+  const newOwner = repo.slice(0, slash).toLowerCase();
+  const repoName = repo.slice(slash + 1).toLowerCase();
+  const rows = device
+    ? await queryAll<ForkRow>(
+        `${FORK_SELECT}
+         WHERE f.id IN (SELECT fork_id FROM repo_maintainers WHERE user_id = ?)
+           AND f.id IN (SELECT fork_id FROM repo_claims WHERE user_id = ? AND method = 'owner' AND status = 'approved' AND fork_id IS NOT NULL)
+           AND (f.device_slug = ? OR EXISTS (SELECT 1 FROM repo_devices rd WHERE rd.fork_id = f.id AND rd.device_slug = ?))`,
+        [user.id, user.id, device, device],
+      )
+    : await queryAll<ForkRow>(
+        `${FORK_SELECT}
+         WHERE f.id IN (SELECT fork_id FROM repo_maintainers WHERE user_id = ?)
+           AND f.id IN (SELECT fork_id FROM repo_claims WHERE user_id = ? AND method = 'owner' AND status = 'approved' AND fork_id IS NOT NULL)`,
+        [user.id, user.id],
+      );
+  const matches = rows.filter((f) => {
+    const i = f.repo.indexOf('/');
+    if (i < 1) return false;
+    return f.repo.slice(0, i).toLowerCase() !== newOwner && f.repo.slice(i + 1).toLowerCase() === repoName;
+  });
+  return matches.length === 1 ? matches[0] : null;
 }
 
 /** A GitHub owner's account type, or null when there is no such owner. */

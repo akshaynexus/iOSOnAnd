@@ -6,10 +6,11 @@
 // rows without the fork).
 
 import { createFileRoute } from '@tanstack/react-router';
-import { exec } from '@/lib/db';
+import { exec, execBatch } from '@/lib/db';
 import { HttpError, actorName, isAdmin, json, nowIso, readJson, requireAdmin, requireDeviceEditor, requireUser, str } from '@/lib/auth';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
-import { FORK_TEXT, canEditFork, forkDevice, forkKind, forkMode, forkText, forkVerified, forkView, loadForkRow, syncOwnSupport } from '@/lib/forks';
+import { FORK_TEXT, canEditFork, forkDevice, forkKind, forkMode, forkText, forkVerified, forkView, loadForkRow, normalizeRepo, syncOwnSupport } from '@/lib/forks';
+import { assertCanRenameFork, assertRepoAvailableForRename, renameForkQueries } from '@/lib/repos';
 import { appendChangelog } from '@/lib/changelog';
 
 async function handleGet({ params }: ApiCtx): Promise<Response> {
@@ -23,6 +24,22 @@ async function handlePatch({ request, params }: ApiCtx): Promise<Response> {
   const body = await readJson(request);
   const sets: string[] = [];
   const vals: unknown[] = [];
+  let renamingTo: string | null = null;
+  if (body.repo !== undefined) {
+    if (typeof body.repo !== 'string') {
+      throw new HttpError(400, 'bad repo', 'repo must look like OWNER/NAME (GitHub), e.g. "YMGPwcca/OneiOS"');
+    }
+    const raw = str(body, 'repo', 200);
+    const nextRepo = raw ? normalizeRepo(raw) : null;
+    if (!nextRepo) {
+      throw new HttpError(400, 'bad repo', 'repo must look like OWNER/NAME (GitHub), e.g. "YMGPwcca/OneiOS"');
+    }
+    if (nextRepo !== fork.repo) {
+      await assertCanRenameFork(user, fork, nextRepo);
+      await assertRepoAvailableForRename(fork, nextRepo);
+      renamingTo = nextRepo;
+    }
+  }
   const nextDevice = forkDevice(body);
   if (nextDevice !== undefined && nextDevice !== fork.device_slug) {
     await requireDeviceEditor(request, nextDevice);
@@ -51,15 +68,20 @@ async function handlePatch({ request, params }: ApiCtx): Promise<Response> {
     sets.push('base_project = ?');
     vals.push(str(body, 'base_project', 64));
   }
-  if (!sets.length) {
-    throw new HttpError(400, 'nothing to update', `send any of: device_slug, verified, kind, mode, base_project, ${Object.keys(FORK_TEXT).join(', ')}`);
+  if (!sets.length && !renamingTo) {
+    throw new HttpError(400, 'nothing to update', `send any of: repo, device_slug, verified, kind, mode, base_project, ${Object.keys(FORK_TEXT).join(', ')}`);
   }
-  sets.push('updated = ?');
-  vals.push(nowIso(), fork.id);
-  await exec(`UPDATE forks SET ${sets.join(', ')} WHERE id = ?`, vals);
+  const now = nowIso();
+  if (renamingTo) {
+    await execBatch(renameForkQueries(fork, renamingTo, { sets, vals, autoUrl: body.url === undefined, now }));
+  } else {
+    sets.push('updated = ?');
+    vals.push(now, fork.id);
+    await exec(`UPDATE forks SET ${sets.join(', ')} WHERE id = ?`, vals);
+  }
   const row = await loadForkRow(params.id);
   await syncOwnSupport(row, fork.device_slug);
-  await appendChangelog(actorName(user), `fork ${row.repo} updated`);
+  await appendChangelog(actorName(user), renamingTo ? `fork ${fork.repo} renamed to ${row.repo}` : `fork ${row.repo} updated`);
   return json({ fork: await forkView(row) });
 }
 

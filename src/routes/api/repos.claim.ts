@@ -22,7 +22,7 @@
 // src/lib/repos.ts holds the flow; CLI repo-claim and repo-add.
 
 import { createFileRoute } from '@tanstack/react-router';
-import { queryFirst } from '@/lib/db';
+import { execBatch, queryFirst } from '@/lib/db';
 import { HttpError, actorName, expiresIso, json, nowIso, readJson, requireUser, str } from '@/lib/auth';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { findForkByRepo, forkText, forkView, isRepoMaintainer, linkLineage, loadForkRow, normalizeRepo, setSupport, syncOwnSupport } from '@/lib/forks';
@@ -31,12 +31,15 @@ import {
   REPO_CLAIM_SELECT,
   approveRepoClaim,
   expireStaleClaims,
+  findRenamedOwnerFork,
   loadRepoClaim,
   mapRepoClaim,
   claimPath,
   createPhoneForClaim,
   grantSupportedPhone,
   newNonce,
+  ownsRepo,
+  renameForkQueries,
   type RepoClaimRow,
 } from '@/lib/repos';
 import { appendChangelog } from '@/lib/changelog';
@@ -60,6 +63,16 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
   // claimer's own (approved at once); createPhoneForClaim refuses anyone else.
   if (body.new_device && !device) {
     device = await createPhoneForClaim(user, repo, body.new_device);
+  }
+  // If the owner renamed their GitHub account and re-claims the same repo name
+  // on the same phone, rename their existing fork in place instead of creating a duplicate.
+  if (!fork && ownsRepo(user, repo)) {
+    const renamedFrom = await findRenamedOwnerFork(user, repo, device);
+    if (renamedFrom) {
+      await execBatch(renameForkQueries(renamedFrom, repo, { autoUrl: true, now: nowIso() }));
+      await appendChangelog(actorName(user), `fork ${renamedFrom.repo} renamed to ${repo} (repo claim)`);
+      fork = await loadForkRow(renamedFrom.id);
+    }
   }
   if (fork && (await isRepoMaintainer(user.id, fork.id))) {
     const last = await queryFirst<RepoClaimRow>(
