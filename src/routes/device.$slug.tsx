@@ -14,6 +14,7 @@ import { ClaimThisPhone } from "@/components/ClaimCallout";
 import { DeviceUpdates } from "@/components/DeviceUpdates";
 import { NotableFeatures } from "@/components/NotableFeatures";
 import { GpuAccelSection } from "@/components/GpuAccel";
+import { AppleServicesSection } from "@/components/AppleServices";
 import { RepoNetwork } from "@/components/RepoNetwork";
 import { MediaGallery, UploadButton } from "@/components/Media";
 import { RecentReports } from "@/components/Reports";
@@ -301,6 +302,8 @@ function DevicePage() {
       </section>
 
       <GpuAccelSection device={device} editable={editable} />
+
+      <AppleServicesSection device={device} editable={editable} />
 
       <NotableFeatures deviceSlug={device.slug} features={device.features ?? []} editable={editable} />
 

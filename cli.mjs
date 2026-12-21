@@ -38,7 +38,7 @@ const WRITE_COMMANDS = new Set([
   "status-set", "device-add", "device-set", "fork-add", "fork-sync", "fork-set", "post-add",
   "claim-add", "claim-approve", "claim-reject", "reddit-fetch", "post-set",
   "repo-claim", "repo-add", "repo-support", "repo-lineage", "media-upload", "update", "repo-maintainer-add", "repo-maintainer-remove",
-  "feature-add", "feature-set", "feature-remove", "media-link", "gpu-set", "gpu-issue-add", "gpu-issue-set", "gpu-issue-remove", "porting-apply",
+  "feature-add", "feature-set", "feature-remove", "media-link", "gpu-set", "gpu-issue-add", "gpu-issue-set", "gpu-issue-remove", "apple-set", "apple-remove", "porting-apply",
 ]);
 let TOKEN_FLAG = null;
 
@@ -395,6 +395,14 @@ Writes (login required; on 403 or 409 the server's error and hint are printed):
   gpu-issues [<device>] [--kind K] [--state S] [--q words]
                             known GPU issues on every phone (or one): who hit the same
                             symptom, the cause and the fix (no login)
+  apple-get <device>        Apple services & Apple ID auth/verification record for a phone
+  apple-set <device> --auth A [--signed-out "App Store, Weather"] [--signed-in "..."]
+            [--limitations T] [--detail T] [--source REF] [--version V]
+                            record Apple services support and auth method. A is on-device
+                            (fully on phone), one-off-script (one-time token/script import),
+                            mac-required (needs a Mac), server-helper (external relay),
+                            signed-out-only (browsing only, no Apple ID auth), none, other, unknown
+  apple-remove <device>     remove a phone's Apple services record
 
 Porting records (UniXNU's device records, as on unixnu.com/devices; no login):
   porting <device> | --repo R | --codename C | --component Adreno740 | --area gpu --status device-verified
@@ -759,6 +767,7 @@ function gpuIssueBody(flags) {
   return b;
 }
 const GPU_METHODS = ["native-metal", "metal-vulkan", "metal-gl", "gles", "virtio-gpu", "cpu", "other", "unknown"];
+const APPLE_AUTH_METHODS = ["on-device", "one-off-script", "mac-required", "server-helper", "signed-out-only", "none", "other", "unknown"];
 
 function fpsText(a) {
   if (a.fps_low == null && a.fps_high == null) return "";
@@ -794,6 +803,16 @@ function referenceOf(d, extra = {}) {
           fps_note: d.gpu_accel.fps_note,
           repos: d.gpu_accel.repos,
           source: d.gpu_accel.source,
+        }
+      : null,
+    // How Apple services and Apple ID auth/verification work, when recorded (apple-set).
+    apple_services: d.apple_services
+      ? {
+          auth_method: d.apple_services.auth_method,
+          signed_out: d.apple_services.signed_out,
+          signed_in: d.apple_services.signed_in,
+          limitations: d.apple_services.limitations,
+          source: d.apple_services.source,
         }
       : null,
     // What the GPU does on this phone: GPU compositing, Metal, OpenGL ES (state, detail, source).
@@ -1312,6 +1331,37 @@ async function main() {
       if (!Object.keys(b).length) throw usage("gpu-set: give at least --method (and --stack, --fps, --fps-note, --repos, --detail, --source)");
       if (!b.source && !str(flags, "source")) info("warning: no --source. Cite the log, commit or video the method and frame rate come from.");
       out(await api(`/api/devices/${encodeURIComponent(device)}/gpu`, { method: "PUT", auth: true, body: b }));
+      return;
+    }
+    case "apple-get": {
+      const device = positionals[0] || str(flags, "device");
+      if (!device) throw usage("usage: apple-get <device>");
+      out(await api(`/api/devices/${encodeURIComponent(device)}/apple-services`));
+      return;
+    }
+    case "apple-set": {
+      const device = positionals[0];
+      if (!device) {
+        throw usage('usage: apple-set <device> --auth on-device|one-off-script|mac-required|server-helper|signed-out-only|none|other|unknown [--signed-out "App Store browsing, Weather"] [--signed-in "..."] [--limitations T] [--detail T] [--source REF] [--version V]');
+      }
+      const auth = str(flags, "auth") || str(flags, "auth-method");
+      if (auth && !APPLE_AUTH_METHODS.includes(auth)) throw invalid(`--auth must be one of: ${APPLE_AUTH_METHODS.join(", ")}`);
+      const b = {};
+      if (auth) b.auth_method = auth;
+      for (const [k, fl] of [["limitations", "limitations"], ["detail", "detail"], ["source", "source"], ["os_version", "version"]]) {
+        if (typeof flags[fl] === "string") b[k] = flags[fl];
+      }
+      if (typeof flags["signed-out"] === "string") b.signed_out = flags["signed-out"].split(",").map((s) => s.trim()).filter(Boolean);
+      if (typeof flags["signed-in"] === "string") b.signed_in = flags["signed-in"].split(",").map((s) => s.trim()).filter(Boolean);
+      if (!Object.keys(b).length) throw usage("apple-set: give at least --auth (and --signed-out, --signed-in, --limitations, --detail, --source)");
+      if (!b.source && !str(flags, "source")) info("warning: no --source. Cite the log, commit or doc showing Apple services behavior.");
+      out(await api(`/api/devices/${encodeURIComponent(device)}/apple-services`, { method: "PUT", auth: true, body: b }));
+      return;
+    }
+    case "apple-remove": {
+      const device = positionals[0] || str(flags, "device");
+      if (!device) throw usage("usage: apple-remove <device>");
+      out(await api(`/api/devices/${encodeURIComponent(device)}/apple-services`, { method: "DELETE", auth: true }));
       return;
     }
     case "feature-remove": {

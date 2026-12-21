@@ -14,6 +14,7 @@ import {
   type GpuAccelRow,
   type GpuIssue,
 } from '@/lib/gpuAccel';
+import { APPLE_SERVICES_COLS, mapAppleServices, type AppleServices, type AppleServicesRow } from '@/lib/appleServices';
 import { PORTING_ORDER, summaryOf, type PortingRecordSummary, type PortingRow } from '@/lib/porting';
 import { FEATURE_COLS, type DeviceFeature } from '@/lib/features';
 import { D1_CHUNK, chunkQueries, queryBatch, type BatchQuery } from '@/lib/db';
@@ -110,6 +111,7 @@ export interface DeviceDetail extends Device {
   gpu_driver: string;
   gpu_accel: GpuAccel | null;
   gpu_issues: GpuIssue[];
+  apple_services: AppleServices | null;
   porting: PortingRecordSummary[];
 }
 
@@ -193,6 +195,7 @@ export async function withDetails(devices: Device[], withPosts = false, opts?: {
     ),
   );
   const rAccel = slice(bySlugQ(`SELECT ${GPU_ACCEL_COLS} FROM gpu_accel`, `SELECT ${GPU_ACCEL_COLS} FROM gpu_accel WHERE device_slug`, ''));
+  const rApple = slice(bySlugQ(`SELECT ${APPLE_SERVICES_COLS} FROM apple_services`, `SELECT ${APPLE_SERVICES_COLS} FROM apple_services WHERE device_slug`, ''));
   const rPorting = slice(
     bySlugQ(
       `SELECT * FROM porting_records WHERE device_slug IS NOT NULL ${PORTING_ORDER}`,
@@ -228,6 +231,7 @@ export async function withDetails(devices: Device[], withPosts = false, opts?: {
   const maintainerRows = read<{ device_slug: string; user_id: number; display_name: string | null; github_login: string | null }>(rMaintainers);
   const featureRows = read<DeviceFeature>(rFeatures);
   const accelRows = read<GpuAccelRow>(rAccel);
+  const appleRows = read<AppleServicesRow>(rApple);
   const portingRows = read<PortingRow>(rPorting);
   const issueRows = read<Omit<GpuIssue, 'kind_label'>>(rIssues);
 
@@ -290,6 +294,8 @@ export async function withDetails(devices: Device[], withPosts = false, opts?: {
 
   const accel = new Map<string, GpuAccel>();
   for (const r of accelRows) accel.set(r.device_slug, mapGpuAccel(r));
+  const apple = new Map<string, AppleServices>();
+  for (const r of appleRows) apple.set(r.device_slug, mapAppleServices(r));
 
   const porting = new Map<string, PortingRecordSummary[]>();
   for (const r of portingRows) {
@@ -355,6 +361,8 @@ export async function withDetails(devices: Device[], withPosts = false, opts?: {
       // How the acceleration works and how fast (migration 0018), or null.
       gpu_accel: accel.get(d.slug) ?? null,
       gpu_issues: issues.get(d.slug) ?? [],
+      // How Apple services and Apple ID auth/verification work (migration 0030), or null.
+      apple_services: apple.get(d.slug) ?? null,
       // Porting records of its repos from a porting framework (UniXNU), best-verified first.
       porting: porting.get(d.slug) ?? [],
       latest_media: media.get(d.slug)?.latest ?? null,

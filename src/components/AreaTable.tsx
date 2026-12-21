@@ -75,7 +75,7 @@ function AreaEditForm({
           ))}
         </NativeSelect>
       </Field>
-      <Field id={`${idp}-detail`} label="Detail">
+      <Field id={`${idp}-detail`} label="Detail" hint={area.notes || undefined}>
         <Textarea id={`${idp}-detail`} value={detail} onChange={(e) => setDetail(e.target.value)} rows={3} />
       </Field>
       <Field id={`${idp}-source`} label="Source">

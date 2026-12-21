@@ -199,6 +199,31 @@ export interface GpuAccel {
   updated: string;
 }
 
+export type AppleAuthMethod =
+  | "on-device"
+  | "one-off-script"
+  | "mac-required"
+  | "server-helper"
+  | "signed-out-only"
+  | "none"
+  | "other"
+  | "unknown";
+
+/** How Apple services and Apple ID auth/verification work (GET /api/devices/:slug/apple-services). */
+export interface AppleServices {
+  device_slug: string;
+  auth_method: AppleAuthMethod;
+  auth_method_label: string;
+  signed_out: string[];
+  signed_in: string[];
+  limitations: string;
+  detail: string;
+  source: string;
+  os_version: string;
+  who: string;
+  updated: string;
+}
+
 /** The system a status is about: ios covers iOS and iPadOS. */
 export type Os = "ios" | "macos" | "tvos";
 export const OS_LABELS: Record<Os, string> = { ios: "iOS", macos: "macOS", tvos: "tvOS" };
@@ -303,6 +328,8 @@ export interface DeviceRow {
   gpu_accel?: GpuAccel | null;
   /** Known GPU issues, open first. */
   gpu_issues?: GpuIssue[];
+  /** How Apple services and Apple ID auth/verification work; null when nobody recorded it. */
+  apple_services?: AppleServices | null;
   /** Porting records of its repos (UniXNU's device records), best-verified first. */
   porting?: PortingRecordSummary[];
   /** Page views (GET /api/devices/:slug only). */
@@ -818,6 +845,25 @@ export type GpuAccelInput = Partial<Pick<GpuAccel, "method" | "stack" | "fps_not
 
 export function setGpuAccel(slug: string, input: GpuAccelInput, opts?: CallOptions): Promise<{ accel: GpuAccel }> {
   return req(`/api/devices/${encodeURIComponent(slug)}/gpu`, { method: "PUT", body: JSON.stringify(input) }, opts);
+}
+
+export type AppleServicesInput = Partial<
+  Pick<AppleServices, "auth_method" | "limitations" | "detail" | "source" | "os_version">
+> & {
+  signed_out?: string[] | string;
+  signed_in?: string[] | string;
+};
+
+export function setAppleServices(
+  slug: string,
+  input: AppleServicesInput,
+  opts?: CallOptions,
+): Promise<{ apple_services: AppleServices }> {
+  return req(`/api/devices/${encodeURIComponent(slug)}/apple-services`, { method: "PUT", body: JSON.stringify(input) }, opts);
+}
+
+export function deleteAppleServices(slug: string, opts?: CallOptions): Promise<{ ok: true }> {
+  return req(`/api/devices/${encodeURIComponent(slug)}/apple-services`, { method: "DELETE" }, opts);
 }
 
 export function addFeature(slug: string, input: FeatureInput & { name: string }, opts?: CallOptions): Promise<{ feature: DeviceFeature }> {

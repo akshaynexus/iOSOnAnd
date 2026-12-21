@@ -22,6 +22,7 @@ export const CATEGORIES: Category[] = [
   { id: "media", name: "Audio and media", slugs: ["audio", "camera", "video-encode"] },
   { id: "connectivity", name: "Connectivity", slugs: ["wifi", "bluetooth", "modem", "mobile-data", "hotspot", "calls", "sms"] },
   { id: "power", name: "Power and thermal", slugs: ["battery", "thermal"] },
+  { id: "apple-services", name: "Apple services", slugs: ["apple-services", "apple-account"] },
   { id: "security", name: "Security and apps", slugs: ["passcode", "face-id", "wallet"] },
 ];
 

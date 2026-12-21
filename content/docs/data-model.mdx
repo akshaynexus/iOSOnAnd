@@ -46,7 +46,7 @@ Every device response also carries, computed:
 
 ## areas
 
-The checklist: 28 areas, the same for every device (`metal` and `gles`, Metal and OpenGL ES acceleration, from migration 0013; `mobile-data` and `hotspot`, cellular data and Personal Hotspot, from migration 0016). `src/lib/areas.ts` groups them into
+The checklist: 30 areas, the same for every device (`metal` and `gles`, Metal and OpenGL ES acceleration, from migration 0013; `mobile-data` and `hotspot`, cellular data and Personal Hotspot, from migration 0016; `apple-services` and `apple-account`, signed-out Apple services vs signed-in Apple Account & App Store downloads, from migration 0030). `src/lib/areas.ts` groups them into
 categories for the Compatibility tab and the device page.
 
 | Category | Area slugs |
@@ -57,6 +57,7 @@ categories for the Compatibility tab and the device page.
 | Audio and media | `audio`, `camera`, `video-encode` |
 | Connectivity | `wifi`, `bluetooth`, `modem`, `mobile-data`, `hotspot`, `calls`, `sms` |
 | Power and thermal | `battery`, `thermal` |
+| Apple services | `apple-services`, `apple-account` |
 | Security and apps | `passcode`, `face-id`, `wallet` |
 
 `scope` is `all`, `oneios` or `extra`. `return-to-oneui`, `ipc` and `kernel-mem` are `oneios`: they describe
@@ -67,6 +68,28 @@ For a device whose `base` is not `oneios` they are **not applicable**: a write i
 `extra` is for an area outside the iOS checklist: writable on every phone, not counted in its
 "N of M areas work". (Migration 0011 added a `macos` area of this kind; 0012 replaced it with
 statuses per system, below.)
+
+## apple_services
+
+One row per phone (migration 0030) describing how Apple services and Apple Account (Apple ID)
+auth/verification work on that port, what works signed out vs signed in, and the limitations.
+Written by a maintainer of the phone or an admin (`PUT /api/devices/{slug}/apple-services`,
+CLI `apple-set`).
+
+| Field | Meaning |
+|---|---|
+| `auth_method` | `on-device` (Apple ID auth/verification runs fully on the phone), `one-off-script` (needs a one-time script or token import), `mac-required` (requires a Mac for auth/verification), `server-helper` (relies on an external auth/Anisette server), `signed-out-only` (only unauthenticated browsing works, no Apple ID sign-in), `none`, `other`, `unknown` |
+| `signed_out` | services that work signed out (e.g. `App Store browsing`, `Weather`, `Apple Music browsing`) |
+| `signed_in` | services that work signed in with an Apple Account (e.g. `Apple Account sign-in`, `App Store downloads`, `Apple Music playback`, `iCloud`) |
+| `limitations` | plain-language summary of what does not work yet (for example, signed-out browsing works while downloads and playback do not) |
+| `detail`, `source`, `os_version` | technical notes and public evidence |
+
+```sh
+node cli.mjs apple-set s24-ultra --auth signed-out-only \
+  --signed-out "App Store browsing, Weather, Apple Music browsing" \
+  --limitations "Apple Account sign-in, App Store downloads, and Apple Music playback do not work yet" \
+  --source "https://github.com/akshaynexus/OneiOS"
+```
 
 ## device_status
 

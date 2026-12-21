@@ -91,6 +91,12 @@ $CLI gpu-issue-add SLUG "symptom" \
 $CLI gpu-issue-set SLUG ID --state fixed --fix "..."
 $CLI gpu-issues [SLUG] [--kind K] [--state S] [--q "words"]   # search across phones (no login)
 
+# Apple services and Apple ID auth / verification
+$CLI apple-get SLUG                                   # Apple services & auth/verification record
+$CLI apple-set SLUG --auth on-device|one-off-script|mac-required|server-helper|signed-out-only|none|other|unknown \
+    [--signed-out "App Store browsing, Weather, Apple Music browsing"] [--signed-in "..."] \
+    [--limitations "..."] [--detail "..."] --source URL [--version V]
+
 # References and porting records (no login needed)
 $CLI references --chip "SM7325"                       # ports on the same chip
 $CLI references --gpu "Adreno 619"                    # same GPU or family ("Adreno 6xx", "Mali Valhall")
@@ -156,7 +162,7 @@ When setting up or syncing a port on a phone, fill the phone's fields and organi
 3. **Categorized dependencies via `repo-lineage`:** Record what the port repo uses under `repo-lineage` so the UI groups them cleanly by layer (`Kernel`, `Boot & Loader`, `GPU & Metal`, `Drivers`, `App & Image`, `Tools`, `References`):
    - Set the true parent with `--base OWNER/BASE --relation fork-of` (or `derived-from`) and `--base-project <family>` (`OneiOS`, `UniXNU`, `HackiOS`, `ios-sweet`, etc.).
    - Set categorized dependencies in one call with `--kernel`, `--boot`, `--gpu`, `--drivers`, `--app`, `--tools`, `--reference` (comma-separated `OWNER/REPO` lists), or one at a time with `--base OWNER/DEP --relation uses --category <cat> --note "<role>" --source <URL>`.
-4. **Best result and GPU record:** Keep `fork-sync --repo OWNER/REPO --branch B --best-result "..."` current, and record `gpu-set` (`--method`, `--stack`, `--fps`, `--fps-note`, `--source`) whenever GPU rendering or FPS is measured.
+4. **Best result, GPU and Apple services:** Keep `fork-sync --repo OWNER/REPO --branch B --best-result "..."` current, record `gpu-set` whenever GPU rendering or FPS is measured, and record `apple-set` plus the separate `apple-services` (signed-out browsing: App Store, Weather, Apple Music catalog) and `apple-account` (signed-in Apple Account, App Store downloads, Apple Music playback) areas — never mark `apple-account` as `works` when only signed-out browsing works, and state clearly whether Apple ID auth runs `on-device`, needs a `one-off-script`, `mac-required`, `server-helper`, or is `signed-out-only`.
 
 ## When to update, and what
 

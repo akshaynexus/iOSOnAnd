@@ -67,8 +67,10 @@ curl -X PATCH "$BASE/api/devices/s25" -H "authorization: Bearer $TOKEN" \
 
 A device has `base` (`oneios` or `other`, for the N/A rule), `ios_version`, a photo
 (`image_url`, `image_credit`, `image_license`, `image_source_url`), `supported_by` (every repo
-that supports it), `families` and `family` (the base project of those repos), `latest_media` and
-`media_count`. Maintainers PATCH most fields; `base` and the photo are admin-only (`device-set`).
+that supports it), `families` and `family` (the base project of those repos), `gpu_accel`,
+`apple_services` (`GET` / `PUT` / `DELETE /api/devices/{slug}/apple-services`, CLI `apple-get` /
+`apple-set` / `apple-remove`, scope `status:write`), `latest_media` and `media_count`. Maintainers
+PATCH most fields; `base` and the photo are admin-only (`device-set`).
 
 To [switch the main repo](/docs/maintain-a-repo#change-the-main-repo), send
 `{"main_repo":"OWNER/REPO"}` or `{"main_fork_id":42}` to `PATCH /api/devices/{slug}`.
