@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Field, NativeSelect } from "@/components/Field";
 import { toastError, useAction } from "@/components/useAction";
 import { CopyButton, PrimaryAction } from "@/components/common";
-import { Skeleton } from "@/components/motion";
+import { Loading, Skeleton } from "@/components/Shimmer";
 import {
   TOKEN_SCOPES,
   listTokens,
@@ -178,6 +178,22 @@ function CreateKeyDialog({
   );
 }
 
+export function KeysSkeleton() {
+  return (
+    <Loading label="Loading keys" className="overflow-hidden rounded-lg border">
+      {[0, 1, 2].map((row) => (
+        <div key={row} className={cn("grid grid-cols-3 items-center gap-3 px-3 sm:grid-cols-4 md:grid-cols-5", row ? "h-14 border-t" : "h-9 bg-muted/40")}>
+          <Skeleton className="w-3/4" />
+          <Skeleton className="w-2/3" />
+          <Skeleton className="hidden w-3/5 md:block" />
+          <Skeleton className="hidden w-1/2 sm:block" />
+          <Skeleton className="w-2/3" />
+        </div>
+      ))}
+    </Loading>
+  );
+}
+
 /** API keys: the list (revoke, rotate), the create dialog and the one-time secret. */
 export function ApiKeys() {
   const [tokens, setTokens] = useState<ApiTokenRecord[] | null>(null);
@@ -224,7 +240,7 @@ export function ApiKeys() {
       </div>
       {minted ? <SecretOnce minted={minted} onDismiss={() => setMinted(null)} /> : null}
       {tokens === null ? (
-        <Skeleton className="h-28" label="Loading keys" />
+        <KeysSkeleton />
       ) : tokens.length === 0 ? (
         <p className="rounded-lg border border-dashed px-4 py-8 text-center text-muted-foreground">
           No keys yet. The CLI and scripts sign in with one.

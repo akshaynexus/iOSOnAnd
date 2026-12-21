@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, Download, ExternalLink, Search, ShieldCheck, CircleCheck, CircleDashed, CircleSlash, CircleAlert } from "lucide-react";
 import { BarChart, ChartCard, KpiGrid, VIZ, count, nf, type BarRow, type Series } from "@/components/charts";
 import { TelemetryTrends } from "@/components/SessionTrends";
-import { ChartCardSkeleton, ListCardSkeleton } from "@/components/Shimmer";
+import { ActivitySkeleton, ChartCardSkeleton, DistributionSkeleton, Loading } from "@/components/Shimmer";
 import { TelemetryPills } from "@/components/ReportTelemetry";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -138,11 +138,11 @@ export function OverviewCharts({ stats, onDays, onGroup, onCompare }: {
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-12">
       <div className="min-w-0 lg:col-span-7">
-        <Suspense fallback={<ChartCardSkeleton height={190} label="Loading activity" />}>
+        <Suspense fallback={<Loading label="Loading activity"><ActivitySkeleton /></Loading>}>
           <ReportActivity daily={stats.daily} range={<DateRange days={stats.days} onChange={onDays} />} />
         </Suspense>
       </div>
-      <Suspense fallback={<ListCardSkeleton rows={7} className="lg:col-span-5" label="Loading downloads and devices" />}>
+      <Suspense fallback={<Loading label="Loading downloads and devices" className="contents"><DistributionSkeleton /></Loading>}>
         <ReportDistributionCharts stats={stats} onGroup={onGroup} onCompare={onCompare} />
       </Suspense>
     </div>
@@ -509,7 +509,7 @@ export function PerformanceSection({ stats, summary, sessions, onGroup, onDays }
       {view === "compare" && (
         <div className="grid min-w-0 items-start gap-4 lg:grid-cols-12">
           <section className="min-w-0 overflow-hidden rounded-lg border bg-card lg:col-span-7">
-            <Suspense fallback={<ChartCardSkeleton height={260} className="border-0" label="Loading FPS charts" />}>
+            <Suspense fallback={<Loading label="Loading FPS charts"><ChartCardSkeleton className="border-0" chartClassName="h-64" /></Loading>}>
               <RuntimeFps key={JSON.stringify([stats.device, stats.runtime])} groups={stats.groups} engines={stats.engines} summary={summary} />
             </Suspense>
           </section>

@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useTheme } from "next-themes";
+import { DocsSkeleton } from "@/components/RouteSkeletons";
 import { seo } from "@/lib/seo";
 
 const SCALAR_VERSION = "1.82.1";
@@ -85,6 +86,7 @@ function ApiReference() {
   const el = useRef<HTMLDivElement>(null);
   const { resolvedTheme } = useTheme();
   const [error, setError] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
   const dark = resolvedTheme === "dark";
 
   useEffect(() => {
@@ -93,7 +95,8 @@ function ApiReference() {
     let cancelled = false;
     loadScalar()
       .then(() => {
-        if (cancelled || !el.current || !window.Scalar) return;
+        if (cancelled || !el.current) return;
+        if (!window.Scalar) throw new Error("The API viewer could not start.");
         instance = window.Scalar.createApiReference(el.current, {
           url: "/api/openapi.json",
           forceDarkModeState: dark ? "dark" : "light",
@@ -107,8 +110,12 @@ function ApiReference() {
           customCss: CUSTOM_CSS,
           metaData: { title: "iOSOnAnd API reference" },
         });
+        setReady(true);
+        setError(null);
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+      .catch((e: unknown) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      });
     return () => {
       cancelled = true;
       instance?.destroy();
@@ -117,6 +124,7 @@ function ApiReference() {
 
   return (
     <div className="api-reference min-h-[calc(100dvh-4rem)]">
+      {!ready && !error ? <DocsSkeleton reference /> : null}
       {error ? (
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-10">
           <h1 className="text-xl font-semibold">API reference did not load</h1>

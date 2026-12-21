@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { TelemetryTrends } from "@/components/SessionTrends";
+import { Loading, ListRows, Skeleton } from "@/components/Shimmer";
 import { ReportTable, StateBadge } from "@/components/ReportsDashboard";
 import { listReports, type Report, type ReportIssueState } from "@/lib/client";
 
@@ -26,7 +27,14 @@ export function RecentReports({ deviceSlug }: { deviceSlug: string }) {
       live = false;
     };
   }, [deviceSlug]);
-  if (reports === null || reports.length === 0) return null;
+  if (reports === null) {
+    return (
+      <Loading label="Loading recent reports" className="flex flex-col gap-3">
+        <Skeleton className="h-5 w-24" /><ListRows rows={2} />
+      </Loading>
+    );
+  }
+  if (reports.length === 0) return null;
   return (
     <section aria-labelledby="reports-heading" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-3">

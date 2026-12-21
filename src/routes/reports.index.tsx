@@ -7,7 +7,8 @@
 import { lazy, Suspense } from "react";
 import { useAuth } from "@/components/auth";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { RouteError, RoutePending } from "@/components/Page";
+import { RouteError } from "@/components/Page";
+import { ReportsSkeleton } from "@/components/RouteSkeletons";
 import { SessionsSkeleton } from "@/components/Shimmer";
 import { GroupFilters, type GroupSelection, OverviewCharts, Pager, PerformanceSection, ReportTable, ReportFiltersBar, ReportsKpis } from "@/components/ReportsDashboard";
 import { REPORTS_PAGE, loadReportsPage, loadTelemetryPage, loadTelemetryStats, parseReportFilters, type ReportFilters, type StatsDays } from "@/lib/client";
@@ -61,8 +62,14 @@ export const Route = createFileRoute("/reports/")({
     }),
   component: ReportsPage,
   errorComponent: RouteError,
-  pendingComponent: RoutePending,
+  pendingComponent: ReportsPending,
 });
+
+function ReportsPending() {
+  const { tab } = Route.useSearch();
+  const { isAdmin } = useAuth();
+  return <ReportsSkeleton tab={tab === "sessions" && !isAdmin ? "overview" : tab} />;
+}
 
 function ReportsPage() {
   const { page, stats, telemetry } = Route.useLoaderData();

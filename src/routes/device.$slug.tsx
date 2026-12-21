@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, createFileRoute, notFound } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
-import { RouteError, RoutePending } from "@/components/Page";
+import { RouteError } from "@/components/Page";
+import { DeviceSkeleton } from "@/components/RouteSkeletons";
 import { useAuth } from "@/components/auth";
 import { StateLabel, StatusBar } from "@/components/StatusBadge";
 import { AreaTable } from "@/components/AreaTable";
@@ -54,7 +55,7 @@ export const Route = createFileRoute("/device/$slug")({
   },
   component: DevicePage,
   errorComponent: RouteError,
-  pendingComponent: RoutePending,
+  pendingComponent: DeviceSkeleton,
   notFoundComponent: DeviceNotFound,
 });
 
@@ -301,11 +302,11 @@ function DevicePage() {
 
       <NotableFeatures deviceSlug={device.slug} features={device.features ?? []} editable={editable} />
 
-      <DeviceUpdates deviceSlug={device.slug} editable={editable} onPosted={() => setUploads((n) => n + 1)} />
+      <DeviceUpdates key={`updates-${device.slug}`} deviceSlug={device.slug} editable={editable} onPosted={() => setUploads((n) => n + 1)} />
 
-      <RecentReports deviceSlug={device.slug} />
+      <RecentReports key={`reports-${device.slug}`} deviceSlug={device.slug} />
 
-      <MediaGallery deviceSlug={device.slug} areaNames={areaNames} reloadKey={uploads} />
+      <MediaGallery key={`media-${device.slug}`} deviceSlug={device.slug} areaNames={areaNames} reloadKey={uploads} expectedCount={device.media_count} />
 
       <section className="flex flex-col gap-3">
         <PortPromptBox device={device.slug} deviceName={device.name} model={device.model} soc={device.soc} gpu={device.gpu} base={device.family || device.base} />

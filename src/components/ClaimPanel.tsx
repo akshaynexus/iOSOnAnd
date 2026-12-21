@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/Field";
 import { ClaimBadge } from "@/components/StatusBadge";
+import { Loading, Skeleton } from "@/components/Shimmer";
 import { useAuth } from "@/components/auth";
 import { useAction } from "@/components/useAction";
 import { PrimaryAction } from "@/components/common";
@@ -52,7 +53,7 @@ export function ClaimPanel({ deviceSlug, claims }: { deviceSlug: string; claims:
         </ul>
       )}
 
-      {loading ? null : !user ? (
+      {loading ? <Loading label="Loading claim options"><Skeleton className="h-5 w-48" /></Loading> : !user ? (
         <p>
           <Link to="/login" search={{ redirect: `/device/${deviceSlug}` }} className="underline underline-offset-4">
             Log in

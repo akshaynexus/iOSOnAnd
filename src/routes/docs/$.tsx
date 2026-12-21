@@ -11,6 +11,8 @@ import { RootProvider } from 'fumadocs-ui/provider/tanstack';
 import { useFumadocsLoader } from 'fumadocs-core/source/client';
 import { docs, source } from '@/lib/source';
 import { useMDXComponents } from '@/components/mdx';
+import { ArticleSkeleton, DocsSkeleton } from '@/components/RouteSkeletons';
+import { Loading } from '@/components/Shimmer';
 import { seo } from '@/lib/seo';
 import docsCss from '@/docs.css?url';
 
@@ -29,6 +31,7 @@ const serverLoader = createServerFn({ method: 'GET' })
 
 export const Route = createFileRoute('/docs/$')({
   component: DocsRoute,
+  pendingComponent: DocsSkeleton,
   loader: async ({ params }) => {
     const slugs = params._splat?.split('/').filter(Boolean) ?? [];
     const data = await serverLoader({ data: slugs });
@@ -73,7 +76,7 @@ function DocsRoute() {
     <RootProvider theme={{ enabled: false }} search={{ options: { api: '/docs/search' } }}>
       <div className="docs-shell">
         <DocsLayout tree={pageTree} nav={{ title: 'iOSOnAnd docs', url: '/docs' }} themeSwitch={{ enabled: false }}>
-          <Suspense>
+          <Suspense fallback={<Loading label="Loading article"><ArticleSkeleton /></Loading>}>
             <Content path={path} />
           </Suspense>
         </DocsLayout>

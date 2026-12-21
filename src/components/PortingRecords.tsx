@@ -5,7 +5,7 @@
  * host, implemented, planned). Opening one loads the full record: per area
  * the components, what it achieved, limits, next step and build commands.
  */
-import { SkeletonLines } from "@/components/motion";
+import { Lines, Loading } from "@/components/Shimmer";
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useRouter } from "@tanstack/react-router";
@@ -116,7 +116,7 @@ function RecordCard({ r }: { r: PortingRecordSummary }) {
           </a>
         ) : null}
       </div>
-      {open ? loading ? <SkeletonLines lines={4} label="Loading the record" /> : full ? <RecordDetail record={full} /> : null : null}
+      {open ? loading ? <Loading label="Loading the record"><Lines lines={4} /></Loading> : full ? <RecordDetail record={full} /> : null : null}
     </li>
   );
 }
@@ -197,7 +197,7 @@ export function RepoPorting({ r, editable }: { r: PortingRecordSummary; editable
           </>
         ) : null}
       </div>
-      {open ? loading ? <SkeletonLines lines={4} label="Loading the record" /> : full ? <RecordDetail record={full} /> : null : null}
+      {open ? loading ? <Loading label="Loading the record"><Lines lines={4} /></Loading> : full ? <RecordDetail record={full} /> : null : null}
     </div>
   );
 }

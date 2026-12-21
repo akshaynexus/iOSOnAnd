@@ -8,6 +8,9 @@ export const getRouter = () => {
   const router = createRouter({
     routeTree,
     defaultPreload: "intent",
+    // Keep fast navigations instant and give slower loads a prompt, stable placeholder.
+    defaultPendingMs: 180,
+    defaultPendingMinMs: 120,
     scrollRestoration: true,
     // Card <-> device page: shared photo/name/iOS version morph (src/styles.css).
     defaultViewTransition: true,

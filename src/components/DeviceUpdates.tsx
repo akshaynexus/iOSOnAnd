@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, ChevronLeft, ChevronRight, ExternalLink, X } from "lucide-react";
 import { toast } from "sonner";
-import { ListCardSkeleton } from "@/components/Shimmer";
+import { Lines, Loading, Skeleton } from "@/components/Shimmer";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { PrimaryAction } from "@/components/common";
@@ -447,6 +447,12 @@ export function DeviceUpdates({ deviceSlug, editable, onPosted }: { deviceSlug: 
     toast.success("Update removed");
     await loadUpdates();
   });
+  const [older, loadingOlder] = useAction(async () => {
+    await Promise.all([
+      nextHistory !== null && loadHistory(nextHistory),
+      nextUpdates !== null && loadUpdates(nextUpdates),
+    ]);
+  });
 
   const entries = useMemo(() => timeline(history ?? [], updates ?? []), [history, updates]);
   const loaded = updates !== null && history !== null;
@@ -467,7 +473,14 @@ export function DeviceUpdates({ deviceSlug, editable, onPosted }: { deviceSlug: 
         />
       ) : null}
       {!loaded ? (
-        <ListCardSkeleton rows={3} label="Loading what changed" />
+        <Loading label="Loading what changed" className="flex flex-col gap-3">
+          {[0, 1].map((i) => (
+            <div key={i} className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+              <Skeleton className="h-4 w-48" />
+              <Lines lines={2} />
+            </div>
+          ))}
+        </Loading>
       ) : entries.length === 0 ? (
         <p className="text-muted-foreground">
           Nothing yet. Status changes show here as they are made; post what changed with photos, or let your agent run node cli.mjs update.
@@ -505,15 +518,14 @@ export function DeviceUpdates({ deviceSlug, editable, onPosted }: { deviceSlug: 
           )}
         </ol>
       )}
-      {more ? (
+      {loadingOlder ? <Loading label="Loading older changes"><Lines lines={2} /></Loading> : null}
+      {loaded && more ? (
         <Button
           variant="outline"
           size="sm"
           className="self-center"
-          onClick={() => {
-            if (nextHistory !== null) void loadHistory(nextHistory);
-            if (nextUpdates !== null) void loadUpdates(nextUpdates);
-          }}
+          disabled={loadingOlder}
+          onClick={() => void older()}
         >
           Older changes
         </Button>

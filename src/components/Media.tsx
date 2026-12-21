@@ -10,7 +10,8 @@ import { Field, NativeSelect } from "@/components/Field";
 import { useAuth } from "@/components/auth";
 import { toastError, useAction } from "@/components/useAction";
 import { PrimaryAction } from "@/components/common";
-import { Skeleton, flash } from "@/components/motion";
+import { flash } from "@/components/motion";
+import { Loading, Skeleton } from "@/components/Shimmer";
 import {
   ApiRequestError,
   deleteMedia,
@@ -446,10 +447,12 @@ export function MediaGallery({
   deviceSlug,
   areaNames,
   reloadKey,
+  expectedCount = 4,
 }: {
   deviceSlug: string;
   areaNames: Record<string, string>;
   reloadKey?: number;
+  expectedCount?: number;
 }) {
   const { user, isAdmin } = useAuth();
   const router = useRouter();
@@ -497,11 +500,18 @@ export function MediaGallery({
         {items && items.length > 0 ? <span className="font-normal text-muted-foreground tabular-nums">{items.length}</span> : null}
       </h2>
       {items === null ? (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          <Skeleton className="aspect-[4/3]" label="Loading uploads" />
-          <Skeleton className="aspect-[4/3]" label="Loading uploads" />
-          <Skeleton className="hidden aspect-[4/3] sm:block" label="Loading uploads" />
-        </div>
+        <Loading label="Loading uploads" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {expectedCount === 0 ? (
+            <div className="col-span-full grid place-items-center rounded-lg border border-dashed py-9">
+              <Skeleton className="h-4 w-28" />
+            </div>
+          ) : Array.from({ length: Math.min(expectedCount, 4) }, (_, i) => (
+            <div key={i} className="flex min-w-0 flex-col gap-2">
+              <Skeleton className="aspect-[4/3] h-auto rounded-lg" />
+              <Skeleton className="w-2/3" />
+            </div>
+          ))}
+        </Loading>
       ) : items.length === 0 ? (
         <p className="rounded-lg border border-dashed px-4 py-8 text-center text-muted-foreground">No uploads yet.</p>
       ) : (

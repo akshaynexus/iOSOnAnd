@@ -1,4 +1,4 @@
-import { SkeletonFeedRows } from "@/components/motion";
+import { ListRows, Loading } from "@/components/Shimmer";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Link, useMatch, useRouter } from "@tanstack/react-router";
@@ -185,7 +185,7 @@ function FeedEnd({ feed, total, paused, onResume }: { feed: Feed; total?: number
   }
   return (
     <div className="flex flex-col items-center">
-      {feed.loading ? <SkeletonFeedRows count={3} label="Loading more" className="w-full" /> : null}
+      {feed.loading ? <Loading label="Loading more updates" className="w-full"><ListRows avatar className="border-0" /></Loading> : null}
       <InfiniteSentinel
         count={count}
         total={total ?? count}

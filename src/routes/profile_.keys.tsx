@@ -1,7 +1,8 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
 import { useAuth } from "@/components/auth";
-import { ApiKeys } from "@/components/ApiKeys";
+import { ApiKeys, KeysSkeleton } from "@/components/ApiKeys";
+import { Skeleton } from "@/components/Shimmer";
 import { seo } from "@/lib/seo";
 
 export const Route = createFileRoute("/profile_/keys")({
@@ -15,9 +16,16 @@ function KeysPage() {
   const { welcome } = Route.useSearch();
   if (loading) {
     return (
-      <p className="text-muted-foreground" role="status">
-        Loading
-      </p>
+      <div className="flex max-w-4xl flex-col gap-6">
+        <div aria-hidden><Skeleton className="h-5 w-20" /></div>
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center justify-between">
+            <h1 className="text-xl font-semibold">API keys</h1>
+            <span aria-hidden><Skeleton className="h-9 w-28 rounded-lg" /></span>
+          </div>
+          <KeysSkeleton />
+        </div>
+      </div>
     );
   }
   if (!user) {

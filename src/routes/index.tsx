@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { LayoutList, Network } from "lucide-react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { RouteError, RoutePending } from "@/components/Page";
+import { RouteError } from "@/components/Page";
+import { HomeSkeleton } from "@/components/RouteSkeletons";
+import { Skeleton } from "@/components/Shimmer";
 import { useAuth } from "@/components/auth";
 import { DeviceBrowser } from "@/components/DeviceBrowser";
 import { OverviewSummary } from "@/components/OverviewSummary";
@@ -89,7 +91,7 @@ export const Route = createFileRoute("/")({
   }),
   component: HomePage,
   errorComponent: RouteError,
-  pendingComponent: RoutePending,
+  pendingComponent: HomePending,
 });
 
 const TITLES: Record<Tab, string> = {
@@ -125,6 +127,42 @@ function RepoViewToggle({ view, onChange }: { view: RepoView; onChange: (v: Repo
           {label}
         </button>
       ))}
+    </div>
+  );
+}
+
+function HomeHeading({ tab, children }: { tab: Tab; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold tracking-tight">{TITLES[tab]}</h1>
+        {tab === "overview" || tab === "repos" ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {children}
+          </div>
+        ) : null}
+      </div>
+      {tab === "overview" ? (
+        <p className="text-muted-foreground">What works on each phone that runs iOS through OneiOS or another port, area by area.</p>
+      ) : null}
+      {tab === "repos" ? (
+        <p className="text-muted-foreground">
+          Every port starts from one of these projects. How each boots says a lot about what can work on your phone.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function HomePending() {
+  const { tab = "overview", q } = Route.useSearch();
+  return (
+    <div className="flex flex-col gap-6">
+      <HomeHeading tab={tab}>
+        <span aria-hidden><Skeleton className="h-[34px] w-[11.625rem] rounded-lg" /></span>
+        <span aria-hidden><Skeleton className="h-[34px] w-[10.75rem] rounded-lg" /></span>
+      </HomeHeading>
+      <HomeSkeleton tab={tab} searching={Boolean(q)} />
     </div>
   );
 }
@@ -199,25 +237,10 @@ function HomePage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-xl font-semibold tracking-tight">{TITLES[tab]}</h1>
-          {tab === "overview" || tab === "repos" ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <PortIosButton />
-              <AddPhoneOrRepo devices={deviceList} />
-            </div>
-          ) : null}
-        </div>
-        {tab === "overview" ? (
-          <p className="text-muted-foreground">What works on each phone that runs iOS through OneiOS or another port, area by area.</p>
-        ) : null}
-        {tab === "repos" ? (
-          <p className="text-muted-foreground">
-            Every port starts from one of these projects. How each boots says a lot about what can work on your phone.
-          </p>
-        ) : null}
-      </div>
+      <HomeHeading tab={tab}>
+        <PortIosButton />
+        <AddPhoneOrRepo devices={deviceList} />
+      </HomeHeading>
 
       {query ? (
         <div className="-mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground" aria-live="polite">

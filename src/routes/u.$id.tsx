@@ -3,7 +3,8 @@
 import { useEffect } from "react";
 import { createFileRoute, Link, notFound, redirect } from "@tanstack/react-router";
 import { ArrowRight, ExternalLink } from "lucide-react";
-import { RouteError, RoutePending } from "@/components/Page";
+import { RouteError } from "@/components/Page";
+import { PublicProfileSkeleton } from "@/components/RouteSkeletons";
 import { PhoneOutline } from "@/components/common";
 import { StateLabel } from "@/components/StatusBadge";
 import { LinkedText } from "@/components/SourceLink";
@@ -31,7 +32,7 @@ export const Route = createFileRoute("/u/$id")({
     }),
   component: ProfileView,
   errorComponent: RouteError,
-  pendingComponent: RoutePending,
+  pendingComponent: PublicProfileSkeleton,
   notFoundComponent: () => (
     <div className="flex flex-col gap-2">
       <h1 className="text-xl font-semibold">No such user</h1>

@@ -10,7 +10,7 @@ import { useAuth } from "@/components/auth";
 import { useAction } from "@/components/useAction";
 import { useThemeMode } from "@/components/common";
 import { LinkGithubBar } from "@/components/LinkGithub";
-import { ChartCardSkeleton, Skeleton } from "@/components/Shimmer";
+import { Skeleton } from "@/components/Shimmer";
 import PillNav from "@/components/reactbits/PillNav";
 import type { PillNavItem } from "@/components/reactbits/PillNav";
 import { deviceMatches } from "@/lib/areas";
@@ -220,7 +220,7 @@ function Account({ compact }: { compact?: boolean }) {
     await router.invalidate();
     await navigate({ to: "/" });
   });
-  if (loading) return <span className="inline-block h-9 w-16" aria-hidden />;
+  if (loading) return <span aria-hidden><Skeleton className="h-8 w-40 rounded-full" /></span>;
   if (user) {
     const label = user.github_login ? `@${user.github_login}` : user.display_name || user.email || "Profile";
     return (
@@ -463,32 +463,6 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
       >
         Try again
       </Button>
-    </div>
-  );
-}
-
-/** Pending view while a page's loader runs on client navigation. */
-export function RoutePending() {
-  return (
-    <div role="status" aria-label="Loading" className="flex flex-col gap-5">
-      <span className="sr-only">Loading</span>
-      <div className="flex items-center justify-between gap-3">
-        <Skeleton width={160} height={26} />
-        <Skeleton width={180} height={32} borderRadius={8} />
-      </div>
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="space-y-1.5 bg-card px-4 py-3">
-            <Skeleton width={72} height={12} />
-            <Skeleton width={96} height={24} />
-            <Skeleton width={110} height={12} />
-          </div>
-        ))}
-      </div>
-      <div className="grid gap-4 md:grid-cols-2">
-        <ChartCardSkeleton height={180} />
-        <ChartCardSkeleton height={180} />
-      </div>
     </div>
   );
 }

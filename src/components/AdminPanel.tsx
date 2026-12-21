@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/components/auth";
 import { PrimaryAction } from "@/components/common";
-import { CountUp, Skeleton } from "@/components/motion";
+import { CountUp } from "@/components/motion";
+import { ListRows, Loading, Skeleton } from "@/components/Shimmer";
 import { Panel } from "@/components/ProfileParts";
 import { useAction } from "@/components/useAction";
 import {
@@ -141,7 +142,7 @@ function Stats({ items }: { items: Array<{ label: string; value: number | null }
           <dt className="truncate text-xs text-muted-foreground">{s.label}</dt>
           <dd className="h-7">
             {s.value === null ? (
-              <Skeleton className="h-6 w-10" label={`Loading ${s.label.toLowerCase()}`} />
+              <span aria-hidden><Skeleton className="h-6 w-10" /></span>
             ) : (
               <CountUp value={s.value} className="text-xl leading-7 font-semibold tracking-tight tabular-nums" />
             )}
@@ -225,7 +226,7 @@ function Accounts({ users, phoneName }: { users: AdminUser[] | null; phoneName: 
         />
       </div>
       {users === null ? (
-        <Skeleton className="h-40" label="Loading accounts" />
+        <Loading label="Loading accounts"><ListRows avatar /></Loading>
       ) : shown && shown.length ? (
         <ul className="-mx-4 flex flex-col divide-y border-y sm:mx-0 sm:rounded-lg sm:border">
           {shown.map((u) => (
@@ -311,7 +312,7 @@ export function AdminPanel() {
 
       <Panel title="Device claims" description="Approving makes them the phone's maintainer: they can set its statuses and post updates.">
         {device === null ? (
-          <Skeleton className="h-20" label="Loading device claims" />
+          <Loading label="Loading device claims"><ListRows avatar rows={2} /></Loading>
         ) : device.length === 0 ? (
           <Empty>Nothing waiting.</Empty>
         ) : (
@@ -353,7 +354,7 @@ export function AdminPanel() {
         description="Organization repos waiting for their proof file. Approve only when you know the claimant is in that organization."
       >
         {repo === null ? (
-          <Skeleton className="h-20" label="Loading repo claims" />
+          <Loading label="Loading repo claims"><ListRows avatar rows={2} /></Loading>
         ) : repo.length === 0 ? (
           <Empty>Nothing waiting.</Empty>
         ) : (

@@ -33,7 +33,8 @@ import { CopyButton, PrimaryAction } from "@/components/common";
 import { CodeLine, Panel, Steps, siteOrigin } from "@/components/ProfileParts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { GITHUB_ERRORS, GithubSignInButton, useGithubSignIn } from "@/components/GithubSignIn";
-import { Skeleton } from "@/components/motion";
+import { ListRows, Loading, Skeleton } from "@/components/Shimmer";
+import { ProfileSkeleton } from "@/components/RouteSkeletons";
 import { AdminPanel } from "@/components/AdminPanel";
 import { relativeTime } from "@/lib/utils";
 import { seo } from "@/lib/seo";
@@ -406,7 +407,7 @@ function RepoClaimsSection() {
     <>
       <Panel title="My repo claims">
         {claims === null ? (
-          <Skeleton className="h-16" label="Loading repo claims" />
+          <Loading label="Loading repo claims"><ListRows rows={2} /></Loading>
         ) : mine.length === 0 ? (
           <p className="text-muted-foreground">
             None yet. Use "This is mine" on the{" "}
@@ -522,7 +523,7 @@ function ClaimsSection() {
     <>
       <Panel title="My claims">
         {claims === null ? (
-          <Skeleton className="h-16" label="Loading claims" />
+          <Loading label="Loading claims"><ListRows rows={2} /></Loading>
         ) : mine.length === 0 ? (
           <p className="text-muted-foreground">
             No claims yet. Open a{" "}
@@ -652,7 +653,19 @@ function MyReposSection() {
   return (
     <Panel title="My repos">
       {forks === null ? (
-        <Skeleton className="h-16" label="Loading your repos" />
+        <Loading label="Loading your repos" className="flex flex-col gap-3 rounded-lg border px-4 py-3">
+          <Skeleton className="h-4 w-52" />
+          <Skeleton className="w-36" />
+          <Skeleton className="w-44" />
+          {[0, 1].map((i) => (
+            <div key={i} className="flex flex-col gap-2">
+              <Skeleton className="w-32" />
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Skeleton className="h-9 rounded-md sm:flex-1" /><Skeleton className="h-9 rounded-md sm:w-16" />
+              </div>
+            </div>
+          ))}
+        </Loading>
       ) : (
         <ul className="flex flex-col divide-y rounded-lg border">
           {forks.map((f) => {
@@ -805,7 +818,7 @@ function ProfilePage() {
   const setTab = (t: Tab) => void navigate({ search: t === "overview" ? {} : { tab: t }, replace: true, resetScroll: false });
 
   if (loading) {
-    return <Skeleton className="h-40 max-w-4xl" label="Loading profile" />;
+    return <ProfileSkeleton />;
   }
 
   if (!user) {

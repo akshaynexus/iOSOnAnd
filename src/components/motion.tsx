@@ -1,7 +1,7 @@
 /**
  * Small, owner-requested motion: reveal on first view, count-up numbers,
- * crossfades for filter changes, a highlight after a write, and loading
- * skeletons. CSS transitions and the Web Animations API only; transform and
+ * crossfades for filter changes and a highlight after a write.
+ * CSS transitions and the Web Animations API only; transform and
  * opacity only; everything is off under prefers-reduced-motion (the CSS in
  * styles.css and the checks here).
  */
@@ -155,50 +155,5 @@ export function flash(el: Element | null | undefined) {
   (el as HTMLElement).animate(
     [{ backgroundColor: "color-mix(in oklch, var(--brand) 18%, transparent)" }, { backgroundColor: "transparent" }],
     { duration: 800, easing: "ease-out" },
-  );
-}
-
-/** Grey blocks with a shimmer, shown only while something loads. */
-export function Skeleton({ className, label = "Loading" }: { className?: string; label?: string }) {
-  return (
-    <div role="status" aria-label={label} className={cn("skeleton rounded-lg", className)}>
-      <span className="sr-only">{label}</span>
-    </div>
-  );
-}
-
-/**
- * Shimmer placeholders shaped like the content they stand in for (the
- * `skeleton` class: a moving gradient, still under reduced motion).
- */
-export function SkeletonFeedRows({ count = 3, label = "Loading", className }: { count?: number; label?: string; className?: string }) {
-  return (
-    <div role="status" aria-label={label} className={cn("flex flex-col divide-y", className)}>
-      <span className="sr-only">{label}</span>
-      {Array.from({ length: count }, (_, i) => (
-        <div key={i} aria-hidden className="grid grid-cols-[1.75rem_minmax(0,1fr)] items-start gap-x-3 px-4 py-3 sm:grid-cols-[1.75rem_minmax(0,1fr)_9rem] sm:px-5">
-          <span className="skeleton size-7 rounded-md" />
-          <span className="flex flex-col gap-2 pt-1">
-            <span className="skeleton h-3.5 rounded" style={{ width: `${[78, 62, 70, 55][i % 4]}%` }} />
-            <span className="skeleton h-3 w-1/3 rounded" />
-          </span>
-          <span className="hidden flex-col items-end gap-2 pt-1 sm:flex">
-            <span className="skeleton h-3 w-16 rounded" />
-            <span className="skeleton h-3 w-20 rounded" />
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-export function SkeletonLines({ lines = 3, label = "Loading", className }: { lines?: number; label?: string; className?: string }) {
-  return (
-    <div role="status" aria-label={label} className={cn("flex flex-col gap-2", className)}>
-      <span className="sr-only">{label}</span>
-      {Array.from({ length: lines }, (_, i) => (
-        <span key={i} aria-hidden className="skeleton h-3 rounded" style={{ width: `${[92, 76, 84, 60][i % 4]}%` }} />
-      ))}
-    </div>
   );
 }

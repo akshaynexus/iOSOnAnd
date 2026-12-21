@@ -6,7 +6,8 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAuth } from "@/components/auth";
-import { RouteError, RoutePending } from "@/components/Page";
+import { RouteError } from "@/components/Page";
+import { ReportDetailSkeleton } from "@/components/RouteSkeletons";
 import { ArrowLeft, Download, ExternalLink } from "lucide-react";
 import { StateBadge } from "@/components/ReportsDashboard";
 import { TelemetryCard } from "@/components/ReportTelemetry";
@@ -25,7 +26,7 @@ export const Route = createFileRoute("/reports/$id")({
     }),
   component: ReportDetailPage,
   errorComponent: RouteError,
-  pendingComponent: RoutePending,
+  pendingComponent: ReportDetailSkeleton,
 });
 
 function ReportDetailPage() {

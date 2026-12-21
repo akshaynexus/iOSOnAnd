@@ -34,7 +34,7 @@ function RootComponent() {
       </head>
       <body>
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          <SkeletonTheme baseColor="var(--muted)" highlightColor="var(--accent)" duration={1.4}>
+          <SkeletonTheme baseColor="var(--skeleton-base)" highlightColor="var(--skeleton-highlight)" duration={1.4}>
             <AuthProvider>
               <Page>
                 <Outlet />

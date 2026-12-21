@@ -253,6 +253,12 @@
   }
 }
 
+/* The button lighting extends 24px past the button, beyond the 16px
+   gutter on narrow screens. Keep the viewport steady as actions load. */
+.site-header,
+.site-main {
+  overflow-x: clip;
+}
 /* The top bar: the page background with a hairline under it. */
 .site-header {
   background: var(--background);
@@ -398,18 +404,19 @@
   animation: ui-fade-in 300ms ease-out both;
   animation-delay: var(--group-delay, 0ms);
 }
-@keyframes ui-shimmer {
-  from {
-    background-position: 150% 0;
-  }
-  to {
-    background-position: -50% 0;
-  }
+/* The light theme's muted and accent colors are identical. Give the shimmer
+   its own contrast on cards in either theme. The library handles reduced motion. */
+.shimmer {
+  --skeleton-base: color-mix(in oklch, var(--card), var(--foreground) 9%);
+  --skeleton-highlight: color-mix(in oklch, var(--card), var(--foreground) 2%);
 }
-.skeleton {
-  background: linear-gradient(90deg, var(--muted) 0%, color-mix(in oklch, var(--muted), var(--foreground) 6%) 50%, var(--muted) 100%);
-  background-size: 200% 100%;
-  animation: ui-shimmer 1.4s linear infinite;
+.dark .shimmer {
+  --skeleton-highlight: color-mix(in oklch, var(--card), var(--foreground) 21%);
+}
+.shimmer > .react-loading-skeleton {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
 }
 ::view-transition-old(root),
 ::view-transition-new(root) {
@@ -425,8 +432,7 @@
     transition: none;
   }
   .tab-fade,
-  .fade-group,
-  .skeleton {
+  .fade-group {
     animation: none;
   }
 }

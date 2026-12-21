@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/Field";
 import { useAuth } from "@/components/auth";
+import { Loading, Skeleton } from "@/components/Shimmer";
 import { useAction } from "@/components/useAction";
 import { CopyButton, PrimaryAction } from "@/components/common";
 import { agentPrompt, continuePrompt, portPrompt, trackerSupportPrompt, type ContinuePromptInput, type PortPromptInput } from "@/lib/agentPrompt";
@@ -484,7 +485,12 @@ export function ClaimRepoDialog({
         {claim || mode === "form" ? (
           claim ? (
           <ClaimNextStep claim={claim} onDone={() => onOpenChange(false)} />
-        ) : loading ? null : !user ? (
+        ) : loading ? (
+          <Loading label="Loading repo options" className="flex flex-col gap-3">
+            <Skeleton className="w-16" /><Skeleton className="h-9 rounded-md" />
+            <Skeleton className="w-24" /><Skeleton className="h-9 rounded-md" />
+          </Loading>
+        ) : !user ? (
           <div className="flex flex-col items-start gap-3">
             <p className="text-muted-foreground">Log in with an account linked to your GitHub to claim a repo.</p>
             <PrimaryAction onClick={() => void router.navigate({ to: "/login", search: { redirect } })}>Log in</PrimaryAction>

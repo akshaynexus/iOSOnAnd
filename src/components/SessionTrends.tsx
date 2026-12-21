@@ -1,5 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from "react";
-import { Skeleton } from "@/components/Shimmer";
+import { Loading, Skeleton } from "@/components/Shimmer";
 import type { ReportMetrics } from "@/lib/client";
 import { phoneReportLabel, runtimeLabel } from "@/lib/reportLabels";
 import { formatDate } from "@/lib/utils";
@@ -105,7 +105,7 @@ function RunPlot({ runs, trend, label }: { runs: Run[]; trend: Trend; label: str
           </button>
         ))}
       </div>
-      <Suspense fallback={<div role="status" aria-label="Loading chart"><Skeleton height={240} borderRadius={8} /></div>}>
+      <Suspense fallback={<Loading label="Loading chart"><Skeleton className="h-56 rounded-lg" /></Loading>}>
         <TrendChart title={title} lines={trend.lines} values={values} unit={trend.unit}
           hidden={hidden} current={current} onInspect={setIndex} />
       </Suspense>

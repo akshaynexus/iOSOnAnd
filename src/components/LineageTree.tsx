@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
+import { Loading, Skeleton } from "@/components/Shimmer";
 import { ApiRequestError, RELATION_LABELS, getLineage, type Lineage } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
@@ -133,7 +134,16 @@ export function LineageTree() {
   }, []);
 
   const forest = useMemo(() => (data ? buildForest(data) : []), [data]);
-  if (failed || !data || forest.length === 0) return null;
+  if (failed) return null;
+  if (!data) {
+    return (
+      <Loading label="Loading family tree" className="flex h-12 items-center justify-between rounded-xl border px-4">
+        <Skeleton className="h-4 w-44" />
+        <Skeleton className="size-4" />
+      </Loading>
+    );
+  }
+  if (forest.length === 0) return null;
 
   return (
     <section aria-labelledby="lineage-heading" className="rounded-xl border">

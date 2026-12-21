@@ -3,8 +3,9 @@
 // and tabbed leaderboards. Counts only (GET /api/stats); nothing personal is stored.
 import { lazy, Suspense, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { RouteError, RoutePending } from "@/components/Page";
-import { ChartCardSkeleton } from "@/components/Shimmer";
+import { RouteError } from "@/components/Page";
+import { StatsSkeleton } from "@/components/RouteSkeletons";
+import { Loading, StatsChartsSkeleton } from "@/components/Shimmer";
 import { PhoneOutline } from "@/components/common";
 import { CountUp } from "@/components/motion";
 import { loadStats } from "@/lib/client";
@@ -28,7 +29,7 @@ export const Route = createFileRoute("/stats")({
     }),
   component: StatsPage,
   errorComponent: RouteError,
-  pendingComponent: RoutePending,
+  pendingComponent: StatsSkeleton,
 });
 
 const RANGE_LABEL: Record<Range, string> = { "7": "7d", "30": "30d", all: "All time" };
@@ -175,17 +176,7 @@ function StatsPage() {
         />
       </dl>
 
-      <Suspense
-        fallback={
-          <div className="flex flex-col gap-4">
-            <ChartCardSkeleton height={220} label="Loading activity chart" />
-            <div className="grid gap-4 lg:grid-cols-2">
-              <ChartCardSkeleton height={240} label="Loading area readiness chart" />
-              <ChartCardSkeleton height={240} label="Loading ecosystem chart" />
-            </div>
-          </div>
-        }
-      >
+      <Suspense fallback={<Loading label="Loading statistics charts"><StatsChartsSkeleton /></Loading>}>
         <StatsCharts stats={s} />
       </Suspense>
 
