@@ -68,6 +68,15 @@ import {
   verifyReportAttestation,
   type ReportRow,
 } from '@/lib/reports';
+import {
+  parseProfileInfo,
+  parseSessionInfo,
+  verifyBundleLogs,
+  type LogVerificationResult,
+  type ProfileInfo,
+  type SessionInfo,
+} from '@/lib/deviceProfileVerify';
+import { insertDeviceProfile } from '@/lib/deviceProfiles';
 
 const REPORT_STATES = ['open', 'closed', 'completed', 'unknown'] as const;
 const REPORT_SORTS: Record<string, string> = {
@@ -132,6 +141,8 @@ interface ParsedReport {
   metrics: Record<string, unknown>;
   metricsRaw: string;
   attestation: ReportAttestation | null;
+  profile_info: ProfileInfo | null;
+  session_info: SessionInfo | null;
 }
 
 /** Parse and check the text fields (they must come before the file part in multipart). */
@@ -165,6 +176,12 @@ async function checkFields(fields: Record<string, string>): Promise<ParsedReport
   if (!m.ok) throw new HttpError(400, m.error, m.hint);
   const att = parseAttestation(fields.attestation ?? '');
   if (!att.ok) throw new HttpError(400, att.error, att.hint);
+  const hasProfileInfo = Boolean((fields.profile_info ?? '').trim());
+  const prof = hasProfileInfo ? parseProfileInfo(fields.profile_info) : { ok: true as const, value: {} as ProfileInfo };
+  if (!prof.ok) throw new HttpError(400, prof.error, prof.hint);
+  const hasSessionInfo = Boolean((fields.session_info ?? '').trim());
+  const sess = hasSessionInfo ? parseSessionInfo(fields.session_info) : { ok: true as const, value: {} as SessionInfo };
+  if (!sess.ok) throw new HttpError(400, sess.error, sess.hint);
   return {
     works,
     broken,
@@ -178,6 +195,8 @@ async function checkFields(fields: Record<string, string>): Promise<ParsedReport
     metrics: m.value,
     metricsRaw,
     attestation: att.value,
+    profile_info: hasProfileInfo ? prof.value : null,
+    session_info: hasSessionInfo ? sess.value : null,
   };
 }
 
@@ -201,6 +220,12 @@ function jsonBodyToFields(raw: Record<string, unknown>): Record<string, string> 
   }
   if (raw.attestation !== undefined && raw.attestation !== null) {
     out.attestation = typeof raw.attestation === 'string' ? raw.attestation.trim() : JSON.stringify(raw.attestation);
+  }
+  if (raw.profile_info !== undefined && raw.profile_info !== null) {
+    out.profile_info = typeof raw.profile_info === 'string' ? raw.profile_info.trim() : JSON.stringify(raw.profile_info);
+  }
+  if (raw.session_info !== undefined && raw.session_info !== null) {
+    out.session_info = typeof raw.session_info === 'string' ? raw.session_info.trim() : JSON.stringify(raw.session_info);
   }
   return out;
 }
@@ -413,6 +438,69 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
   if (!row) {
     if (key) await mediaBucket().delete(key);
     throw new HttpError(500, 'report creation failed', 'retry');
+  }
+
+  // Private sidecar: store optional profile_info / session_info privately in
+  // device_profile_submissions linked by report_id. Never included in GitHub
+  // issues or public /api/reports responses.
+  if (p.profile_info || p.session_info) {
+    let verification: LogVerificationResult;
+    if (bundle && format === 'zip') {
+      try {
+        verification = await verifyBundleLogs(bundle, {
+          profileInfo: p.profile_info ?? {},
+          sessionInfo: p.session_info ?? {},
+          clientRuntimeVersion: p.runtime_version,
+        });
+      } catch {
+        verification = {
+          has_redaction_manifest: false,
+          has_session_log: false,
+          runtime_version: null,
+          runtime_engine: null,
+          host_line: null,
+          boot_verified: false,
+          boot_markers: [],
+          returned_cleanly: false,
+          device_mode_from_log: null,
+          log_files: [],
+          warnings: ['failed to inspect ZIP log files'],
+        };
+      }
+    } else {
+      verification = {
+        has_redaction_manifest: false,
+        has_session_log: false,
+        runtime_version: null,
+        runtime_engine: null,
+        host_line: null,
+        boot_verified: false,
+        boot_markers: [],
+        returned_cleanly: false,
+        device_mode_from_log: null,
+        log_files: [],
+        warnings: [bundle ? 'non-ZIP bundle not inspected for session log' : 'no bundle attached'],
+      };
+    }
+    await insertDeviceProfile({
+      report_id: row.id,
+      kind: 'bug_report',
+      device_slug: p.device_slug,
+      device_model: p.device_model,
+      app_version: p.app_version,
+      runtime_version: p.runtime_version,
+      profile_info: p.profile_info ?? {},
+      session_info: p.session_info ?? {},
+      log_verification: verification,
+      redactions: p.redactions,
+      device_fp: deviceFp,
+      bundle_key: key,
+      bundle_bytes: bundleBytes,
+      bundle_sha256: sha256,
+      key_id: a.tokenId,
+      key_prefix: row.key_prefix,
+      ip_hash: ipHash,
+    });
   }
 
   const origin = new URL(request.url).origin;

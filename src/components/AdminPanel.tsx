@@ -310,6 +310,17 @@ export function AdminPanel() {
         ]}
       />
 
+      <Panel title="Private device profiles" description="Inspect attested OneOS host profiles, session logs, and Rust host_device.rs starters.">
+        <div>
+          <Link
+            to="/admin/profiles"
+            className="inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium hover:bg-muted"
+          >
+            Open device profiles
+          </Link>
+        </div>
+      </Panel>
+
       <Panel title="Device claims" description="Approving makes them the phone's maintainer: they can set its statuses and post updates.">
         {device === null ? (
           <Loading label="Loading device claims"><ListRows avatar rows={2} /></Loading>

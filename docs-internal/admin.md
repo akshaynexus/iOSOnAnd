@@ -178,6 +178,30 @@ Uploads go to the R2 bucket `iosonand-media` (binding `MEDIA`). `vite dev` uses 
 under `.wrangler/state`, so uploads work locally with no setup. For a new deploy, create the
 bucket once: `wrangler r2 bucket create iosonand-media`.
 
+## Private device profiles (table `device_profile_submissions`, migration 0031)
+
+OneOS can submit private host profile and session info either standalone (`POST /api/device-profiles`)
+or as an optional private sidecar (`profile_info`, `session_info`) inside `POST /api/reports`
+(`X-OneiOS-Report` or JSON/multipart fields). Private profile data is never written to GitHub
+issues or exposed on public `/api/reports` or `/reports/{id}` responses.
+
+- **Standalone ingest (`POST /api/device-profiles`)**: requires `report:write` scope,
+  `Content-Type: application/zip` (<= 100 MB), exact `Content-Length`, and base64 UTF-8 JSON in
+  `X-OneiOS-Profile` (<= 64 KiB base64). Reuses `GET /api/reports/challenge` PoW
+  (`oneios-report-v1:{nonce}:{device_fp}:{bundle_sha256}:{metrics_sha256}:{counter}`), enforces
+  single-use nonces, verifies `sha256(zip) === attestation.bundle_sha256`, scans the decompressed
+  ZIP for surviving identifiers, and inspects `redaction-manifest.txt`, `xnuhost-session.log`,
+  `return.outcome`, and `summary.txt`. `kind="device_test"` rejects with 422 unless
+  `xnuhost-session.log` proves iOS booted; `kind="session_profile"` stores unbooted profiles with
+  `boot_verified=0` so maintainers can debug failed auto-profiles. Bundles live in R2 under the
+  private `device-profiles/` prefix (refused by `/media/<key>`).
+- **Admin-only API & UI**: `GET /api/admin/device-profiles`, `GET/DELETE /api/admin/device-profiles/{id}`,
+  `GET /api/admin/device-profiles/{id}/bundle`, `/admin/profiles`, `/admin/profiles/{id}` (includes
+  server log verification checklist and copyable Rust `host_device.rs` `Device` struct starter), and
+  an admin-only section on `/reports/{id}` when linked.
+- **CLI**: `node cli.mjs admin profiles`, `node cli.mjs admin profile <id>`,
+  `node cli.mjs admin profile-bundle <id> [--out FILE]`.
+
 ## Data
 
 `seed/seed.json` holds the starting data, loaded into an empty database by `bun run dev`

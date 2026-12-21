@@ -13,8 +13,8 @@ import { createFileRoute } from '@tanstack/react-router';
 import { mediaBucket } from '@/lib/media';
 
 const KEY_RE = /^[a-z0-9][a-z0-9-]{0,63}\/[A-Za-z0-9._-]{1,120}$/;
-/** The private prefix (app report bundles, src/lib/reports.ts). */
-const PRIVATE_PREFIX = 'reports/';
+/** Private prefixes (app report bundles and device profile bundles — never public). */
+const PRIVATE_PREFIXES = ['reports/', 'device-profiles/'];
 
 function notFound(): Response {
   return new Response('not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
@@ -43,7 +43,7 @@ async function serve(request: Request, splat: string | undefined, head: boolean)
   } catch {
     return notFound();
   }
-  if (!KEY_RE.test(key) || key.startsWith(PRIVATE_PREFIX)) return notFound();
+  if (!KEY_RE.test(key) || PRIVATE_PREFIXES.some((p) => key.startsWith(p))) return notFound();
   const bucket = mediaBucket();
   const meta = await bucket.head(key);
   if (!meta) return notFound();

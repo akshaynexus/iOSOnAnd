@@ -173,6 +173,8 @@ export interface ReportAttestation {
   difficulty: number;
   device_fp: string;
   counter: number;
+  bundle_sha256?: string;
+  metrics_sha256?: string;
 }
 
 /** Count leading zero bits in a SHA-256 digest (for Hashcash PoW verification). */
@@ -264,6 +266,20 @@ export function parseAttestation(raw: string): Parsed<ReportAttestation | null> 
   if (typeof o.counter !== 'number' || !Number.isInteger(o.counter) || o.counter < 0) {
     return { ok: false, error: 'bad attestation', hint: 'attestation.counter must be a non-negative integer' };
   }
+  let bundle_sha256: string | undefined;
+  if (o.bundle_sha256 !== undefined && o.bundle_sha256 !== null && o.bundle_sha256 !== '') {
+    if (typeof o.bundle_sha256 !== 'string' || !/^[0-9a-fA-F]{64}$/.test(o.bundle_sha256)) {
+      return { ok: false, error: 'bad attestation', hint: 'attestation.bundle_sha256 must be 64-hex SHA-256' };
+    }
+    bundle_sha256 = o.bundle_sha256.toLowerCase();
+  }
+  let metrics_sha256: string | undefined;
+  if (o.metrics_sha256 !== undefined && o.metrics_sha256 !== null && o.metrics_sha256 !== '') {
+    if (typeof o.metrics_sha256 !== 'string' || !/^[0-9a-fA-F]{64}$/.test(o.metrics_sha256)) {
+      return { ok: false, error: 'bad attestation', hint: 'attestation.metrics_sha256 must be 64-hex SHA-256' };
+    }
+    metrics_sha256 = o.metrics_sha256.toLowerCase();
+  }
   return {
     ok: true,
     value: {
@@ -273,6 +289,8 @@ export function parseAttestation(raw: string): Parsed<ReportAttestation | null> 
       difficulty: o.difficulty,
       device_fp: o.device_fp,
       counter: o.counter,
+      ...(bundle_sha256 !== undefined ? { bundle_sha256 } : {}),
+      ...(metrics_sha256 !== undefined ? { metrics_sha256 } : {}),
     },
   };
 }

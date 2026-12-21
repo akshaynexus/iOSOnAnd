@@ -190,7 +190,7 @@ describe('OpenAPI document structure', () => {
         }
         if (op.requestBody) {
           const c = op.requestBody.content ?? {};
-          expect(c['application/json']?.schema ?? c['multipart/form-data']?.schema, `${where}: a JSON or multipart body`).toBeDefined();
+          expect(c['application/json']?.schema ?? c['multipart/form-data']?.schema ?? c['application/zip']?.schema, `${where}: a JSON, multipart, or ZIP body`).toBeDefined();
         }
         // The documented key scope is the one requireUser enforces.
         if (op['x-auth'] !== 'public') expect(op['x-scope'], where).toBe(scopeFor(method, p));

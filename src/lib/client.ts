@@ -1501,3 +1501,103 @@ export function claimLabelFor(user: User): string {
 export function isOwnClaim(claim: Claim, user: User): boolean {
   return claim.user_id !== undefined ? claim.user_id === user.id : claim.user === claimLabelFor(user);
 }
+
+/* ------------------------------------------------------------------ */
+/* Admin-only private OneOS device profile & session submissions       */
+/* ------------------------------------------------------------------ */
+
+import type { LogVerificationResult, ProfileInfo, SessionInfo } from "@/lib/deviceProfileVerify";
+
+export interface AdminDeviceProfileSummary {
+  id: number;
+  report_id: number | null;
+  kind: string;
+  device_slug: string | null;
+  device_name: string | null;
+  device_model: string;
+  app_version: string;
+  runtime_version: string;
+  runtime_engine: string;
+  form_factor: string;
+  matched_base: string;
+  soc: string;
+  boot_verified: boolean;
+  returned_cleanly: boolean;
+  warnings_count: number;
+  warnings: string[];
+  has_bundle: boolean;
+  bundle_bytes: number;
+  bundle_sha256: string;
+  report_issue_number: number | null;
+  report_issue_url: string;
+  report_issue_state: string | null;
+  created_at: string;
+}
+
+export interface AdminDeviceProfileDetail extends AdminDeviceProfileSummary {
+  device_fp: string;
+  key_prefix: string;
+  profile_info: ProfileInfo;
+  session_info: SessionInfo;
+  log_verification: LogVerificationResult;
+  redactions: Record<string, number>;
+  updated_at: string;
+}
+
+export interface AdminDeviceProfilesResponse {
+  profiles: AdminDeviceProfileSummary[];
+  filter_options: {
+    form_factors: string[];
+    kinds: string[];
+    bases: string[];
+    socs: string[];
+  };
+  total: number;
+  limit: number;
+  offset: number;
+  next: number | null;
+}
+
+export interface AdminDeviceProfileFilters {
+  q?: string;
+  form_factor?: string;
+  base?: string;
+  soc?: string;
+  boot_verified?: string;
+  kind?: string;
+  report_id?: string | number;
+  limit?: number;
+  offset?: number;
+}
+
+export function listAdminDeviceProfiles(
+  filters: AdminDeviceProfileFilters = {},
+  opts?: CallOptions,
+): Promise<AdminDeviceProfilesResponse> {
+  const sp = new URLSearchParams();
+  if (filters.q) sp.set("q", filters.q);
+  if (filters.form_factor) sp.set("form_factor", filters.form_factor);
+  if (filters.base) sp.set("base", filters.base);
+  if (filters.soc) sp.set("soc", filters.soc);
+  if (filters.boot_verified !== undefined && filters.boot_verified !== "") sp.set("boot_verified", filters.boot_verified);
+  if (filters.kind) sp.set("kind", filters.kind);
+  if (filters.report_id !== undefined && filters.report_id !== "") sp.set("report_id", String(filters.report_id));
+  if (filters.limit != null) sp.set("limit", String(filters.limit));
+  if (filters.offset != null) sp.set("offset", String(filters.offset));
+  const qs = sp.toString();
+  return req(`/api/admin/device-profiles${qs ? `?${qs}` : ""}`, undefined, opts);
+}
+
+export function getAdminDeviceProfile(
+  id: number | string,
+  opts?: CallOptions,
+): Promise<{ profile: AdminDeviceProfileDetail }> {
+  return req(`/api/admin/device-profiles/${encodeURIComponent(String(id))}`, undefined, opts);
+}
+
+export function deleteAdminDeviceProfile(
+  id: number | string,
+  opts?: CallOptions,
+): Promise<{ deleted: number }> {
+  return req(`/api/admin/device-profiles/${encodeURIComponent(String(id))}`, { method: "DELETE" }, opts);
+}

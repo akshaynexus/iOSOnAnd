@@ -70,6 +70,8 @@ export interface Operation {
   multipart?: Schema;
   /** Alternate raw application/zip report body. */
   rawReportZip?: boolean;
+  /** Raw application/zip device profile body with X-OneiOS-Profile header. */
+  rawProfileZip?: boolean;
   /** Body is optional (an empty body is {}). */
   bodyOptional?: boolean;
   /** Success status -> response schema. */
@@ -687,6 +689,12 @@ const QUERY: Record<string, Schema> = {
   report_bundle: { name: 'bundle', in: 'query', description: '1: only reports with a log bundle; 0: only without', schema: { type: 'string', enum: ['0', '1'] } },
   report_attested: { name: 'attested', in: 'query', description: '1: only attested reports; 0: only unattested', schema: { type: 'string', enum: ['0', '1'] } },
   report_sort: { name: 'sort', in: 'query', description: 'newest (default), oldest, fps (highest average FPS first) or faults (most kernel and host faults first)', schema: { type: 'string', enum: ['newest', 'oldest', 'fps', 'faults'] } },
+  profile_form_factor: { name: 'form_factor', in: 'query', description: 'filter by device form factor: slab, fold-book or fold-flip', schema: { type: 'string', enum: ['slab', 'fold-book', 'fold-flip'] } },
+  profile_base: { name: 'base', in: 'query', description: 'filter by matched host base profile name', schema: str() },
+  profile_soc: { name: 'soc', in: 'query', description: 'substring filter on profile SoC', schema: str() },
+  profile_boot_verified: { name: 'boot_verified', in: 'query', description: '1 or 0 (true or false): server-side boot verification status', schema: { type: 'string', enum: ['0', '1', 'false', 'true'] } },
+  profile_kind: { name: 'kind', in: 'query', description: 'submission kind: session_profile, device_test or bug_report', schema: { type: 'string', enum: ['session_profile', 'device_test', 'bug_report'] } },
+  profile_report_id: { name: 'report_id', in: 'query', description: 'filter by linked report id', schema: int() },
   offset: { name: 'offset', in: 'query', description: 'rows to skip (the next of the previous page); default 0', schema: { type: 'integer', minimum: 0, default: 0 } },
   base: { name: 'base', in: 'query', description: 'only devices with this base', schema: ref('Base') },
   gpu: { name: 'gpu', in: 'query', description: 'only devices on this GPU or GPU family (case-insensitive): a model ("Adreno 619", "Mali-G57"), or a family ("Adreno 6xx", "Mali Valhall")', schema: str(undefined, { examples: ['Adreno 6xx'] }) },
@@ -1023,6 +1031,37 @@ export const OPERATIONS: Operation[] = [
     description: "?days=7|30|90 (default 30) sets the daily range; device and runtime narrow all activity and measurements. groups includes every matching device and runtime combination. Selector options and downloads are global. Known regional variants share one phone key. Runtime groups exclude appended iOS and kernel details. Computed in D1: installs are distinct anonymous devices across telemetry and attested reports; per phone, runtime and app version the sessions, FPS average, minimum, highest recorded session peak (fps_max, null without a measurement) and fault counts; daily sessions, new installs and reports by state. downloads are the akshaynexus/OneiOS release download counts per release and per asset kind (APK, runtime package, oneios-tool; checksums left out), read from GitHub at most once an hour (cached in D1); when GitHub is unreachable the last counts (or none) come with a note. Aggregates only; admins also get top_failed.",
     query: ['stats_days', 'device', 'report_runtime'], ok: { 200: obj({ stats: ref('TelemetryStats') }, ['stats']) } },
 
+  { method: 'post', path: '/api/device-profiles', auth: 'login', tag: 'reports', summary: 'submit private OneOS host profile and session info with a verified redacted ZIP bundle (report:write)',
+    description: 'Receives raw Content-Type: application/zip (<= 100 MB) plus base64 UTF-8 JSON in X-OneiOS-Profile (<= 64 KiB base64). Requires a valid PoW attestation from GET /api/reports/challenge bound to sha256(zip) === attestation.bundle_sha256, bounded privacy redaction scan, and server-side ZIP log verification (redaction-manifest.txt required; kind="device_test" rejects with 422 when xnuhost-session.log does not prove iOS boot; kind="session_profile" stores unbooted profiles with boot_verified=false for debugging). Never publicly readable.',
+    rawProfileZip: true,
+    ok: {
+      201: obj(
+        {
+          profile: obj({ id: int(), boot_verified: bool(), has_bundle: bool(), bundle_sha256: str(), created_at: str() }, ['id', 'boot_verified', 'has_bundle', 'bundle_sha256', 'created_at']),
+          verification: obj({ boot_verified: bool(), returned_cleanly: bool(), runtime_version: nullable(str()), runtime_engine: nullable(str()), warnings: arr(str()) }, ['boot_verified', 'returned_cleanly', 'runtime_version', 'runtime_engine', 'warnings']),
+        },
+        ['profile', 'verification'],
+      ),
+    },
+    errors: [400, 401, 403, 404, 409, 411, 413, 415, 422, 429] },
+  { method: 'get', path: '/api/admin/device-profiles', auth: 'admin', tag: 'reports', summary: 'list private OneOS device profile submissions (admin only)',
+    description: 'Strictly admin-only (401/403 for non-admins). Supports filtering by q, form_factor, base, soc, boot_verified, kind, and report_id.',
+    query: ['q', 'profile_form_factor', 'profile_base', 'profile_soc', 'profile_boot_verified', 'profile_kind', 'profile_report_id', 'limit_history', 'offset'],
+    ok: { 200: { allOf: [obj({ profiles: arr({ type: 'object' }), filter_options: { type: 'object' } }, ['profiles', 'filter_options']), ref('Page')] } },
+    errors: [400, 401, 403] },
+  { method: 'get', path: '/api/admin/device-profiles/{id}', auth: 'admin', tag: 'reports', summary: 'inspect one private OneOS device profile submission (admin only)',
+    description: 'Strictly admin-only. Returns full private profile_info, session_info, server-computed log_verification, device_fp, and linked report/issue metadata.',
+    ok: { 200: obj({ profile: { type: 'object' } }, ['profile']) },
+    errors: [401, 403, 404] },
+  { method: 'delete', path: '/api/admin/device-profiles/{id}', auth: 'admin', tag: 'reports', summary: 'delete a private OneOS device profile submission (admin only)',
+    description: 'Strictly admin-only. Removes the submission row and cleans up any standalone device-profiles/ R2 ZIP object.',
+    ok: { 200: deleted(int()) },
+    errors: [401, 403, 404] },
+  { method: 'get', path: '/api/admin/device-profiles/{id}/bundle', auth: 'admin', tag: 'reports', summary: 'download a private device profile ZIP bundle (admin only)',
+    description: 'Strictly admin-only. Streams the private ZIP bundle from R2 with its SHA-256 in X-Bundle-SHA256.',
+    ok: { 200: { description: 'the private ZIP bundle', content: { 'application/zip': { schema: { type: 'string', format: 'binary' } }, 'application/json': { schema: { type: 'string', format: 'binary', description: 'the bundle bytes (not JSON)' } } } } },
+    errors: [401, 403, 404, 503] },
+
   { method: 'get', path: '/api/porting', auth: 'public', tag: 'porting', summary: 'porting records: each port repo\'s per-area status (device-verified, host-verified, implemented, planned)',
     description: 'CLI: `porting`. Filters: device, repo, codename, component (records that use it, e.g. Adreno740), framework, area with status (e.g. area=gpu&status=device-verified). Best-verified first.',
     query: ['device', 'limit_media', 'offset'], ok: { 200: page('records', ref('PortingRecordSummary')) }, errors: [400] },
@@ -1274,6 +1313,11 @@ export const TITLES: Record<string, string> = {
   'GET /api/telemetry': 'Compare session FPS by device and runtime',
   'POST /api/telemetry': 'Send session telemetry',
   'GET /api/telemetry/stats': 'Compare device and runtime FPS peaks',
+  'POST /api/device-profiles': 'Submit private OneOS device profile',
+  'GET /api/admin/device-profiles': 'List private device profiles',
+  'GET /api/admin/device-profiles/{id}': 'Inspect private device profile',
+  'DELETE /api/admin/device-profiles/{id}': 'Delete private device profile',
+  'GET /api/admin/device-profiles/{id}/bundle': 'Download private profile bundle',
   'GET /api/posts': 'List posts',
   'POST /api/posts': 'Add a post',
   'GET /api/posts/{id}': 'Get a post',
@@ -1427,6 +1471,12 @@ function operationObject(op: Operation): Schema {
           schema: { type: 'string', format: 'binary', description: 'Complete redacted ZIP (100,000,000 bytes max). Send exact Content-Length and standard base64 of the UTF-8 JSON report fields in X-OneiOS-Report.' },
         },
       } } }
+      : op.rawProfileZip
+        ? { requestBody: { required: true, content: {
+          'application/zip': {
+            schema: { type: 'string', format: 'binary', description: 'Redacted ZIP bundle (<= 100 MB). Send exact Content-Length and base64 UTF-8 JSON metadata in X-OneiOS-Profile (<= 64 KiB base64).' },
+          },
+        } } }
       : op.body
         ? { requestBody: { required: !op.bodyOptional, content: { 'application/json': { schema: op.body } } } }
         : op.multipart

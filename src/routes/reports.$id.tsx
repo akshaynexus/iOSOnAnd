@@ -11,7 +11,12 @@ import { ReportDetailSkeleton } from "@/components/RouteSkeletons";
 import { ArrowLeft, Download, ExternalLink } from "lucide-react";
 import { StateBadge } from "@/components/ReportsDashboard";
 import { TelemetryCard } from "@/components/ReportTelemetry";
-import { loadReportPage, type ReportDetail } from "@/lib/client";
+import {
+  listAdminDeviceProfiles,
+  loadReportPage,
+  type AdminDeviceProfileSummary,
+  type ReportDetail,
+} from "@/lib/client";
 import { modelLabel, phoneReportLabel, runtimeEngineLabel, runtimeLabel } from "@/lib/reportLabels";
 import { seo } from "@/lib/seo";
 import { formatDate, relativeTime } from "@/lib/utils";
@@ -33,6 +38,7 @@ function ReportDetailPage() {
   const { report: initial } = Route.useLoaderData();
   const { user } = useAuth();
   const [adminReport, setAdminReport] = useState<ReportDetail | null>(null);
+  const [linkedProfiles, setLinkedProfiles] = useState<AdminDeviceProfileSummary[]>([]);
   useEffect(() => {
     if (!initial || !user?.is_admin) return;
     let live = true;
@@ -40,6 +46,11 @@ function ReportDetailPage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d: any) => {
         if (live && d?.report) setAdminReport(d.report as ReportDetail);
+      })
+      .catch(() => {});
+    listAdminDeviceProfiles({ report_id: initial.id, limit: 10 })
+      .then((res) => {
+        if (live) setLinkedProfiles(res.profiles);
       })
       .catch(() => {});
     return () => {
@@ -168,6 +179,53 @@ function ReportDetailPage() {
             {report.settings.map((s) => (
               <li key={s} className="rounded-md border bg-muted/40 px-2 py-0.5 font-mono text-xs break-all">
                 {s}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {user?.is_admin && linkedProfiles.length > 0 ? (
+        <section className="flex flex-col gap-3 rounded-[14px] border bg-card p-4">
+          <h2 className="text-sm font-semibold">
+            Private profile &amp; session info <span className="text-xs font-normal text-muted-foreground">(admin only)</span>
+          </h2>
+          <ul className="divide-y">
+            {linkedProfiles.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    to="/admin/profiles/$id"
+                    params={{ id: String(p.id) }}
+                    className="font-medium underline-offset-4 hover:underline"
+                  >
+                    Profile #{p.id}
+                  </Link>
+                  <span
+                    className={
+                      p.boot_verified
+                        ? "rounded-full border border-works/40 bg-works-soft px-2 py-0.5 text-xs font-medium text-works-fg"
+                        : "rounded-full border border-broken/40 bg-broken-soft px-2 py-0.5 text-xs font-medium text-broken-fg"
+                    }
+                  >
+                    {p.boot_verified ? "Boot verified" : "Unverified"}
+                  </span>
+                  {p.matched_base ? <span className="font-mono text-xs text-muted-foreground">base: {p.matched_base}</span> : null}
+                  {p.form_factor ? <span className="text-xs text-muted-foreground">{p.form_factor}</span> : null}
+                  {p.soc ? <span className="font-mono text-xs text-muted-foreground">{p.soc}</span> : null}
+                  {p.warnings_count > 0 ? (
+                    <span className="text-xs text-in-progress-fg">
+                      {p.warnings_count} {p.warnings_count === 1 ? "warning" : "warnings"}
+                    </span>
+                  ) : null}
+                </div>
+                <Link
+                  to="/admin/profiles/$id"
+                  params={{ id: String(p.id) }}
+                  className="inline-flex h-8 items-center rounded-md border px-2.5 text-xs font-medium hover:bg-muted"
+                >
+                  Inspect profile
+                </Link>
               </li>
             ))}
           </ul>

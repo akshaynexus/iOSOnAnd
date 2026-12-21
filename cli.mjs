@@ -507,6 +507,11 @@ Reports (triage, telemetry and admin log bundles):
   report-get <id>           full report details: works/broken/changed, settings, telemetry, worked/failed, config
   report-bundle <id> [--out FILE]
                             admin only: download the private log bundle and verify X-Bundle-SHA256
+  admin profiles [--q Q] [--form-factor F] [--base B] [--soc S] [--boot-verified 0|1] [--kind K] [--report-id ID] [--limit N]
+                            admin only: list private OneOS device profile & session submissions
+  admin profile <id>        admin only: inspect one private device profile submission
+  admin profile-bundle <id> [--out FILE]
+                            admin only: download one private profile's ZIP bundle and verify X-Bundle-SHA256
 
 Offline:
   queue <write command> [args]  append the command to ./TRACKER_QUEUE.md
@@ -1703,6 +1708,56 @@ async function main() {
       fs.writeFileSync(outPath, bytes);
       out({ ok: true, id: Number(id), file: outPath, bytes: bytes.length, sha256: gotSha, content_type: ct });
       return;
+    }
+    case "admin": {
+      const sub = positionals[0];
+      if (sub === "profiles") {
+        const q = new URLSearchParams();
+        if (str(flags, "q")) q.set("q", flags.q);
+        if (str(flags, "form-factor")) q.set("form_factor", flags["form-factor"]);
+        if (str(flags, "base")) q.set("base", flags.base);
+        if (str(flags, "soc")) q.set("soc", flags.soc);
+        if (str(flags, "boot-verified")) q.set("boot_verified", flags["boot-verified"]);
+        if (str(flags, "kind")) q.set("kind", flags.kind);
+        if (str(flags, "report-id")) q.set("report_id", flags["report-id"]);
+        if (str(flags, "limit")) q.set("limit", flags.limit);
+        if (str(flags, "offset")) q.set("offset", flags.offset);
+        out(await api(`/api/admin/device-profiles${q.toString() ? `?${q}` : ""}`, { auth: true }));
+        return;
+      }
+      if (sub === "profile") {
+        const id = positionals[1];
+        if (!id || !/^\d+$/.test(id)) throw usage("usage: admin profile <id>");
+        out(await api(`/api/admin/device-profiles/${id}`, { auth: true }));
+        return;
+      }
+      if (sub === "profile-bundle") {
+        const id = positionals[1];
+        if (!id || !/^\d+$/.test(id)) throw usage("usage: admin profile-bundle <id> [--out FILE]");
+        const token = tokenSource().token;
+        if (!token) throw new CliError("not logged in: run `node cli.mjs login` or pass TRACKER_TOKEN=<admin key>");
+        const res = await fetch(`${TRACKER_URL}/api/admin/device-profiles/${id}/bundle`, {
+          headers: { authorization: `Bearer ${token}` },
+          redirect: "manual",
+        });
+        if (!res.ok) {
+          const text = await res.text();
+          throw new CliError(`HTTP ${res.status}: ${text}`);
+        }
+        const bytes = Buffer.from(await res.arrayBuffer());
+        const wantSha = (res.headers.get("x-bundle-sha256") || "").trim().toLowerCase();
+        const gotSha = crypto.createHash("sha256").update(bytes).digest("hex");
+        if (wantSha && wantSha !== gotSha) {
+          throw new CliError(`bundle SHA-256 mismatch: expected ${wantSha}, got ${gotSha}`);
+        }
+        const ct = res.headers.get("content-type") || "";
+        const ext = ct.includes("zip") ? "zip" : "gz";
+        const outPath = str(flags, "out") || `device-profile-${id}.${ext}`;
+        fs.writeFileSync(outPath, bytes);
+        out({ ok: true, id: Number(id), file: outPath, bytes: bytes.length, sha256: gotSha, content_type: ct });
+        return;
+      }
+      throw usage("usage: admin profiles | admin profile <id> | admin profile-bundle <id> [--out FILE]");
     }
     case "check":
       return cmdCheck();
