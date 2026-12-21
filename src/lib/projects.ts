@@ -41,14 +41,14 @@ export const PROJECTS: Project[] = [
   {
     "id": "oneios",
     "kind": "Runs next to One UI",
-    "install": "Temp root or KernelSU; nothing flashed, Android stays",
+    "install": "Working temporary or existing root, no bootloader unlock or flashing",
     "installSteps": [
       {
-        "title": "Get temp root",
-        "detail": "Get temp root from either temproot.rootmygalaxy or the Root My Galaxy S24 apps (permanent root like KernelSU also works). Nothing is flashed and Android stays intact."
+        "title": "Check the exact Galaxy",
+        "detail": "Match the model number, chipset and firmware to the device list. Confirm working temporary root or existing root before starting. A profile alone does not confirm a boot."
       },
       {
-        "title": "Install the latest OneiOS OneOS APK",
+        "title": "Install the OneOS APK",
         "detail": "Download and install the latest OneOS APK from OneiOS releases.",
         "links": [
           { "label": "OneiOS releases", "href": "https://github.com/akshaynexus/OneiOS/releases" },
@@ -62,15 +62,15 @@ export const PROJECTS: Project[] = [
     ],
     "name": "OneiOS",
     "family": "OneiOS",
-    "summary": "iOS next to One UI on a Galaxy: a source-built XNU runs on One UI's own kernel, and the OneOS APK installs and switches between One UI and OneiOS.",
+    "summary": "Start with OneiOS on recent Samsung Galaxy devices with a locked bootloader, no OEM unlocking and working temporary root. It runs iOS alongside One UI on Android's kernel.",
     "repos": [
       "akshaynexus/OneiOS",
       "akshaynexus/OneOS"
     ],
     "docs": "https://github.com/akshaynexus/OneiOS/tree/main/docs",
-    "reference": "Galaxy S24 Ultra (SM-S928), temp root (temproot.rootmygalaxy / Root My Galaxy S24 apps) or KernelSU; Snapdragon 8 Gen 3 (SM8650)",
+    "reference": "Galaxy S24 Ultra (SM-S928B), Snapdragon 8 Gen 3 (SM8650)",
     "runs": "iOS 27.2.1 (24B156) & 27.0.1 (24A446), Apple's binaries unchanged, on XNU 12377",
-    "boot": "Nothing is flashed: get temp root from temproot.rootmygalaxy or the Root My Galaxy S24 apps, install the latest OneiOS OneOS APK, then run and install OneiOS inside the app. A key chord returns to One UI and Android's data stays.",
+    "boot": "OneOS starts hosted XNU with root access and switches back to One UI. Android stays installed and the bootloader can stay locked.",
     "works": [
       "Home Screen, lock screen, Control Center and swipe unlock",
       "GPU compositing at 120 Hz on metal2vulkan-rt",
@@ -82,9 +82,10 @@ export const PROJECTS: Project[] = [
     "missing": [
       "Not goals: passcode, Face ID, Wallet, calls, SMS"
     ],
-    "startAPort": "Don't fork for a new Galaxy: add the phone to the host device table (runtime/bridges/hw/host_device.rs), a host profile and a device record (docs/s25.md is the template), prove its backend against the stand-in tests, and run scripts/port/verify-host.sh. The S25, S25 Ultra, S26 Ultra and A56 forks are listed in docs/forks.md.",
+    "startAPort": "Check devices.json and docs/forks.md for your variant. To add support, fork akshaynexus/OneiOS from main and follow docs/porting.md. Add the host match, CLI mirror, profile and device record. Regenerate the manifest, run host tests, then verify a hosted boot, touch and return to One UI on the phone.",
     "sources": [
       "https://github.com/akshaynexus/OneiOS",
+      "https://github.com/akshaynexus/OneiOS/blob/main/docs/porting.md",
       "https://github.com/akshaynexus/OneiOS/blob/main/docs/architecture.md",
       "https://github.com/akshaynexus/OneiOS/blob/main/docs/forks.md"
     ]
@@ -178,7 +179,7 @@ export const PROJECTS: Project[] = [
     "boot": "An Android boot image (BootShim, UEFI, device tree, payload) started with fastboot boot, then UEFI, UniXNU.efi, DarwinBoot and XNU. The OS images go to userdata with fastboot flash userdata.",
     "works": [
       "iPadOS home screen and Settings",
-      "Native Adreno 740 kernel driver with Metal (AdrenoMetal)",
+      "NativeMetal with the Adreno740 kernel driver on sheng (iPadOS 27)",
       "Touch, display, UFS storage",
       "Keyboard cover, Bluetooth (AirPods), USB pairing with a Mac (sheng page)",
       "Wi-Fi scan, WPA2 join and DHCP (sheng page)"
@@ -191,6 +192,7 @@ export const PROJECTS: Project[] = [
     "sources": [
       "https://github.com/UniXNU/UniXNU",
       "https://unixnu.com/porting/",
+      "https://unixnu.com/porting/gpu",
       "https://unixnu.com/devices/sheng"
     ]
   },

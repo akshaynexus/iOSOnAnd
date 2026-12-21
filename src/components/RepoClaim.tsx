@@ -9,7 +9,7 @@ import { Field } from "@/components/Field";
 import { useAuth } from "@/components/auth";
 import { useAction } from "@/components/useAction";
 import { CopyButton, PrimaryAction } from "@/components/common";
-import { agentPrompt, continuePrompt, portPrompt, trackerSupportPrompt } from "@/lib/agentPrompt";
+import { agentPrompt, continuePrompt, portPrompt, trackerSupportPrompt, type ContinuePromptInput, type PortPromptInput } from "@/lib/agentPrompt";
 import { claimRepo, getForkByRepo, listDeviceNames, searchCatalog, verifyRepoClaim, type CatalogEntry, type Fork, type RepoClaim } from "@/lib/client";
 import { cn, formatDate, relativeTime } from "@/lib/utils";
 import { LinkGithubCallout } from "@/components/LinkGithub";
@@ -102,13 +102,10 @@ export function TrackerSupportBox({ repo, device, open = false }: { repo?: strin
  * `references`, and plan the port. Filled in on a phone's page.
  */
 export function PortPromptBox({
-  device,
-  deviceName,
   open = false,
   summary,
-}: {
-  device?: string;
-  deviceName?: string;
+  ...phone
+}: Omit<PortPromptInput, "site"> & {
   open?: boolean;
   /** The expander's label, when a heading above already names the prompt. */
   summary?: string;
@@ -116,9 +113,9 @@ export function PortPromptBox({
   const site = useSite();
   return (
     <PromptDetails
-      summary={summary ?? (deviceName ? `Port iOS to the ${deviceName}` : "Port iOS to your phone")}
+      summary={summary ?? (phone.deviceName ? `Port iOS to the ${phone.deviceName}` : "Port iOS to your phone")}
       intro="Paste this into your coding agent. It looks up your phone's specs, uses the tracker to pick the project to start from and the ports on the closest chip, finds GPU acceleration and driver code that fits its specs, shows you a plan before touching anything, then puts your repo and phone on the tracker as soon as the repo exists, so its page fills in as the port makes progress. New code is Rust first."
-      text={portPrompt({ site: site || "https://<this site>", device, deviceName })}
+      text={portPrompt({ ...phone, site: site || "https://<this site>" })}
       open={open}
     />
   );
@@ -610,10 +607,10 @@ export function AddPhoneOrRepo({ devices }: { devices: { slug: string; name: str
  * device it is (or reads it over adb), so the dialog asks nothing.
  */
 /** "Run or improve it" on a phone with a port: the continue prompt for that phone and its main repo. */
-export function ContinuePortButton({ device, deviceName, repo, soc, gpu }: { device: string; deviceName: string; repo?: string; soc?: string; gpu?: string }) {
+export function ContinuePortButton(phone: Omit<ContinuePromptInput, "site">) {
   const [open, setOpen] = useState(false);
   const site = useSite();
-  const text = continuePrompt({ site: site || "https://<this site>", device, deviceName, repo, soc, gpu });
+  const text = continuePrompt({ ...phone, site: site || "https://<this site>" });
   const [copied, setCopied] = useState(false);
   async function copy() {
     try {

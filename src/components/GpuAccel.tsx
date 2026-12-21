@@ -73,7 +73,7 @@ function AccelForm({ deviceSlug, accel, onDone }: { deviceSlug: string; accel: G
         </NativeSelect>
       </Field>
       <Field id="gpu-stack" label="How it works">
-        <Input id="gpu-stack" value={stack} onChange={(e) => setStack(e.target.value)} placeholder="AdrenoMetal → metal2vulkan → Turnip → kernel driver" maxLength={500} />
+        <Input id="gpu-stack" value={stack} onChange={(e) => setStack(e.target.value)} placeholder="Graphics API → renderer → kernel driver" maxLength={500} />
       </Field>
       <div className="grid grid-cols-[6rem_1fr] gap-3">
         <Field id="gpu-fps" label="FPS">
@@ -265,7 +265,11 @@ export function GpuAccelSection({ device, editable }: { device: Device; editable
               {r}
             </a>
           ))}
-          {device.gpu_driver ? <span title="The open driver whose code is the hardware reference">Open driver: {device.gpu_driver}</span> : null}
+          {device.gpu_driver ? (
+            <a href="/docs/gpu-drivers" className="underline-offset-4 hover:underline">
+              Hardware reference · {device.gpu_driver}
+            </a>
+          ) : null}
           {a?.source ? <SourceLink source={a.source} /> : null}
           {a ? (
             <span className="ml-auto">

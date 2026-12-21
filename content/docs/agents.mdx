@@ -56,7 +56,7 @@ requests itself. `node cli.mjs --help` lists every command; these are the ones a
 | own a repo | `repo-claim OWNER/REPO [--device D]`, `repo-verify ID`, `repo-add OWNER/REPO --device D` |
 | read | `areas`, `status-get --device D [--area A]`, `fork-list`, `media-list`, `lineage` |
 | write a status | `status-set D AREA STATE --detail "..." --source "..." [--photo FILE ...]` (the photos are linked to this change) |
-| GPU acceleration | `gpu-set D --method metal-vulkan --stack "..." --fps 40-58 --fps-note "..." --repos R --source "..."`, `gpu-get D` |
+| GPU acceleration | `gpu-get D`, then `gpu-set D --method M --stack "..." [--fps N --fps-note "scene"] --repos R --detail "..." --source "..."` |
 | GPU issues | `gpu-issue-add D "<symptom>" --kind white-widgets --cause "..." --source "..."`, `gpu-issue-set D ID --state fixed --fix "..."`, `gpu-issues --kind black-ui` (every phone) |
 | notable features | `features D`, `feature-add D "NAME" STATE --detail "..." --source "..." [--photo FILE ...]`, `feature-set D ID [--photo FILE ...]` |
 | attach proof | `media-upload FILE --device D [--area A] [--history ID] [--feature ID] [--caption T]`, `media-link ID --history ID\|--feature ID` |
@@ -93,6 +93,12 @@ survives a lost USB link. Its USB Ethernet gadget also streams the console durin
 For XNU hosted under Android, OneiOS uses adb to follow the session log. The prompt links the
 source patches and scripts and gives manual checks such as `op10tool bootlog` and
 `oneios-tool phone log --follow`.
+
+The new-port and "Run or improve it" prompts use the [GPU driver guide](/docs/gpu-drivers).
+On a phone page they look up sources for its GPU, falling back to the chip when necessary.
+For example, an Adreno 740 prompt points to UniXNU's direct NativeMetal path. Check the port's
+build and device logs before recording which backend ran. Older results can describe a different
+plugin even on the same phone.
 
 Both prompts use the [Rust crate guide](/docs/rust-crates). The agent names the library and
 public API for each operation in the plan. For example, `oneios-phone` can collect a live log,
@@ -133,6 +139,35 @@ GitHub, the agent puts it on the tracker.
    ([Keep the tracker updated](/docs/maintain-a-repo)).
 
 A new port gets its phone page on day one, and the page fills in as the work progresses.
+
+## Locked Samsung phones
+
+On a recent Samsung Galaxy with a locked bootloader and no OEM unlock option, **recommend
+[OneiOS](https://github.com/akshaynexus/OneiOS) first** if temporary root or existing root
+works on that firmware. Hosted XNU runs alongside One UI on Android's kernel. The bootloader
+stays locked and no partitions need flashing. Check root on the exact build before a session.
+Without working root, you can still develop and run host tests. Phone validation remains pending.
+
+1. Check the [device list](https://github.com/akshaynexus/OneiOS/blob/21ebd72fde3ea823a7b23415a6773610c5fab3ab/README.md#devices), [known forks](https://github.com/akshaynexus/OneiOS/blob/21ebd72fde3ea823a7b23415a6773610c5fab3ab/docs/forks.md)
+   and tracker. Match the full Samsung model number, codename, firmware, SoC and GPU. Snapdragon
+   and Exynos variants of the same Galaxy can need different profiles.
+2. If support is missing, [fork akshaynexus/OneiOS](https://github.com/akshaynexus/OneiOS/blob/21ebd72fde3ea823a7b23415a6773610c5fab3ab/CONTRIBUTING.md) and branch from
+   `main`. Follow the [device porting guide](https://github.com/akshaynexus/OneiOS/blob/21ebd72fde3ea823a7b23415a6773610c5fab3ab/docs/porting.md). With authorized adb
+   and no active guest, use the upstream `oneios-tool phone status`, `phone hw` and `phone cpu`
+   checks. Keep raw hardware reports private. The hardware snapshot needs working root.
+3. Add a precise match in [the host table](https://github.com/akshaynexus/OneiOS/blob/21ebd72fde3ea823a7b23415a6773610c5fab3ab/runtime/bridges/hw/host_device.rs) and
+   [the CLI mirror](https://github.com/akshaynexus/OneiOS/blob/21ebd72fde3ea823a7b23415a6773610c5fab3ab/tools/oneios-tool/crates/oneios-phone/src/host.rs).
+   Record device facts in `profiles/host-<device>-<soc>.toml` and `docs/<device>.md`.
+   The runtime table selects defaults. Preserve the S24 Ultra defaults and regenerate
+   `devices.json` using the upstream guide.
+4. Test the target, sibling models and the other chipset variant. Run the guide's
+   `oneios-phone`, `onebridges` and `xnuhost` tests plus `sh scripts/port/test-verify-host.sh`.
+   Start with `session-mode=hosted` and `gpu=2d` where supported. Confirm the Home Screen,
+   touch and a clean return to One UI before testing [acceleration](/docs/gpu-drivers).
+   Report host tests and device results separately.
+
+For a direct fork, use `repo-lineage OWNER/REPO --base akshaynexus/OneiOS --relation fork-of --base-project OneiOS`.
+If the base is another fork, record that actual parent.
 
 ## Auth for agents
 

@@ -365,8 +365,8 @@ const SCHEMAS: Record<string, Schema> = {
     {
       device_slug: str(),
       method: { type: 'string', enum: ['native-metal', 'metal-vulkan', 'metal-gl', 'gles', 'virtio-gpu', 'cpu', 'other', 'unknown'], description: 'native-metal: a native Metal driver; metal-vulkan: Metal translated to Vulkan (metal2vulkan on Turnip, PanVK); metal-gl: Metal over OpenGL; gles: OpenGL ES only; virtio-gpu: forwarded to Android\'s GPU (a hosted guest); cpu: software rendering' },
-      method_label: str(undefined, { examples: ['Metal over Vulkan'] }),
-      stack: str('the chain of components', { examples: ['AdrenoMetal -> metal2vulkan -> Turnip -> Adreno740 kernel driver'] }),
+      method_label: str(undefined, { examples: ['Native Metal driver'] }),
+      stack: str('the components observed on this build', { examples: ['Metal -> NativeMetal -> Adreno740'] }),
       fps_low: nullable(num('frames per second, the low end')),
       fps_high: nullable(num('frames per second, the high end; null for one number')),
       fps_note: str('what was measured', { examples: ['idle lock screen; launches 20-32'] }),

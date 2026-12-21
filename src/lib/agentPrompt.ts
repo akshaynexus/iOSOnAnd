@@ -4,6 +4,7 @@
  * contract-v2 ("The AI prompt"); the docs page "Maintain a repo" shows the
  * same text. `site` is the tracker's origin (window.location.origin in the UI).
  */
+import { gpuResearch } from "./gpuPrompt";
 
 export interface AgentPromptInput {
   site: string;
@@ -16,6 +17,10 @@ export interface AgentPromptInput {
 }
 
 const q = (s: string) => `"${s.replace(/"/g, "'")}"`;
+
+function gpuRecord(cli: string, device: string): string {
+  return `Record only the observed GPU path. Read ${cli} gpu-get ${device} first, then ${cli} gpu-set ${device} --method native-metal|metal-vulkan|metal-gl|gles|virtio-gpu|cpu|other|unknown --stack "<observed components>" [--fps <measured> --fps-note "<scene>"] --repos OWNER/REPO --detail "<build and test>" --source "<link>".`;
+}
 
 export function agentPrompt({ site, repo, device, newDevice }: AgentPromptInput): string {
   const SITE = site.replace(/\/+$/, "");
@@ -54,7 +59,7 @@ export function agentPrompt({ site, repo, device, newDevice }: AgentPromptInput)
     `   Only claim what a log, capture or pushed doc shows. Ask me when unsure, and before changing a state set by hand.`,
     `   Something the areas don't cover, or uncommon hardware that works (an IR blaster, a stylus, a second screen): node cli.mjs feature-add ${DEVICE} "<name>" works --detail "..." --source "<link>"`,
     `   A GPU problem you can name (white widgets, black blurs, GPU faults, out of memory): node cli.mjs gpu-issue-add ${DEVICE} "<symptom>" --kind white-widgets|black-ui|gpu-fault|out-of-memory|artifacts|slow|crash|other --cause "<what causes it>" [--fix "<what fixed it>" --state fixed] --source "<log or commit>"`,
-    `   How the GPU acceleration works and how fast, when the repo or I can show it: node cli.mjs gpu-set ${DEVICE} --method native-metal|metal-vulkan|metal-gl|gles|virtio-gpu|cpu|other --stack "<chain, e.g. AdrenoMetal -> metal2vulkan -> Turnip>" --fps 40-58 --fps-note "<what was measured>" --repos OWNER/REPO --source "<link>"`,
+    `   ${gpuRecord("node cli.mjs", DEVICE)} See ${SITE}/docs/gpu-drivers to distinguish direct Metal from translation.`,
     `5. Attach proof only after asking me (show me the exact file and caption first, even if updates are set to auto): add --photo <file> (repeatable) to the status-set or feature-add it proves, or node cli.mjs media-upload <file> --device ${DEVICE} --area <area> --caption "..."`,
     `6. Check the result: node cli.mjs whoami`,
     `7. Set up tracker support and the skill in the repo, so its page stays current as we keep working:`,
@@ -98,7 +103,7 @@ export function trackerSupportPrompt({ site, repo, device }: AgentPromptInput): 
     `   - first use: ask the user once how tracker updates and release posts should go (auto, ask or off) and save the answers in ~/.config/iosonand/agent-prefs.json (never committed)`,
     `   - read first: <CLI> status-get --device ${DEVICE}; the area slugs: <CLI> areas`,
     `   - record after a phone boot: <CLI> status-set ${DEVICE} <area> works|in-progress|broken --detail "<phone model, build, date, log line>" --source "<public commit, doc or issue URL>" --os ios|macos|tvos --version "<e.g. iOS 27.2>"`,
-    `   - GPU acceleration and issues: <CLI> gpu-set ${DEVICE} ... and <CLI> gpu-issue-add ${DEVICE} ...; notable extra hardware: <CLI> feature-add ${DEVICE} ...`,
+    `   - Verify the GPU path with ${SITE}/docs/gpu-drivers before <CLI> gpu-set ${DEVICE}. Use <CLI> gpu-issue-add ${DEVICE} for issues and <CLI> feature-add ${DEVICE} for notable extra hardware.`,
     `   - release updates (per posts pref): <CLI> update ${DEVICE} --text "<release summary and URL>" (post-add is for Reddit links only)`,
     `   - images and videos: always ask and show the exact file and caption before any --photo, media-upload or update with files, even when updates are set to auto`,
     `   - no personal data, no vendor files, no keys in git; only claim what a log, capture or pushed doc shows; unproven stays unknown`,
@@ -128,8 +133,17 @@ export interface PortPromptInput {
   deviceName?: string;
   /** Codename or model number, for a phone the tracker does not list. */
   model?: string;
-  /** Chip, for a phone the tracker does not list. */
   soc?: string;
+  /** The device's GPU takes precedence over a lookup by chip. */
+  gpu?: string;
+  /** Existing tracker family, when known. */
+  base?: string;
+}
+
+const oneiosChoice = `For a Samsung Galaxy with a locked bootloader and no OEM unlocking, recommend hosted OneiOS first if temporary root or existing root works on this exact model and firmware. Check this early on recent One UI devices. OneiOS runs iOS alongside Android without unlocking, flashing or wiping. If root is unavailable, explain that hosted testing is blocked. You can still develop the profile and run host tests.`;
+
+function oneiosPort(site: string): string {
+  return `Check devices.json, docs/forks.md and https://github.com/akshaynexus/OneiOS/blob/main/docs/porting.md. Match the exact model, codename, SoC and firmware. Keep Snapdragon and Exynos variants separate. If support is missing, plan to fork akshaynexus/OneiOS from main and add this device on a branch. Update runtime/bridges/hw/host_device.rs and the oneios-phone host.rs mirror, add profiles/host-<device>-<soc>.toml and docs/<device>.md, regenerate devices.json and test sibling models. Start with session-mode=hosted and gpu=2d where supported. Verify Home Screen, touch and return to One UI before acceleration. A profile alone cannot confirm a boot. Follow ${site}/docs/agents#locked-samsung-phones.`;
 }
 
 /** Keep the same tooling choices in the new-port and existing-port prompts. */
@@ -148,7 +162,7 @@ function portTooling(site: string, step: 7 | 10): string[] {
   ];
 }
 
-export function portPrompt({ site, device, deviceName, model, soc }: PortPromptInput): string {
+export function portPrompt({ site, device, deviceName, model, soc, gpu, base }: PortPromptInput): string {
   const SITE = site.replace(/\/+$/, "");
   const name = deviceName?.trim();
   const slug = device?.trim();
@@ -171,19 +185,21 @@ export function portPrompt({ site, device, deviceName, model, soc }: PortPromptI
     `   ${CLI} --help lists every command. The HTTP API is described at ${SITE}/api/openapi.json (OpenAPI 3.1) and ${SITE}/api/docs; every GET is public JSON, so use curl when the CLI has no command for something.`,
     ``,
     `Research`,
-    `2. Learn the device's hardware. Search the web and the tracker for: exact model number and codename, chip (SoC part number, CPU cores and ARM version), GPU (model and generation), RAM, storage (UFS or eMMC), display panel and touch controller, Wi-Fi/Bluetooth chip, audio codec, modem, whether the bootloader unlocks and supports "fastboot boot" (Samsung uses Odin instead), and whether a Mu-Silicium (Windows on ARM) UEFI port exists.`,
+    `2. Learn the device's hardware. Check model number, codename, SoC, CPU cores and ARM version, GPU revision, RAM, storage, panel, touch controller, Wi-Fi/Bluetooth, audio codec and modem. Check the exact firmware, bootloader lock and OEM unlock option before picking a boot path.`,
+    `   ${oneiosChoice}`,
+    `   Only for a native boot, check whether the device can boot a custom image and has a Mu-Silicium UEFI port.`,
     `   Good sources: the phone's Linux device tree (mainline arch/arm64/boot/dts, postmarketOS wiki, LineageOS device and kernel trees), Mu-Silicium's device list, GSMArena for the basics.`,
     `   ${CLI} catalog "<name>"   codenames and model numbers from Google Play's device list${slug ? `\n   ${CLI} references --device ${slug}   this device on the tracker, and the other phones on its chip` : ""}`,
     `3. Find the existing ports and what works on them, mainly with the CLI, starting from my device:`,
     `   ${CLI} references --device <slug>   and ${CLI} status-get --device <slug>: my phone's own repos, branches and per-area states, when the tracker lists it.`,
     `   Nothing for my device: take its specs from step 2, find phones with similar specs (same chip first, then the same chip family, then the same GPU), and search those phones' repos, status, metal acceleration and other drivers:`,
     `   ${CLI} references --chip "<SoC part number, e.g. SM7325>"   and again with the marketing name: the ports on the same or a close chip, their repos and branches, and what works on each. Same chip is best, then the same chip family, then the same GPU.`,
-    `   ${CLI} references --gpu "<my GPU, e.g. Adreno 619>"   and again with the family (e.g. "Adreno 6xx", "Mali Valhall"): the phones on the same GPU, GPU work first, each with its GPU areas (metal, gles, gpu), the open driver to read, its repos and sources. Same GPU beats same chip for graphics.`,
-    `   ${CLI} porting --codename <codename>   (or porting <slug>, porting --component Adreno740): UniXNU's porting records, as on unixnu.com/devices. Per port repo and area (display, input, gpu, network, audio ...): verified on the device, host-tested, implemented or planned, with the components used. ${CLI} porting-get <record> gives the limits, next step and the exact build and boot commands; ${CLI} components wifi (or adreno, ufs ...) lists the drivers with the boards that run them.`,
+    `   ${CLI} porting --codename <codename> (or porting <slug>, porting --component <name>) lists UniXNU porting records per repo and area. Distinguish device verification, host tests, implementation and plans. ${CLI} components wifi (or adreno, ufs ...) lists drivers and their boards.`,
     `   ${CLI} status-get --device <slug>   every area of a close port (works, in-progress, broken, unknown) with its detail and source; ${CLI} history <slug> shows what changed and when.`,
     `4. Find GPU acceleration and other parts to reuse, matched to my specs:`,
+    ...gpuResearch(SITE, CLI, { soc, gpu }, base?.toLowerCase() === "oneios"),
     `   ${CLI} references --area metal   and --area gles, --area gpu: the phones where Metal or OpenGL ES acceleration works, with the repo, branch and source to read. The same for wifi, audio, touch, battery, modem, camera (${CLI} areas lists the names).`,
-    `   Outside the tracker, search GitHub and the web for my exact GPU and chips with "XNU", "IOKit", "kext", "iOS port": other ports' drivers first, then the open Linux driver as the hardware reference (registers, firmware loading, power sequencing). For the GPU that is Mesa and the kernel DRM driver: Adreno (freedreno, Turnip, msm), Mali (Panfrost, PanVK, Panthor), PowerVR (Mesa's powervr driver), Xclipse (RADV/amdgpu).`,
+    `   Search GitHub and the web for my exact chips with "XNU", "IOKit", "kext", "iOS port". Read other ports' drivers first. For registers, firmware loading and power sequencing, cross-check Adreno (freedreno, msm), Mali (Panfrost, Panthor), PowerVR (powervr) or Xclipse (RADV/amdgpu).`,
     `   Prefer the same GPU, Wi-Fi or audio chip as mine. Read their commits for that driver and reuse what fits. Check each license before copying: GPL code (most Linux drivers) is a reference unless the port's license allows it. Credit what you reuse.`,
     `   Known graphics failures, so they are not debugged from scratch (compare with ${CLI} references --area metal, --area video-encode):`,
     `   - White widgets or white snapshot placeholders: iOS writes widget and app snapshots as HEIC through CMPhoto, which asks VideoToolbox for a hardware HEVC encoder. With none, CMPhotoCompressionSessionAddImage fails (codec 'hvc1', error -12900) and the widget stays white. The fix that works: publish Apple's own AppleVideoToolboxParavirtualizationDriver service and back it with the phone's hardware encoder (Android MediaCodec), as OneiOS does; iOS 27 also needs VideoToolbox's tile session (ests, epti, etil, ecti). Read akshaynexus/OneiOS kernel/patches/oneios-hosted/codec/README.md and runtime/bridges/encoder (Rust). Record it as the video-encode area.`,
@@ -191,13 +207,14 @@ export function portPrompt({ site, device, deviceName, model, soc }: PortPromptI
     `   - GPU faults, hangs and out-of-memory: recover and log the fault instead of hanging (the Tab S7+ port recovers after GPU faults); heavy wallpapers can run out of GPU memory on 4 GB phones.`,
     `   Check who already hit it: ${CLI} gpu-issues --kind white-widgets (or black-ui, gpu-fault, out-of-memory ...), with their cause and fix.`,
     `   Log each symptom where others can find it: ${CLI} gpu-issue-add ${DEV} "<symptom>" --kind white-widgets|black-ui|gpu-fault|out-of-memory|artifacts|slow|crash|other --cause "<what causes it>" [--fix "<what fixed it>" --state fixed] --source "<log or commit>"; when it is fixed: ${CLI} gpu-issue-set ${DEV} <id> --state fixed --fix "...". Also set the area (metal, gles, gpu, video-encode) with status-set.`,
-    `5. Pick the base project. Each one's page (how it boots, what works, its phones and repos) is ${SITE}/?tab=repos&family=<name>, e.g. family=HackiOS:`,
+    `5. Pick the base project by boot path first, then by chip. See ${SITE}/?tab=repos&family=<name> for each project's devices and sources.`,
+    `   - OneiOS (https://github.com/akshaynexus/OneiOS) hosts XNU on Android's kernel. The OneOS app switches between One UI and iOS. ${oneiosPort(SITE)}`,
+    `   Consider the following native bases only if the phone can boot a custom image.`,
     `   - HackiOS (oosexgang/hakios-xnu-kernel): native XNU; fastboot boot of a Mu-Silicium UEFI and their EFI loader, iOS runs from RAM and nothing is flashed. Best for the Snapdragon 778G (SM7325) family or a phone that has a Mu-Silicium port.`,
     `   - ios-sweet (dipa-studio/ios-sweet): native XNU with a small fastboot-boot shim; the iOS root goes into userdata (erases Android's data). Best for the Snapdragon 730/732G (SM7150) family; most community ports start here.`,
     `   - UniXNU (UniXNU/UniXNU): native XNU through UEFI (UniXNU boot manager, DarwinBoot); iPadOS; tablets and recent high-end Snapdragon.`,
     `   - Open Mapple (open-mapple/manifest): native XNU on MediaTek phones, mtkloader chained into boot; Metal on Mali through Panfrost.`,
     `   - Scion (Scion-Project/scion-kernel): native XNU on Exynos phones from TWRP; iOS 16 and iOS 27 from one kernel tree.`,
-    `   - OneiOS (akshaynexus/OneiOS): iOS next to One UI on a rooted Galaxy, not a native boot: a source-built XNU runs as a process on One UI's kernel, and the OneOS app (akshaynexus/OneOS) switches between them. Nothing is flashed.`,
     ``,
     `Plan`,
     `6. Write the plan and show it to me before changing anything. Name the closest ports, what works, which GPU and driver code fits, the base repo and branch, and the risks of unlocking or wiping data. Plan the memory map and board details, screen, storage, touch and buttons, then GPU acceleration, Wi-Fi and audio. Cite the source files or commits and choose libraries using step 7. Gather the port, repos and references the research found in this directory first (clone them side by side or use one REFS file with branches and commits), and start the project from that combined set.`,
@@ -205,7 +222,7 @@ export function portPrompt({ site, device, deviceName, model, soc }: PortPromptI
     `   - Native boot (NEGRONI, https://github.com/akshaynexus/iOSPlus10). The persistent boot log survives USB loss. See https://raw.githubusercontent.com/akshaynexus/iOSPlus10/main/patches/xnu/README-bootlog.md and https://raw.githubusercontent.com/akshaynexus/iOSPlus10/main/patches/xnu/0367-negroni-bootlog.patch`,
     `     Keep USB logging alive after a panic. See https://raw.githubusercontent.com/akshaynexus/iOSPlus10/main/patches/xnu/README-panic.md and https://raw.githubusercontent.com/akshaynexus/iOSPlus10/main/patches/xnu/0360-negroni-panic-usb.patch`,
     `     The live console streams on UDP 5140 over USB Ethernet. op10tool ctl and op10tool bootlog use UDP 5141. Read https://raw.githubusercontent.com/akshaynexus/iOSPlus10/main/patches/xnu/README-usb.md and https://raw.githubusercontent.com/akshaynexus/iOSPlus10/main/docs/usb-network.md and check the host script https://raw.githubusercontent.com/akshaynexus/iOSPlus10/main/scripts/debug/usblog.sh`,
-    `   - Hosted boot (https://github.com/akshaynexus/OneiOS). When XNU runs under Android, including on Samsung phones past One UI 8 with no OEM unlocking, use adb. Compare oneios-tool phone log --follow for live output, log for saved xnuhost sessions and ioslog for iOS unified logs. OneiOS Studio (tools/oneios-gui) also streams the logs. See https://raw.githubusercontent.com/akshaynexus/OneiOS/main/tools/oneios-tool/README.md`,
+    `   - Hosted boot (https://github.com/akshaynexus/OneiOS). Use adb with oneios-tool phone log --follow for live output, log for saved xnuhost sessions and ioslog for iOS unified logs. OneiOS Studio (tools/oneios-gui) also streams the logs. See https://raw.githubusercontent.com/akshaynexus/OneiOS/main/tools/oneios-tool/README.md`,
     `     Trace the guest console and session logs (xnuhost.log, dmesg, /data/local/tmp/oneios/logs) through https://raw.githubusercontent.com/akshaynexus/OneiOS/main/docs/booter.md and https://raw.githubusercontent.com/akshaynexus/OneiOS/main/kernel/patches/oneios-hosted/README.md`,
     ...portTooling(SITE, 7),
     ``,
@@ -220,10 +237,16 @@ export function portPrompt({ site, device, deviceName, model, soc }: PortPromptI
     `   - .gitignore: .env, .env.*, cli.mjs, TRACKER_QUEUE.md (the key stays in TRACKER_TOKEN or the CLI's saved login, never in a tracked file)`,
     `   - an "## iOSOnAnd tracker" section in AGENTS.md (and CLAUDE.md / .cursorrules if I use those): this port is at ${SITE}/device/${DEV}; follow the iosonand-tracker skill (.claude/skills/iosonand-tracker/SKILL.md; latest at ${SITE}/SKILL.md) — ask once how tracker updates and release posts should go (auto, ask, off in ~/.config/iosonand/agent-prefs.json), update after a phone boot or release as chosen, always ask and show the file and caption before uploading any image or video, and only claim what a log, capture or pushed doc shows. Also write the language and crate-import rule from step 7 there.`,
     `   The full version is "Keep the tracker updated from your repo" on ${SITE}/docs/maintain-a-repo.`,
-    `10. As the port progresses: follow the iosonand-tracker skill and my preferences in ~/.config/iosonand/agent-prefs.json. After each boot that proves or breaks something, record it with a public --source (commit or pushed boot log); always ask me before uploading any screenshot or clip (--photo, media-upload, or update with files). Uncommon hardware that works: ${CLI} feature-add ${DEV} "<name>" works --detail "..." --source "<link>". Once the GPU draws: ${CLI} gpu-set ${DEV} --method native-metal|metal-vulkan|metal-gl|gles|virtio-gpu|cpu|other --stack "<chain, e.g. AdrenoMetal -> metal2vulkan -> Turnip>" --fps 40-58 --fps-note "<what was measured>" --repos OWNER/REPO --source "<link>", and update the frame rate as it improves.`,
+    `10. Follow the iosonand-tracker skill and my preferences in ~/.config/iosonand/agent-prefs.json. After each boot that proves or breaks something, record it with a public --source (commit or pushed boot log). Always ask me before uploading any screenshot or clip (--photo, media-upload, or update with files). For uncommon hardware that works use ${CLI} feature-add ${DEV} "<name>" works --detail "..." --source "<link>". ${gpuRecord(CLI, DEV)}`,
     ``,
     `Rules: follow ${SITE}/SKILL.md — only claim what a build, log, photo or video shows; anything unproven stays unknown; no personal data or vendor files; never commit API keys; always ask before uploading any image or video, and before anything that wipes or flashes the device.`,
   ].join("\n");
+}
+
+export interface ContinuePromptInput extends PortPromptInput {
+  device: string;
+  deviceName: string;
+  repo?: string;
 }
 
 /**
@@ -234,25 +257,14 @@ export function portPrompt({ site, device, deviceName, model, soc }: PortPromptI
  * puts the fork on the tracker with the tracker skill and support in it, and
  * records progress as it goes. Shown in the Repos section of a phone's page.
  */
-export function continuePrompt({
-  site,
-  device,
-  deviceName,
-  repo,
-  soc,
-  gpu,
-}: {
-  site: string;
-  device: string;
-  deviceName: string;
-  repo?: string;
-  soc?: string;
-  gpu?: string;
-}): string {
+export function continuePrompt({ site, device, deviceName, repo, soc, gpu, base }: ContinuePromptInput): string {
   const SITE = site.replace(/\/+$/, "");
   const REPO = repo?.trim() || "<the port's repo>";
   const CLI = "node ~/.local/share/iosonand/cli.mjs";
   const hw = [soc, gpu].filter(Boolean).join(", ");
+  const hosted = base?.toLowerCase() === "oneios" || /\/oneios(?:$|[-_])/i.test(REPO);
+  const galaxy = hosted || /\b(?:Samsung|Galaxy|SM-[A-Z]\d{3})/i.test(deviceName);
+  const upstream = galaxy && !hosted ? "<chosen-upstream>" : REPO;
   return [
     `I have a ${deviceName}${hw ? ` (${hw})` : ""} and want to run the iOS port that exists for it, then help improve it. The port is ${REPO}; the iOSOnAnd tracker at ${SITE}/device/${device} lists what works on it, with sources.`,
     ``,
@@ -264,19 +276,23 @@ export function continuePrompt({
     `Know where the port stands`,
     `2. Read the phone's page: ${CLI} status-get --device ${device} (every area: works, in progress, broken, unknown, with detail and source), ${CLI} history ${device} (what changed lately), ${CLI} gpu-get ${device} (how GPU acceleration works, the frame rate, known GPU issues), ${CLI} porting ${device} (porting records per repo: verified on device, implemented, planned, with build steps), ${CLI} features ${device}.`,
     `   Then read ${REPO}: its README, docs, open issues and recent commits. Check the exact model: the port may need a specific variant, firmware or bootloader state.`,
+    ...(galaxy ? [`   ${oneiosChoice} If the listed port requires an unlock this model lacks, skip its boot steps and propose the OneiOS fork plan before changing repos.`] : []),
     `3. Tell me what works, what does not, what is risky (unlocking, erasing data, flashing) and what I need (a PC or Mac, tools, files), before changing anything.`,
     ``,
     `Run it`,
-    `4. Build and boot it exactly as the README says, step by step, asking me before anything that unlocks, erases or flashes the phone. Keep the logs.`,
+    `4. Only if this port's prerequisites are met, build and boot it as its README says, asking me before anything that unlocks, erases or flashes the phone. Keep the logs.`,
     `5. If it works or fails differently from what the tracker says, tell me; once I agree, record it (sign in first: ${CLI} login, a gist proves my GitHub account; or an API key in TRACKER_TOKEN). Always ask before uploading any screenshot or clip. If I am not a maintainer of this phone yet, the write answers 403: then open an issue on ${REPO} with the logs instead, or carry on with step 6.`,
     ``,
     `Improve it (when I want to work on it)`,
-    `6. Fork it under my account and keep the original as upstream: gh repo fork ${REPO} --clone && git remote -v. Sync with upstream before each piece of work.`,
-    `7. Put the fork on the tracker for this phone and say where it comes from: ${CLI} repo-add <MY_FORK> --device ${device}, then ${CLI} repo-lineage <MY_FORK> --base ${REPO} --relation fork-of. My GitHub login owns the fork, so the claim is approved at once; never commit a verification code to the main branch.`,
+    ...(galaxy ? [`   For OneiOS, follow the hosted port guide. ${oneiosPort(SITE)}`] : []),
+    ...(galaxy && !hosted ? [`   Use ${REPO} for <chosen-upstream> when continuing this port, or akshaynexus/OneiOS if we decide to start a hosted fork.`] : []),
+    `6. Fork it under my account and keep the original as upstream: gh repo fork ${upstream} --clone && git remote -v. Sync with upstream before each piece of work.`,
+    `7. Put the fork on the tracker for this phone with ${CLI} repo-add <MY_FORK> --device ${device}, then ${CLI} repo-lineage <MY_FORK> --base ${upstream} --relation fork-of. My GitHub login owns the fork, so the claim is approved at once. Never commit a verification code to the main branch.`,
     `8. In the first commit, install the tracker skill and set up tracker support in the fork: mkdir -p .claude/skills/iosonand-tracker && curl -fsSLo .claude/skills/iosonand-tracker/SKILL.md ${SITE}/SKILL.md; .gitignore (.env, .env.*, cli.mjs, TRACKER_QUEUE.md); and an "## iOSOnAnd tracker" section in AGENTS.md (and CLAUDE.md / .cursorrules if I use those) pointing to ${SITE}/device/${device} and the iosonand-tracker skill (.claude/skills/iosonand-tracker/SKILL.md; latest at ${SITE}/SKILL.md) — ask once how tracker updates and release posts should go (auto, ask, off in ~/.config/iosonand/agent-prefs.json), update after a phone boot or release as chosen, always ask before uploading any image or video, and only claim what a log, capture or pushed doc shows. Full version: ${SITE}/docs/maintain-a-repo.`,
-    `9. Pick what to improve from the tracker: areas that are broken, in progress or unknown, open GPU issues (${CLI} gpu-issues --device ${device}), and planned areas in the porting records. For each, look for working code first: ${CLI} references --area <area> and ${CLI} references --gpu "${gpu || "<GPU>"}" (same chip or GPU on other phones), ${CLI} components <words> (framework drivers and the boards using them). Reuse what fits, keep licenses and credit it.`,
+    `9. Pick what to improve from the tracker. Check broken, in-progress or unknown areas, open GPU issues (${CLI} gpu-issues --device ${device}) and planned work. Find working code with ${CLI} references --area <area> and ${CLI} components <words>. Reuse what fits, keep licenses and credit it.`,
+    ...gpuResearch(SITE, CLI, { soc, gpu }, hosted),
     ...portTooling(SITE, 10),
-    `11. Follow the iosonand-tracker skill and my ~/.config/iosonand/agent-prefs.json preferences: after each boot that shows a result, record it on the tracker with a public commit or doc as --source (always ask before uploading images or videos). When a fix works on the phone, offer to open a pull request back to ${REPO} (ask me first; follow its contributing rules).`,
+    `11. Follow the iosonand-tracker skill and my ~/.config/iosonand/agent-prefs.json preferences. After each boot that shows a result, record it on the tracker with a public commit or doc as --source (always ask before uploading images or videos). When a fix works on the phone, offer to open a pull request back to ${upstream} (ask me first and follow its contributing rules).`,
     ``,
     `Rules: follow ${SITE}/SKILL.md — only claim what a build, log, photo or video shows; anything unproven stays unknown; no personal data or vendor files; never commit API keys; always ask before uploading any image or video, and before anything that wipes, unlocks or flashes the phone.`,
   ].join("\n");

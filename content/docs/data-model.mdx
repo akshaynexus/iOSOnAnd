@@ -92,18 +92,21 @@ its maintainers or an admin (a key needs `status:write`):
 | Column | What |
 |---|---|
 | `method` | `native-metal` (a native Metal driver), `metal-vulkan` (Metal translated to Vulkan: metal2vulkan on Turnip or PanVK), `metal-gl` (Metal over OpenGL), `gles` (OpenGL ES only), `virtio-gpu` (forwarded to Android's GPU from a hosted guest, e.g. OneiOS), `cpu` (software rendering), `other`, `unknown` |
-| `stack` | the chain of components, e.g. `AdrenoMetal -> metal2vulkan -> Turnip -> Adreno740 kernel driver` |
+| `stack` | the components observed on this build, e.g. `Metal -> NativeMetal -> Adreno740` |
 | `fps_low`, `fps_high`, `fps_note` | the measured frame rate (a range, or one number in `fps_low`) and what was measured |
 | `repos` | the code that does it, `OWNER/REPO` |
 | `detail`, `source`, `os_version`, `who`, `updated` | as on a status row |
 
 It shows under "GPU acceleration" on the phone's page (with the GPU, its family and the open
 driver), as `gpu_accel` on the device, at `GET /api/devices/{slug}/gpu`, and in `references`.
+The `gpu_driver` field points to open hardware references. Use the [GPU driver guide](/docs/gpu-drivers)
+to identify the active stack. This example applies only to a verified direct NativeMetal build
+on Adreno 740. Add `--fps` and `--fps-note` only for a measured scene.
 
 ```sh
 node cli.mjs gpu-get <device>
-node cli.mjs gpu-set <device> --method metal-vulkan --stack "AdrenoMetal -> metal2vulkan -> Turnip" \
-  --fps 40-58 --fps-note "idle lock screen" --repos UniXNU/AdrenoMetal --source "<link>"
+node cli.mjs gpu-set <device> --method native-metal --stack "Metal -> NativeMetal -> Adreno740" \
+  --repos UniXNU/NativeMetal,UniXNU/Adreno740 --detail "<build and test>" --source "<boot log URL>"
 ```
 
 ## porting_records and porting_components

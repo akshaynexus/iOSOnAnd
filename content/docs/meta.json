@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "agents",
+    "gpu-drivers",
     "rust-crates",
     "maintain-a-repo",
     "api-keys",

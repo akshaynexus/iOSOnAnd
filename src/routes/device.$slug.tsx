@@ -308,7 +308,7 @@ function DevicePage() {
       <MediaGallery deviceSlug={device.slug} areaNames={areaNames} reloadKey={uploads} />
 
       <section className="flex flex-col gap-3">
-        <PortPromptBox device={device.slug} deviceName={device.name} />
+        <PortPromptBox device={device.slug} deviceName={device.name} model={device.model} soc={device.soc} gpu={device.gpu} base={device.family || device.base} />
       </section>
 
       <section className="flex flex-col gap-3">

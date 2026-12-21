@@ -123,6 +123,19 @@ the missing device behavior.
 | UEFI | Use [`uefi`](https://docs.rs/uefi/latest/uefi/) to write an app. For Qualcomm image unpacking, [uefi.rs](https://github.com/akshaynexus/iOSPlus10/blob/146e889430bab755329dde7104cc0fa002f44bfb/tools/op10tool/src/uefi.rs) uses `flate2` and `lzma-rs` for compressed sections. The firmware layout and driver patch logic are specific to the tool. |
 | NEGRONI USB Ethernet | `std::net::UdpSocket` provides transport. The live console uses UDP 5140. [ctl.rs](https://github.com/akshaynexus/iOSPlus10/blob/146e889430bab755329dde7104cc0fa002f44bfb/tools/op10tool/src/ctl.rs) and [bootlog.rs](https://github.com/akshaynexus/iOSPlus10/blob/146e889430bab755329dde7104cc0fa002f44bfb/tools/op10tool/src/bootlog.rs) describe control and stored log retrieval on UDP 5141. Check the target kernel's protocol and log layout first. |
 
+## NativeMetal internals
+
+For [native XNU on Adreno 740](/docs/gpu-drivers), integrate UniXNU's matched driver and
+plugin first. These packages belong to the [NativeMetal workspace](https://github.com/UniXNU/NativeMetal/blob/24d15979cf470f90b312c2c5db42f41a80638e0b/Cargo.toml).
+Keep the schema, planner, FFI and kernel ABI in sync when changing a component.
+
+| Operation | Package and entry point |
+|---|---|
+| Check chip IDs and resource layouts | [`native-metal-schema`](https://github.com/UniXNU/NativeMetal/blob/24d15979cf470f90b312c2c5db42f41a80638e0b/schema/rust/src/resource.rs) exports `is_supported_adreno_chip` and `NmResourceDescriptor`. A chip ID match covers only that check. |
+| Plan batches and resource lifetime | [`metal-plan`](https://github.com/UniXNU/NativeMetal/blob/24d15979cf470f90b312c2c5db42f41a80638e0b/rust/metal-plan/src/lib.rs) defines `GpuBackendPrimitives` and exposes `batch_builder::BatchLifecycleManager`. |
+| Submit work to XNU | [`backend-xnu-adreno`](https://github.com/UniXNU/NativeMetal/blob/24d15979cf470f90b312c2c5db42f41a80638e0b/rust/backend-xnu-adreno/src/lib.rs) implements the interface in `XnuAdrenoBackend` for NativeAdrenoABI v2. `backend-linux-msm` exercises Linux hardware separately. |
+| Bridge the Metal plugin | [`native-metal-v2-ffi`](https://github.com/UniXNU/NativeMetal/blob/24d15979cf470f90b312c2c5db42f41a80638e0b/rust/native-metal-v2-ffi/src/lib.rs) connects the Objective-C++ frontend to Rust. The shader compiler and packet emitter live in `cpp/air-to-nir` and `cpp/pm4-a740`. |
+
 ## Hosted runtime
 
 Choose only the [runtime packages](https://github.com/akshaynexus/OneiOS/blob/130ca49c6094bfc89dc5c15f80140fbc5eb32b0e/runtime/Cargo.toml) that match the

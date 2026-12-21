@@ -22,6 +22,7 @@ import { classifyUse, groupUses, shortUseRole } from '../../src/lib/repoUses';
 import { newerVersion } from '../../src/lib/version';
 import { assetKind, parseCachedReleases, summarizeReleases } from '../../src/lib/releaseCounts';
 import { agentPrompt, continuePrompt, portPrompt, trackerSupportPrompt } from '../../src/lib/agentPrompt';
+import { PROJECTS } from '../../src/lib/projects';
 
 describe('GPU from the chip', () => {
   test('chips map to their GPU by part number or name; unknown chips stay empty', () => {
@@ -270,6 +271,8 @@ describe('SKILL.md and agent prompts', () => {
     expect(skill).toContain('--new-device');
     expect(skill).toContain('Reddit links ONLY');
     expect(skill).toContain('/docs/rust-crates');
+    expect(skill).toContain('/docs/gpu-drivers');
+    expect(skill).toContain('UniXNU/NativeMetal');
   });
 
   test('all four agent prompts reference /SKILL.md, agent-prefs.json, and asking before images', () => {
@@ -282,9 +285,93 @@ describe('SKILL.md and agent prompts', () => {
     ];
     for (const p of prompts) {
       expect(p).toContain(`${site}/SKILL.md`);
+      expect(p).toContain(`${site}/docs/gpu-drivers`);
+      expect(p).not.toContain('AdrenoMetal -> metal2vulkan -> Turnip');
+      expect(p).not.toContain('--fps 40-58');
       expect(p).toContain('.claude/skills/iosonand-tracker/SKILL.md');
       expect(p).toContain('agent-prefs.json');
       expect(p).toMatch(/ask.*images? (?:or|and) videos?|images? (?:or|and) videos?.*ask/i);
+    }
+  });
+
+  test('generic and Adreno 740 port prompts distinguish the mainline driver from legacy builds', () => {
+    const site = 'https://tracker.example';
+    const device = { site, device: 'sheng', deviceName: 'Xiaomi Pad 6S Pro', soc: 'SM8550' };
+    const prompts = [portPrompt({ site: site + '/' }), portPrompt(device), continuePrompt(device)];
+    for (const p of prompts) {
+      expect(p).toContain(`${site}/docs/gpu-drivers`);
+      expect(p).toMatch(/Adreno 740 .*UniXNU\/NativeMetal .*AIR -> NIR -> IR3 .*UniXNU\/Adreno740/);
+      expect(p).toContain('no metal2vulkan, Vulkan or Turnip');
+      expect(p).toMatch(/UniXNU\/AdrenoMetal .*deprecated/);
+      expect(p).toContain('porting --area gpu --status device-verified');
+      expect(p).toContain('porting-get <record>');
+      expect(p).toContain('gpu, metal and gles separately');
+      expect(p).toContain('completed GPU submission');
+    }
+    for (const p of prompts.slice(1)) {
+      expect(p).toContain('references --gpu "Adreno 740"');
+      expect(p).toContain('UniXNU/UniXNU-sm8550-common');
+      expect(p).toContain('ArmSmmu4K');
+    }
+  });
+
+  test('locked Galaxy guidance checks temporary root and proposes a hosted OneiOS fork before native work', () => {
+    const site = 'https://tracker.example';
+    const phone = { site, device: 's24-ultra', deviceName: 'Galaxy S24 Ultra', soc: 'SM8650', base: 'oneios' };
+    const generic = portPrompt({ site });
+    expect(generic.indexOf('recommend hosted OneiOS first')).toBeLessThan(generic.indexOf('UniXNU/NativeMetal'));
+    for (const p of [generic, portPrompt(phone), continuePrompt({ ...phone, repo: 'akshaynexus/OneiOS' })]) {
+      expect(p).toMatch(/Samsung Galaxy.*locked bootloader.*no OEM unlocking.*recommend hosted OneiOS first.*temporary root/);
+      expect(p).toContain('hosted testing is blocked');
+      expect(p).toContain('fork akshaynexus/OneiOS from main');
+      expect(p).toContain('docs/porting.md');
+      expect(p).toContain('runtime/bridges/hw/host_device.rs');
+      expect(p).toContain('regenerate devices.json');
+      expect(p).toContain('session-mode=hosted');
+      expect(p).toContain('return to One UI');
+    }
+    expect(PROJECTS.find(p => p.id === 'oneios')?.startAPort).toContain('fork akshaynexus/OneiOS');
+  });
+
+  test('OneiOS on the same GPU uses the Android host path, including an existing device fork', () => {
+    const phone = { site: 'https://tracker.example', device: 's23', deviceName: 'Galaxy S23', soc: 'SM8550' };
+    for (const p of [portPrompt({ ...phone, base: 'OneiOS' }), continuePrompt({ ...phone, repo: 'user/OneiOS-S23' })]) {
+      expect(p).toContain('references --gpu "Adreno 740"');
+      expect(p).toContain('Android host bridge');
+      expect(p).toContain('gpu=auto can fall back to 2D');
+      expect(p).not.toContain('UniXNU/Adreno740');
+    }
+    const otherPort = continuePrompt({ ...phone, repo: 'me/native' });
+    expect(otherPort).toContain('skip its boot steps');
+    expect(otherPort).toContain('gh repo fork <chosen-upstream>');
+    expect(otherPort).toContain('--base <chosen-upstream> --relation fork-of');
+    expect(otherPort).toContain('UniXNU/Adreno740');
+  });
+
+  test.each([
+    ['Adreno 630', 'UniXNU-blueline'],
+    ['Adreno 640', 'HakiosMetal'],
+    ['Adreno 650', 'drivers/Adreno650'],
+    ['Adreno 660', 'UniXNU-venus'],
+    ['Adreno 730', 'LiuqinAdreno'],
+    ['Adreno732', 'UniXNU-uke'],
+    ['Adreno (TM) 750', 'matching SM8650 kernel driver'],
+    ['Adreno 810', 'UniXNU-amethyst'],
+    ['Adreno 830', 'Shad0w23333/Adreno830'],
+    ['Adreno 840', 'package/adreno840'],
+    ['Mali-G52 MC2', 'UniXNU-merlinx'],
+    ['Mali-G72 MP18', 'scion-starlte'],
+    ['Mali-G610 MC4', 'PanVK'],
+    ['Mali-G720 MC7', 'keep acceleration unknown'],
+    ['Adreno 7400', 'keep acceleration unknown'],
+    ['Xclipse 940', 'keep acceleration unknown'],
+  ])('both prompts prefer the explicit %s over chip inference', (gpu, cue) => {
+    const device = { site: 'https://tracker.example', device: 'test', deviceName: 'Test', soc: 'SM8550', gpu };
+    for (const p of [portPrompt(device), continuePrompt(device)]) {
+      expect(p).toContain(`references --gpu "${gpu}"`);
+      expect(p).toContain(cue);
+      expect(p).not.toContain('UniXNU/Adreno740');
+      expect(p).not.toContain('UniXNU/UniXNU-sheng');
     }
   });
 

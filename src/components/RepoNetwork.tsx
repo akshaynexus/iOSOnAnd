@@ -319,7 +319,14 @@ export function RepoNetwork({ device, editable }: { device: Device; editable: bo
         </div>
         <span className="flex flex-wrap items-center gap-2 sm:ml-auto">
           {count ? (
-            <ContinuePortButton device={device.slug} deviceName={device.name} repo={device.main_repo ?? (supporters.find((s) => s.support === "primary") ?? supporters[0])?.repo} soc={device.soc} gpu={device.gpu} />
+            <ContinuePortButton
+              device={device.slug}
+              deviceName={device.name}
+              repo={device.main_repo ?? (supporters.find((s) => s.support === "primary") ?? supporters[0])?.repo}
+              soc={device.soc}
+              gpu={device.gpu}
+              base={device.family || device.base}
+            />
           ) : null}
           <AddRepoToPhone device={{ slug: device.slug, name: device.name }} />
           {editable ? <ForkDialog deviceSlug={device.slug} /> : null}

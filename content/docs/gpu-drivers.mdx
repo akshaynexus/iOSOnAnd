@@ -1,0 +1,72 @@
+---
+title: "GPU drivers by model"
+description: "Find UniXNU drivers and board examples for specific Adreno and Mali GPUs, then verify the rendering path on your build."
+---
+
+Match the boot path first. On a [hosted OneiOS port](/docs/agents#locked-samsung-phones),
+Android owns the hardware. Check the [guest renderer and host bridge](https://github.com/akshaynexus/OneiOS/blob/21ebd72fde3ea823a7b23415a6773610c5fab3ab/docs/gpu.md),
+including any software fallback. A native XNU port needs its own kernel driver. The same
+GPU can use different paths on these two systems.
+
+## Adreno 740 on SM8550
+
+For native XNU, start with [UniXNU/NativeMetal](https://github.com/UniXNU/NativeMetal) in
+userspace and [UniXNU/Adreno740](https://github.com/UniXNU/Adreno740) in the kernel.
+NativeMetal compiles AIR through Mesa NIR to Adreno IR3 and emits PM4 commands directly.
+It runs **without metal2vulkan, Vulkan or Turnip**. The tracker method is `native-metal`.
+The [deprecated AdrenoMetal frontend](https://github.com/UniXNU/AdrenoMetal) uses
+`metal2vulkan` and Turnip. Use `--gpu-backend m2v` only to reproduce such a build.
+That path is `metal-vulkan`.
+
+| Question | Where to look |
+|---|---|
+| Which build? | The [component catalog](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/components.toml#L80-L138) pairs NativeMetal with `sheng` on iPadOS 27.0.1 and macOS 27.3. Adreno740 also lists iPadOS 17.7.11. Check the frontend ABI separately for older profiles. |
+| Which plugin? | Compare [sheng's board configuration](https://github.com/UniXNU/UniXNU-sheng/blob/358df514adf25918951b6391954964776d215315/board.toml) with [fuxi's separate addon](https://github.com/UniXNU/UniXNU-fuxi/blob/823c0626b3112ff34d4d76df0b22e515d001b8dc/README_EN.md). Check the actual build script and staged payload. Both frontends can produce `NativeAdrenoMetal.bundle`. |
+| What belongs to the board? | Start with [SM8550 shared code](https://github.com/UniXNU/UniXNU-sm8550-common) and [AdrenoFirmware](https://github.com/UniXNU/AdrenoFirmware). Match the GPU revision, GMU firmware, clocks, power votes, interrupts, reserved memory and SMMU stream IDs to the target. |
+| Where does a frame go? | Follow [the planner and XNU backend](/docs/rust-crates#nativemetal-internals), `cpp/pm4-a740`, [AdrenoPM4](https://github.com/UniXNU/AdrenoPM4), the kernel's `SubmitManifestFlex` and [ArmSmmu4K](https://github.com/UniXNU/ArmSmmu4K) mappings. Check completion and presentation separately at [GopFramebuffer](https://github.com/UniXNU/GopFramebuffer). |
+
+## Other GPU targets
+
+These are community examples from [UniXNU's board records](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records).
+Each link points to a specific revision. Check its findings and limits, then verify the
+current fork, OS profile and device. A component name can survive a change of GPU.
+
+| GPU | Board and implementation |
+|---|---|
+| Adreno 630 | [blueline](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/blueline.toml#L123) has SDM845 ring and context handling. Device discovery succeeded before the first completed frame was demonstrated. |
+| Adreno 640 | [mh2lm](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/mh2lm.toml#L363) reports direct PM4 through HakiosMetal. [nabu](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/nabu-zzweiqing.toml#L115) uses NabuAdreno with a Vulkan translation layer. |
+| Adreno 650 | [alioth](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/alioth.toml#L318) has `drivers/Adreno650`. See [gts7xlwifi](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/gts7xlwifi.toml#L122) for SM8250 fault recovery. |
+| Adreno 660 | [venus](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/venus.toml#L449) uses `package/Adreno660`. Check Metal tests separately from GMU startup and command processor tests. |
+| Adreno 730 | [liuqin](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/liuqin-jcs66.toml#L249) describes LiuqinAdreno, metal2vulkan and Turnip. [diting](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/diting.toml#L115) has DitingAdreno and DitingMetal. Both boards use SM8475. |
+| Adreno 732 | [uke](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/uke.toml#L706) pairs SM7675 power and memory setup with its NativeAdreno fork and AdrenoMetal. |
+| Adreno 750 | [NativeMetal's chip check](https://github.com/UniXNU/NativeMetal/blob/24d15979cf470f90b312c2c5db42f41a80638e0b/schema/rust/src/resource.rs#L4-L10) recognizes 740 and 750. Confirm the SM8650 kernel backend too. The [nx769j record](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/nx769j-orange381.toml#L325) reports clear and compute results with drawing still blocked. |
+| Adreno 810 | [amethyst](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/amethyst-bluedmc-amethyst.toml#L356) covers SM7635 firmware, a Turnip addon and a fence stall on a later build. |
+| Adreno 830 | [elden](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/elden-zenkernelsam.toml#L109) reports native Metal with EldenGpu. [OnePlus 13T](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/oneplus13t-shad0w23333.toml#L281) pairs [Adreno830](https://github.com/Shad0w23333/Adreno830) with legacy AdrenoMetal. |
+| Adreno 840 | [iceland](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/iceland.toml#L171) builds its A840 code into an archive named `libAdreno740.a`. The [myron fork](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/drivers/community-native-adreno-myron.md) documents A8xx changes without a hardware result. |
+| Mali-G52 | [merlinx](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/merlinx.toml#L140) has MT6768-specific MaliG52 and MaliMetal components. Check each OS build's limits. |
+| Mali-G72 | [starlte](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/starlte.toml#L207) describes Panfrost on HakiosMali for Exynos 9810. Its record leaves Metal untested. |
+| Mali-G610 | [evb10](https://github.com/UniXNU/UniXNU/blob/733ec93c4b6e41e9b08eef71c7062a9f4758418f/docs/.vitepress/device-records/evb10.toml#L220) uses CSF firmware on RK3588. Its NativeMaliMetal path translates through metal2vulkan and PanVK. |
+
+## Verify your build
+
+Search the exact GPU first. Use the family for leads when an exact match is missing.
+
+```sh
+node cli.mjs references --gpu "Adreno 740"
+node cli.mjs components adreno
+node cli.mjs porting --component Adreno740
+node cli.mjs porting --area gpu --status device-verified
+node cli.mjs porting-get <record>
+node cli.mjs gpu-get <device>
+```
+
+1. Compare the tracker with [UniXNU's GPU guide](https://unixnu.com/porting/gpu) and
+   [engineering notes](https://github.com/UniXNU/LLM-Docs). For a UniXNU tree, inspect
+   `./unixnu status --json -D /path/to/device`, `soc.toml`, `board.toml`, OS overrides and
+   pinned revisions. A board's component list can replace inherited entries.
+2. Identify the loaded frontend and kernel driver. Trace a known image through GPU submission,
+   a completed fence and correct pixels. For onscreen results, check presentation too.
+   A host test, CPU framebuffer or panel refresh rate cannot establish hardware Metal.
+3. Record [the observed stack](/docs/data-model#gpu_accel) with a public source, build and test.
+   Keep `gpu`, `metal` and `gles` separate. Leave unproven claims `unknown`. Include FPS only
+   when measured on that build, with the scene and resolution.

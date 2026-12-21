@@ -379,11 +379,11 @@ Writes (login required; on 403 or 409 the server's error and hint are printed):
                             feature-add s9 "IR blaster" works --detail "..." --source URL
   feature-set <device> <id> [--state S] [--name N] [--detail T] [--source R] [--os OS] [--photo FILE ...]
   feature-remove <device> <id>
-  gpu-set <device> --method M --stack "A -> B -> C" --fps 40-58 --fps-note T [--repos R,...] --detail T --source REF [--version V]
-                            how the GPU acceleration works and how fast: M is
-                            native-metal, metal-vulkan (metal2vulkan on Turnip or
-                            PanVK), metal-gl, gles (OpenGL ES only), virtio-gpu
-                            (forwarded to Android's GPU), cpu or other
+  gpu-set <device> --method M --stack "A -> B -> C" [--fps N --fps-note T] [--repos R,...] --detail T --source REF [--version V]
+                            use the observed backend, measured FPS only. M is
+                            native-metal (e.g. UniXNU NativeMetal on Adreno 740),
+                            metal-vulkan (translation via Vulkan), metal-gl, gles
+                            (OpenGL ES only), virtio-gpu, cpu, other or unknown
   gpu-get <device>          the GPU, its family, the open driver, that record and its issues
   gpu-issue-add <device> "<symptom>" --kind K [--state open|workaround|fixed] --cause T [--fix T] --source REF
                             a known GPU issue; K is white-widgets (HEIC snapshots fail:
@@ -1299,7 +1299,7 @@ async function main() {
     case "gpu-set": {
       const device = positionals[0];
       if (!device) {
-        throw usage('usage: gpu-set <device> --method native-metal|metal-vulkan|metal-gl|gles|virtio-gpu|cpu|other --stack "A -> B -> C" --fps 40-58 --fps-note "idle lock screen" [--repos OWNER/REPO,...] --detail T --source REF [--version V]');
+        throw usage('usage: gpu-set <device> --method native-metal|metal-vulkan|metal-gl|gles|virtio-gpu|cpu|other|unknown --stack "A -> B -> C" [--fps N --fps-note "scene"] [--repos OWNER/REPO,...] --detail T --source REF [--version V]');
       }
       if (str(flags, "method") && !GPU_METHODS.includes(flags.method)) throw invalid(`--method must be one of: ${GPU_METHODS.join(", ")}`);
       const b = {};

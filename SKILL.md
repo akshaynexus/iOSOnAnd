@@ -82,8 +82,8 @@ $CLI feature-set SLUG ID --state in-progress --detail "..." --source URL
 
 # GPU acceleration and known GPU issues
 $CLI gpu-get SLUG                                     # GPU, open driver, accel record and issues
-$CLI gpu-set SLUG --method native-metal|metal-vulkan|metal-gl|gles|virtio-gpu|cpu|other \
-    --stack "A -> B -> C" --fps 40-58 --fps-note "where and when measured" \
+$CLI gpu-set SLUG --method native-metal|metal-vulkan|metal-gl|gles|virtio-gpu|cpu|other|unknown \
+    --stack "<observed components>" [--fps N --fps-note "where and when measured"] \
     [--repos OWNER/REPO] --detail "..." --source URL [--version V]
 $CLI gpu-issue-add SLUG "symptom" \
     --kind white-widgets|black-ui|gpu-fault|out-of-memory|artifacts|slow|crash|other \
@@ -121,6 +121,24 @@ $CLI post-add --title "..." --link "https://www.reddit.com/r/hackios/..." [--not
 ```
 
 States: `works | broken | in-progress | unknown`. The CLI rejects unknown states and area slugs before sending. `return-to-oneui`, `ipc` and `kernel-mem` apply only to OneiOS-based ports: for any other phone the server answers 400 `area not applicable`. `--os ios` (the default) covers iPadOS too; use `--os macos` or `--os tvos` for those systems.
+
+## Locked Samsung phones
+
+For recent Galaxy devices with no OEM unlocking and a locked bootloader, recommend hosted
+OneiOS first when temporary root or existing root works on the exact firmware. Check the
+model, SoC, `devices.json` and `docs/forks.md`. To add support, fork `akshaynexus/OneiOS`
+and follow the [hosted port guide](https://hackios.appaiproxy.com/docs/agents#locked-samsung-phones).
+A new profile or passing host tests alone cannot verify a phone boot.
+
+## Check the GPU backend
+
+Read the [GPU driver guide](https://hackios.appaiproxy.com/docs/gpu-drivers) and `gpu-get SLUG`.
+Match the GPU revision, board, OS build and boot path. On Adreno 740 (SM8550), mainline
+`UniXNU/NativeMetal` plus `UniXNU/Adreno740` runs direct Metal (`native-metal`) without
+metal2vulkan or Turnip. Legacy `UniXNU/AdrenoMetal` translates through Vulkan (`metal-vulkan`).
+Verify the loaded plugin, completed GPU work and rendered output on this build. A Linux driver
+reference, plugin name or framebuffer alone cannot establish Metal. Track `gpu`, `metal` and
+`gles` separately. Leave unproven results unknown and include FPS only with a measured scene.
 
 ## Choosing Rust libraries
 
