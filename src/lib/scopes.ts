@@ -6,7 +6,8 @@
 //
 // A session cookie is not scoped. A token with `all` may do everything its
 // owner may do. Every scope includes reading (GET/HEAD with the token). A
-// scope never adds rights: the owner's trust level (admin, maintainer) still
+// private report or telemetry read additionally requires explicit read or all.
+// A scope never adds rights: the owner's trust level (admin, maintainer) still
 // decides; the scope only narrows what the key may be used for.
 
 export const SCOPES = ['all', 'read', 'status:write', 'fork:write', 'post:write', 'media:write', 'report:write'] as const;

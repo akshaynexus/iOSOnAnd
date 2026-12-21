@@ -47,7 +47,7 @@ export interface ZipEntry {
  * Workers and Bun). Supports stored (0) and deflate (8) members, matching
  * `oneios-tool log bundle`. Throws on truncated, malformed or oversized archives.
  */
-export function extractZipEntries(zip: Uint8Array): ZipEntry[] {
+export function extractZipEntries(zip: Uint8Array, singleStoredName?: string): ZipEntry[] {
   if (zip.length < 22) throw new Error('zip archive is too short');
   const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
   // Locate End of Central Directory (0x06054b50), scanning backward up to 64 KiB comment.
@@ -63,6 +63,9 @@ export function extractZipEntries(zip: Uint8Array): ZipEntry[] {
   const totalEntries = view.getUint16(eocd + 10, true);
   const cdSize = view.getUint32(eocd + 12, true);
   const cdOffset = view.getUint32(eocd + 16, true);
+  if (singleStoredName && (totalEntries !== 1 || cdOffset + cdSize !== eocd || eocd + 22 !== zip.length)) {
+    throw new Error('expected a single upgrade log without comments');
+  }
   if (totalEntries > ZIP_MAX_ENTRIES) {
     throw new Error(`zip has too many entries (${totalEntries} > ${ZIP_MAX_ENTRIES})`);
   }
@@ -97,6 +100,11 @@ export function extractZipEntries(zip: Uint8Array): ZipEntry[] {
     const localNameLen = view.getUint16(localOffset + 26, true);
     const localExtraLen = view.getUint16(localOffset + 28, true);
     const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    if (singleStoredName && (name !== singleStoredName || method !== 0 || localOffset !== 0 ||
+        view.getUint16(8, true) !== 0 || dec.decode(zip.subarray(30, 30 + localNameLen)) !== name ||
+        dataStart + compressedSize !== cdOffset || entryEnd !== eocd || commentLen !== 0)) {
+      throw new Error('expected a single stored upgrade log');
+    }
     if (dataStart + compressedSize > zip.length) {
       throw new Error('zip member data out of bounds');
     }
