@@ -8,6 +8,7 @@ import { syncLinkedIssues } from './reportIssueSync';
 import { HttpError, env, nowIso, randomTokenString, sha256Hex } from '@/lib/auth';
 import { clientIp, rateLimitsOff } from '@/lib/ratelimit';
 import { runtimeEngine } from '@/lib/reportLabels';
+import { unsupportedGpuReport } from './reportGpu';
 import { leadingZeroBits, mapIssueState, type BundleFormat, type IssueState, type ReportAttestation } from '@/lib/reportscan';
 
 /** The repo app reports are filed against. */
@@ -311,6 +312,16 @@ export interface IssueOutcome {
   warning?: string;
 }
 
+export function unsupportedGpuError(): HttpError {
+  return new HttpError(
+    422,
+    'This GPU cannot run OneiOS hardware Metal. For Mali, see OneiOS #549. No new report is needed.',
+    'Do not retry this upload. Follow https://github.com/akshaynexus/OneiOS/issues/549 for Mali support.',
+    undefined,
+    'unsupported_gpu',
+  );
+}
+
 function githubToken(): string | undefined {
   return env('GITHUB_REPORTS_TOKEN');
 }
@@ -416,6 +427,8 @@ export function issueBody(input: IssueBodyInput): string {
  * stays (issue_state 'unknown') and a later sync or re-attach can fix it.
  */
 export async function createReportIssue(input: IssueBodyInput): Promise<IssueOutcome> {
+  // Recheck here so a retry of an older report cannot open a duplicate.
+  if (unsupportedGpuReport(input)) throw unsupportedGpuError();
   const token = githubToken();
   if (!token) {
     return { issue: null, warning: 'issue not created: GITHUB_REPORTS_TOKEN is not set on the server; an admin can attach it later' };

@@ -34,9 +34,14 @@ or that saved login.
 
 ## App reports (`GITHUB_REPORTS_TOKEN`)
 
-The OneOS app files OneiOS problem reports with log bundles (`POST /api/reports`); the tracker
-opens one GitHub issue per report on `akshaynexus/OneiOS`. The issue is created by a
+The OneOS app files OneiOS problem reports with log bundles (`POST /api/reports`). The tracker
+opens one GitHub issue per accepted report on `akshaynexus/OneiOS`. The issue is created by a
 **fine-grained personal access token held on the Worker** — never a GitHub token in the app.
+
+The tracker rejects known unsupported devices and explicit hardware Metal capability failures
+before storing a report or bundle (422, `unsupported_gpu`). It also checks report metadata
+before opening an issue. Skip manual retries for older reports of this failure. For Mali,
+refer to [OneiOS #549](https://github.com/akshaynexus/OneiOS/issues/549).
 
 Create it once:
 

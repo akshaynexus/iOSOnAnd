@@ -19,8 +19,10 @@
 //   gzip (1f 8b) log bundle (100 MB max). Login; a token needs report:write.
 //   Checks, in order: 401/403, 411 no Content-Length (multipart), 413 over
 //   100 MB, 415 bad content-type / not zip or gzip, 400 bad field / empty
-//   text-only report, 404 unknown device_slug, 429 rate limit (200/key/24 h,
-//   3/IP/h, D1 counters), 422 identifiers found in the decompressed bundle.
+//   text-only report, 422 unsupported_gpu for known devices or hardware
+//   Metal capability refusals, 404 unknown device_slug, 429 rate limit
+//   (200/key/24 h, 3/IP/h, D1 counters), 422 identifiers or GPU refusal
+//   found in the decompressed bundle.
 //   The bundle goes to R2 under reports/<stamp>-<random>.{zip,gz} (private:
 //   the public /media/<key> route refuses the prefix; admins download it
 //   through GET /api/reports/{id}/bundle). The GitHub issue on
@@ -35,6 +37,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { queryAll, queryFirst } from '@/lib/db';
 import { HttpError, authInfo, json, nowIso, oneOf, paged, pageParams, randomTokenString, readJson, requireUser } from '@/lib/auth';
 import { groupFilter } from '@/lib/reportGroups';
+import { hasGpuRefusal, knownUnsupportedDevice, unsupportedGpuReport } from '@/lib/reportGpu';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { MultipartError, boundaryOf, parseMultipart } from '@/lib/multipart';
 import { mediaBucket } from '@/lib/media';
@@ -66,6 +69,7 @@ import {
   mapReport,
   mapReportDetail,
   reportIpHash,
+  unsupportedGpuError,
   verifyReportAttestation,
   type ReportRow,
 } from '@/lib/reports';
@@ -152,7 +156,7 @@ interface ParsedReport {
   session_info: SessionInfo | null;
 }
 
-/** Parse and check the text fields (they must come before the file part in multipart). */
+/** Parse and check the text fields shared by all three upload formats. */
 async function checkFields(fields: Record<string, string>): Promise<ParsedReport> {
   const capped = (key: string, max: number): string => {
     const v = fields[key] ?? '';
@@ -166,14 +170,6 @@ async function checkFields(fields: Record<string, string>): Promise<ParsedReport
   const runtime_version = capped('runtime_version', REPORT_FIELD_MAX);
   const device_model = capped('device_model', REPORT_FIELD_MAX);
   let device_slug = capped('device_slug', 64) || null;
-  if (device_slug) {
-    if (!(await queryFirst('SELECT slug FROM devices WHERE slug = ?', [device_slug]))) {
-      throw new HttpError(404, 'unknown device', `device_slug must be a tracked device (GET /api/devices?q=); "${device_slug}" is not one`);
-    }
-  } else if (device_model) {
-    const devices = await queryAll<{ slug: string; model: string | null }>("SELECT slug, model FROM devices WHERE model != ''");
-    device_slug = matchDeviceSlug(device_model, devices);
-  }
   const s = parseSettings(fields.settings ?? '');
   if (!s.ok) throw new HttpError(400, s.error, s.hint);
   const r = parseRedactions(fields.redactions ?? '');
@@ -189,6 +185,22 @@ async function checkFields(fields: Record<string, string>): Promise<ParsedReport
   const hasSessionInfo = Boolean((fields.session_info ?? '').trim());
   const sess = hasSessionInfo ? parseSessionInfo(fields.session_info) : { ok: true as const, value: {} as SessionInfo };
   if (!sess.ok) throw new HttpError(400, sess.error, sess.hint);
+  if (unsupportedGpuReport({
+    deviceModel: device_model, deviceSlug: device_slug, works, broken, changed,
+    settings: s.value, metrics: m.value, profileInfo: prof.value, sessionInfo: sess.value,
+  })) throw unsupportedGpuError();
+  if (device_slug) {
+    const device = await queryFirst<{ model: string | null }>('SELECT model FROM devices WHERE slug = ?', [device_slug]);
+    if (!device) {
+      throw new HttpError(404, 'unknown device', `device_slug must be a tracked device (GET /api/devices?q=); "${device_slug}" is not one`);
+    }
+    if (knownUnsupportedDevice(device.model)) throw unsupportedGpuError();
+  } else if (device_model) {
+    const devices = await queryAll<{ slug: string; model: string | null }>("SELECT slug, model FROM devices WHERE model != ''");
+    const match = matchDeviceSlug(device_model, devices);
+    // A best-effort substring match alone cannot identify a refused device.
+    if (!knownUnsupportedDevice(match)) device_slug = match;
+  }
   return {
     works,
     broken,
@@ -308,19 +320,20 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
       let total = 0;
       let rateChecked = false;
       let sawFile = false;
+      let lateFields = false;
 
       try {
         await parseMultipart(request.body, boundary, {
           field(name, value) {
             if (name in fields) throw new HttpError(400, `duplicate field ${name}`, 'send each field once');
             fields[name] = value.trim();
+            if (sawFile) lateFields = true;
           },
           async fileStart(part) {
             if (part.name !== 'file') throw new HttpError(400, `unexpected file field ${part.name}`, 'send the file as the field "file"');
             if (sawFile) throw new HttpError(400, 'send only one file');
             sawFile = true;
-            // All text fields are in by now (fields before file): validate them,
-            // then the rate limit, before any bundle byte is read.
+            // Validate available fields and the rate limit before reading the bundle.
             parsed = await checkFields(fields);
             await checkReportRate(a.tokenId, ipHash);
             rateChecked = true;
@@ -342,6 +355,8 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
       }
 
       if (archive !== null) {
+        // Never discard device or refusal evidence sent after the file.
+        if (lateFields) parsed = await checkFields(fields);
         bundle = (archive as Uint8Array).subarray(0, total);
       } else {
         parsed = await checkFields(fields);
@@ -369,11 +384,14 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
       );
     }
 
-    // Defense in depth: scan the decompressed text for surviving identifiers.
+    // Catch bundle-only refusals during the privacy scan, before any writes.
     let hits: string[];
     try {
-      hits = await scanBundleArchive(bundle, format);
+      hits = await scanBundleArchive(bundle, format, (text) => {
+        if (hasGpuRefusal(text)) throw unsupportedGpuError();
+      });
     } catch (e) {
+      if (e instanceof HttpError) throw e;
       if (e instanceof ReportScanLimitError) {
         throw new HttpError(413, 'bundle expands beyond the privacy scan limit', 'the complete redacted archive must unpack to at most 256 MiB');
       }

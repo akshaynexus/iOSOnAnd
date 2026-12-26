@@ -206,6 +206,14 @@ describe('OpenAPI document structure', () => {
     expect(content['multipart/form-data'].encoding.file.contentType).toContain('application/zip');
   });
 
+  test('report uploads distinguish an unsupported GPU from a redaction failure', () => {
+    const post = doc.paths['/api/reports'].post;
+    expect(post.description).toContain('unsupported_gpu');
+    expect(post.description).toContain('OneiOS #549');
+    expect(doc.components.schemas.Error.properties.code.examples).toContain('unsupported_gpu');
+    expect(resolveRef(post.responses['422'].$ref)).toMatchObject({ description: expect.stringContaining('unsupported_gpu') });
+  });
+
   test('every $ref resolves', () => {
     const refs = collectRefs(doc);
     expect(refs.length).toBeGreaterThan(50);

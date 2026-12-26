@@ -29,7 +29,7 @@ are in the spec. [Permissions](/docs/permissions) has the trust model.
 
 - **JSON** in and out (`Content-Type: application/json`), except uploads (multipart) and the
   files at `/media/<key>`. A JSON body is at most 64 KiB by default. Reports and telemetry allow 128 KiB.
-- **Errors** are always `{"error": "...", "hint": "..."}`; the hint says what to do next.
+- **Errors** include `error`, with an optional `hint` for what to do next and a machine-readable `code` when available.
 - **Writes are logged**: every write adds a changelog row.
 - **CSRF**: a write with an `Origin` from another site is 403. A write with the session cookie
   must also send `Content-Type: application/json` or the header `X-Requested-With: iosonand` (the
@@ -52,7 +52,7 @@ are in the spec. [Permissions](/docs/permissions) has the trust model.
 | 409 | the row exists (duplicate slug, repo, post URL or claim), the claim is not pending, the repo has another maintainer |
 | 410 | a gist challenge or a repo claim expired |
 | 411 / 413 / 415 | uploads: no Content-Length / too large / not multipart or a wrong file type |
-| 422 | a gist proof or a repo's `.iosonand-verify` does not prove the claim, or an app bundle still holds identifiers after redaction (the answer names the categories) |
+| 422 | a gist or repo proof failed, an app bundle still contains identifiers, or a OneiOS report concerns an unsupported GPU (`unsupported_gpu`) |
 | 502 | GitHub or Reddit did not answer |
 
 ## Devices
@@ -157,6 +157,18 @@ changes every 10 minutes. Closing an issue as completed sets `issue_state` to `c
 (Fixed). Other closures show `closed`. Reopening restores `open` (Reported). Report metadata
 is public. Only admins can download bundles.
 
+If `POST /api/reports` returns **422** with `code: "unsupported_gpu"`, show the user the
+`error` and `hint` and stop retrying. OneiOS cannot use hardware Metal on this device.
+For Mali GPUs, follow [OneiOS #549](https://github.com/akshaynexus/OneiOS/issues/549).
+No new report is needed. The tracker saves no report, attached profile or bundle and opens
+no issue. This applies to JSON, multipart and raw ZIP uploads, including older OneOS versions.
+
+The tracker checks confirmed models and codenames, the `ONEIOS_GPU_UNSUPPORTED` marker,
+and explicit Metal capability refusals in report fields or logs. It also checks settings
+and private profiles for a Mali driver reporting Vulkan below 1.3. A GPU family, SoC or
+driver error alone does not trigger this response. You can still submit port results,
+private device profiles and opt-in telemetry through their own endpoints.
+
 ```sh
 curl "$BASE/api/reports?device=s24-ultra"                # metadata, newest first, no bundles
 curl "$BASE/api/reports/12"                              # one report, with its full texts
@@ -171,7 +183,7 @@ curl -X POST "$BASE/api/reports" -H "authorization: Bearer $TOKEN" \
 curl -H "authorization: Bearer $ADMIN_TOKEN" "$BASE/api/reports/12/bundle" -o bundle.zip  # admin only
 ```
 
-`POST` accepts `multipart/form-data` (text fields **before** the optional `file` part) or
+`POST` accepts `multipart/form-data` (send text fields **before** the optional `file` part for early validation) or
 `application/json` (text-only report without logs): `works`, `broken`, `changed` (2000 characters
 each), `app_version`, `runtime_version`, `device_model` (120 each), `device_slug` (must be a tracked
 phone; matched from `device_model` when omitted), `settings` (a JSON array of switch lines, 64 x

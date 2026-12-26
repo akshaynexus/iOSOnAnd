@@ -48,11 +48,13 @@ export class HttpError extends Error {
   status: number;
   hint?: string;
   headers?: Record<string, string>;
-  constructor(status: number, error: string, hint?: string, headers?: Record<string, string>) {
+  code?: string;
+  constructor(status: number, error: string, hint?: string, headers?: Record<string, string>, code?: string) {
     super(error);
     this.status = status;
     this.hint = hint;
     this.headers = headers;
+    this.code = code;
   }
 }
 
@@ -67,15 +69,16 @@ export function json(data: unknown, status = 200, headers?: Record<string, strin
   });
 }
 
-export function apiError(status: number, error: string, hint?: string, headers?: Record<string, string>): Response {
+export function apiError(status: number, error: string, hint?: string, headers?: Record<string, string>, code?: string): Response {
   const body: Record<string, string> = { error };
   if (hint) body.hint = hint;
+  if (code) body.code = code;
   return json(body, status, headers);
 }
 
-/** Map route exceptions to {error, hint} responses. Unknown bugs -> 500. */
+/** Map route exceptions to JSON, including an explicit code when set. Unknown bugs -> 500. */
 export function handleError(e: unknown): Response {
-  if (e instanceof HttpError) return apiError(e.status, e.message, e.hint, e.headers);
+  if (e instanceof HttpError) return apiError(e.status, e.message, e.hint, e.headers, e.code);
   const msg = e instanceof Error ? e.message : String(e);
   // A UNIQUE index caught a race the route's own pre-check missed.
   if (/UNIQUE constraint failed/i.test(msg)) {

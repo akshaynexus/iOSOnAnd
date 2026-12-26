@@ -29,7 +29,7 @@ export const AUTH_LEVELS: Record<AuthLevel, string> = {
 };
 
 export const API_NOTES = [
-  'errors are JSON {error, hint}; unknown /api paths are 404, unsupported methods 405 (with an Allow header)',
+  'errors are JSON with error and optional hint and code fields. Unknown /api paths are 404, unsupported methods 405 (with an Allow header)',
   'cookie-authenticated writes need Content-Type: application/json, or the header X-Requested-With: iosonand (multipart uploads); an Origin from another site is 403, and Sec-Fetch-Site, when sent, must be same-origin or same-site; bearer-token clients are unaffected',
   'Device access comes from an approved device claim or the main repo. When no main repo is selected, maintainers of the device’s own forks and primary, merged or ported repos also have access.',
   'API keys carry scopes (all | read | status:write | fork:write | post:write | media:write | report:write); each operation lists the scope it needs as x-scope. A key without it gets 403 {error:"token scope", hint:"needs <scope>"}; an expired key gets 401. A session cookie is not scoped',
@@ -104,7 +104,11 @@ const nullable = (s: Schema): Schema => ({ oneOf: [s, { type: 'null' }] });
 
 const SCHEMAS: Record<string, Schema> = {
   Error: obj(
-    { error: str('what went wrong'), hint: str('what to do next') },
+    {
+      error: str('what went wrong'),
+      hint: str('what to do next'),
+      code: str('machine-readable reason when provided', { examples: ['unsupported_gpu'] }),
+    },
     ['error'],
     { description: 'Every error body. 401, 403 and 409 carry a hint.' },
   ),
@@ -1001,7 +1005,12 @@ export const OPERATIONS: Operation[] = [
     description: "The OneOS app's OneiOS problem reports. Filter by device and runtime together or separately. Device accepts phones[].key from telemetry stats or a legacy model string. Each row: id, device_slug, device_model, versions, broken_excerpt, has_bundle, issue_state (open | closed | completed | unknown), issue_url, issue_number, created_at. GitHub changes sync every 10 minutes. Completed closures mark linked reports fixed, other closures mark them closed, and reopening restores open. The log bundles are not listed and never public: admins download them at /api/reports/{id}/bundle.",
     query: ['device', 'report_runtime', 'report_state', 'q', 'report_bundle', 'report_attested', 'report_sort', 'limit_media', 'offset'], ok: { 200: page('reports', ref('Report')) }, errors: [400] },
   { method: 'post', path: '/api/reports', auth: 'login', tag: 'reports', summary: 'file an app report with an optional log bundle (multipart or JSON: works?, broken?, changed?, app_version?, runtime_version?, device_model?, device_slug?, settings?, redactions?, file?)',
-    description: 'The OneOS Android app files a OneiOS problem here. Send multipart/form-data (text fields before the optional file part) or application/json for a text-only report. For raw ZIP use application/zip, exact Content-Length and a base64 JSON X-OneiOS-Report header; the full request is limited to 100,000,000 bytes. Each archive is scanned in full and can unpack to at most 256 MiB. Metrics are limited to 64 KiB and 300 points each for FPS, temperature and battery. When file is present: zip (PK\\x03\\x04, from oneios-tool log bundle) or gzip (1f 8b), 100 MB max; decompressed and scanned for surviving identifiers (Luhn-valid 15/16-digit runs, SerialNumber:-style key/value lines, 40-hex words) — 422 with the categories when one is found, so redact first. When file is omitted, at least one of works, broken, or changed is required. Rate limit: 200 reports per key per 24 h and 3 per IP per hour (429 with Retry-After). Any bundle is stored privately on the tracker (R2, admin-downloadable only) and a GitHub issue is opened on akshaynexus/OneiOS with the server-held GITHUB_REPORTS_TOKEN and the app-report label. 201 {report} when the issue exists; 202 {report, warning} when it does not (the token is unset or GitHub failed): the report stays with issue_state "unknown" until an issue is linked.',
+    description: [
+      'The OneOS Android app files a OneiOS problem here. Send multipart/form-data (text fields before the optional file) or application/json for a text-only report. For raw ZIP use application/zip, exact Content-Length and a base64 JSON X-OneiOS-Report header. The request is limited to 100,000,000 bytes. Metrics are limited to 64 KiB and 300 points each for FPS, temperature and battery.',
+      'HTTP 422 with `code: "unsupported_gpu"` means a known unsupported device or an explicit hardware Metal capability refusal in report fields or logs, including older OneOS uploads. Show the error and hint. Do not retry. For Mali GPUs, follow [OneiOS #549](https://github.com/akshaynexus/OneiOS/issues/549). The tracker stores no report, private profile or bundle and opens no issue.',
+      'An attached ZIP or gzip bundle must unpack to at most 256 MiB. The tracker scans it for surviving identifiers (Luhn-valid 15/16-digit runs, SerialNumber-style key/value lines, 40-hex words) and returns 422 with the categories if any remain. Without a file, at least one of works, broken or changed is required.',
+      'Rate limits are 200 reports per key per 24 h and 3 per IP per hour (429 with Retry-After). Accepted bundles are private and admin-downloadable only. The tracker opens an issue with the app-report label on akshaynexus/OneiOS. 201 {report} means the issue exists. 202 {report, warning} means the report is stored with issue_state "unknown" until an issue is linked.',
+    ].join('\n\n'),
     multipart: reportUpload,
     rawReportZip: true,
     ok: { 201: obj({ report: ref('ReportDetail') }, ['report']), 202: obj({ report: ref('ReportDetail'), warning: str() }, ['report']) },
@@ -1306,7 +1315,7 @@ export const TITLES: Record<string, string> = {
   'PATCH /api/media/{id}': 'Link an upload',
   'DELETE /api/media/{id}': 'Delete an upload',
   'GET /api/reports': 'List reports by device and runtime',
-  'POST /api/reports': 'File an app report',
+  'POST /api/reports': 'File a OneiOS app report',
   'GET /api/reports/challenge': 'Get report anti-spam challenge',
   'GET /api/reports/{id}': 'Get an app report',
   'GET /api/reports/{id}/bundle': 'Download a log bundle',
@@ -1381,7 +1390,7 @@ const ERROR_TEXT: Record<number, string> = {
   411: 'An upload without Content-Length.',
   413: 'Body over 64 KB (JSON), or an upload over its limit (images 15 MB, videos 95 MB).',
   415: 'An upload that is not multipart/form-data, or a file that is not an allowed image or video (read from its bytes).',
-  422: 'The gist does not prove the challenge (wrong owner, no nonce in it), .iosonand-verify is missing or wrong, or an app bundle still holds identifiers after redaction (the answer names the categories).',
+  422: 'A gist or repository proof failed, an app bundle still holds identifiers after redaction (the answer names the categories), or a OneiOS report has code "unsupported_gpu" (do not retry).',
   429: 'Rate limited: too many calls from this IP or account in the last minute (sign-in calls also count per email; app reports 200 per key per 24 h and 3 per IP per hour). Retry-After says how many seconds to wait.',
   500: 'Server error; retry.',
   502: 'GitHub or Reddit did not answer as expected; retry later.',

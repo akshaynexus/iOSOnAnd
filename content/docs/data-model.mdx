@@ -314,6 +314,9 @@ admin session or an admin's key. `key_id` and `key_prefix` name the API key that
 and restores `open` for reopened issues. `issue_synced_at` records the last successful refresh
 of this report. A failed check leaves the previous state intact.
 
+OneiOS [app reports](/docs/api#reports) rejected with `unsupported_gpu` create no report row,
+linked profile, bundle or GitHub issue. Existing reports keep their history.
+
 ## telemetry
 
 One finished OneiOS session's performance summary, sent only when the user turned on performance

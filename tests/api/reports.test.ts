@@ -437,9 +437,65 @@ describe('app reports (tracker)', () => {
     expect(notGzip.status).toBe(415);
   });
 
+  test('unsupported GPUs are terminal 422s for JSON, multipart and raw ZIP, without a report row', async () => {
+    const version = `gpu-${RUN}-test`;
+    const refused = (status: number, body: any) => {
+      expect(status).toBe(422);
+      expect(body.code).toBe('unsupported_gpu');
+      expect(body.error).toMatch(/no new report/i);
+      expect(body.error).toContain('OneiOS #549');
+      expect(body.hint).toContain('https://github.com/akshaynexus/OneiOS/issues/549');
+      expect(body.report).toBeUndefined();
+    };
+    for (const payload of [
+      { device_model: 'SM-A346E · Android 16 (36)', broken: 'Could not boot' },
+      { device_slug: 'gta9', broken: 'Could not boot' },
+      { broken: 'ONEIOS_GPU_UNSUPPORTED' },
+      { broken: 'Could not boot', profile_info: { codename: 'a26x' } },
+      { broken: 'No display', settings: ['auto-gpu-probe=mali-proprietary', 'auto-vulkan=1.1.0,level=1'] },
+    ]) {
+      const result = await call('POST', '/api/reports', { who: user, body: { app_version: version, ...payload } });
+      refused(result.status, result.body);
+    }
+
+    const form = reportForm({ bundle: 'preflight: ONEIOS_GPU_UNSUPPORTED\n' });
+    form.set('app_version', version);
+    const multipart = await call('POST', '/api/reports', { who: user, form });
+    refused(multipart.status, multipart.body);
+
+    const late = reportForm();
+    late.set('app_version', version);
+    late.delete('device_model');
+    late.append('device_model', 'SM-X115');
+    const afterFile = await call('POST', '/api/reports', { who: user, form: late });
+    refused(afterFile.status, afterFile.body);
+
+    const zip = makeZip([{
+      name: 'xnuhost-session.log',
+      text: "metal2vulkan-runtime refused it (Mali-G57 MC2: the device is below the runtime's fl",
+    }]);
+    const raw = await fetch(`${BASE}/api/reports`, {
+      method: 'POST',
+      headers: {
+        ...ipHeaders(),
+        authorization: `Bearer ${user.token}`,
+        'content-type': 'application/zip',
+        'content-length': String(zip.length),
+        'x-oneios-report': Buffer.from(JSON.stringify({ app_version: version })).toString('base64'),
+      },
+      body: zip as unknown as BodyInit,
+    });
+    refused(raw.status, await raw.json());
+
+    const list = await call('GET', `/api/reports?q=${version}`);
+    expect(list.status).toBe(200);
+    expect(list.body.total).toBe(0);
+  });
+
   test('a bundle with a surviving Luhn-valid identifier is 422 with the category', async () => {
     const luhn = await call('POST', '/api/reports', { who: user, form: reportForm({ bundle: `imei check ${IMEI} ok\n` }) });
     expect(luhn.status).toBe(422);
+    expect(luhn.body.code).toBeUndefined();
     expect(luhn.body.error).toContain('identifier');
     expect(JSON.stringify(luhn.body)).toContain('luhn-digit-run');
     // The value itself is never echoed.

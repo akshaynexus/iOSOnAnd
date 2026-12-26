@@ -359,8 +359,9 @@ const HEX40 = /(?<![0-9a-fA-F])[0-9a-f]{40}(?![0-9a-fA-F])/g;
 const SERIAL_LINE = /^[^\S\n]*[\w .-]{0,40}(?:serial(?:[ _-]?number)?|serialnumber|imei|meid|udid|sn)[\w .-]{0,20}[:=][^\S\n]*([A-Za-z0-9]{12,})[^\S\n]*$/gim;
 
 /** One streaming step: scan `chunk` (plus the `carry` from before it). */
-export function scanChunk(chunk: string, carry: string): { hits: ScanCategory[]; carry: string } {
+export function scanChunk(chunk: string, carry: string, inspect?: (text: string) => void): { hits: ScanCategory[]; carry: string } {
   const text = carry + chunk;
+  inspect?.(text);
   const hits = new Set<ScanCategory>();
   for (const m of text.matchAll(DIGIT_RUN)) if (luhnValid(m[0])) hits.add('luhn-digit-run');
   for (const _m of text.matchAll(HEX40)) hits.add('hex40-word');
@@ -385,7 +386,7 @@ export function scanBundleText(text: string): ScanCategory[] {
 async function scanStream(
   bytes: Uint8Array,
   encoding: 'gzip' | 'deflate-raw',
-  hits: Set<ScanCategory>,
+  scan: (chunk: string, carry: string) => string,
   budget: { scanned: number },
 ): Promise<void> {
   let offset = 0;
@@ -408,16 +409,11 @@ async function scanStream(
       budget.scanned += value.length;
       if (budget.scanned > REPORT_SCAN_BYTES_MAX) throw new ReportScanLimitError();
       for (let i = 0; i < value.length; i += 64 * 1024) {
-        const r = scanChunk(dec.decode(value.subarray(i, i + 64 * 1024), { stream: true }), carry);
-        for (const h of r.hits) hits.add(h);
-        carry = r.carry;
+        carry = scan(dec.decode(value.subarray(i, i + 64 * 1024), { stream: true }), carry);
       }
     }
     const tail = dec.decode();
-    if (tail) {
-      const r = scanChunk(tail, carry);
-      for (const h of r.hits) hits.add(h);
-    }
+    if (tail) scan(tail, carry);
   } finally {
     try {
       await reader.cancel();
@@ -430,13 +426,19 @@ async function scanStream(
 /**
  * Decompress a ZIP or gzip bundle and scan its text members (capped at
  * REPORT_SCAN_BYTES_MAX bytes) for surviving identifiers. Throws on corrupt
- * archives or if the complete scan cannot fit that budget.
+ * archives or if the complete scan cannot fit that budget. An optional
+ * inspector sees the same overlapping text chunks, never across members.
  */
-export async function scanBundleArchive(bytes: Uint8Array, format: BundleFormat): Promise<ScanCategory[]> {
+export async function scanBundleArchive(bytes: Uint8Array, format: BundleFormat, inspect?: (text: string) => void): Promise<ScanCategory[]> {
   const hits = new Set<ScanCategory>();
+  const scan = (chunk: string, carry: string) => {
+    const result = scanChunk(chunk, carry, inspect);
+    for (const h of result.hits) hits.add(h);
+    return result.carry;
+  };
   const budget = { scanned: 0 };
   if (format === 'gzip') {
-    await scanStream(bytes, 'gzip', hits, budget);
+    await scanStream(bytes, 'gzip', scan, budget);
     return [...hits];
   }
   const entries = extractZipEntries(bytes);
@@ -447,13 +449,11 @@ export async function scanBundleArchive(bytes: Uint8Array, format: BundleFormat)
       if (budget.scanned > REPORT_SCAN_BYTES_MAX) throw new ReportScanLimitError();
       let carry = '';
       for (let i = 0; i < entry.data.length; i += 64 * 1024) {
-        const r = scanChunk(dec.decode(entry.data.subarray(i, i + 64 * 1024), { stream: true }), carry);
-        for (const h of r.hits) hits.add(h);
-        carry = r.carry;
+        carry = scan(dec.decode(entry.data.subarray(i, i + 64 * 1024), { stream: true }), carry);
       }
-      for (const h of scanChunk(dec.decode(), carry).hits) hits.add(h);
+      scan(dec.decode(), carry);
     } else {
-      await scanStream(entry.data, 'deflate-raw', hits, budget);
+      await scanStream(entry.data, 'deflate-raw', scan, budget);
     }
   }
   return [...hits];

@@ -109,7 +109,8 @@ posts, the offline queue, exit codes and the honesty rules are on
 ## API
 
 Writes need `Authorization: Bearer <token>` (a login token or a scoped API
-key) or a session cookie. Errors are `{error, hint}`. Lists take `?limit=` and
+key) or a session cookie. Errors carry `error` and may include `hint` and a machine-readable
+`code`. Lists take `?limit=` and
 `?offset=` and return `total` and `next`. Every write adds a changelog row.
 `/docs/api` explains the conventions.
 
