@@ -81,6 +81,44 @@ Moving a fork keeps its link to any phone that still uses it as the main repo.
 `DELETE /api/forks/{id}/devices?device=<slug>` returns 409 for that link until you
 switch the main repo or an admin clears it.
 
+### Select a report
+
+By default the phone, status lists and search show the main repo’s results. Add
+`?repo=OWNER/REPO` or `?fork_id=42` to read or edit one linked repo’s results.
+Use one selector. It works on the device detail and summary, status cells, history,
+features, GPU and GPU issues, and Apple services. Include `device` when filtering
+`/api/status` or `/api/gpu/issues` by repo. The device response identifies the
+selected report with `result_repo` and `result_fork_id`. An unlinked repo returns 404.
+
+```sh
+curl "$BASE/api/devices/s25?repo=OWNER/REPO"
+curl "$BASE/api/status?device=s25&repo=OWNER/REPO"
+```
+
+A secondary repo’s maintainers can update its summary, versions and results with
+`status:write`. Device editors manage the default report. Change the main repo in
+a separate request from editing results.
+
+Uploads linked to a history entry or feature inherit that report’s repo. The uploader
+needs edit access to the report and `media:write` for a token. Both links must point
+to the same report.
+
+### Request a takeover
+
+Send `POST /api/takeovers` with
+`{"device":"s25","repo":"OWNER/REPO","note":"Build and test evidence at …"}`.
+Optionally include `current_fork_id` to guard against a change since the last read.
+The current main must have no listed maintainers. The requester must maintain
+the linked replacement. Creation returns 201 with `takeover`. A duplicate pending
+request for the same replacement returns 409.
+
+`GET /api/takeovers` lists your requests. Admins see all requests unless they pass
+`user=me`. Filter by `device` or `status` (pending, approved, rejected, withdrawn).
+The requester can withdraw with `DELETE /api/takeovers/{id}`. An admin reviews with
+`POST /api/takeovers/{id}/approve` or `POST /api/takeovers/{id}/reject`.
+Approval rechecks eligibility and returns 409 if it changed. A switch retires other
+requests for the previous main. Use a session or a key with scope `all` for these writes.
+
 ## Areas and statuses
 
 ```sh

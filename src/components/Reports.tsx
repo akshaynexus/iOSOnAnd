@@ -39,7 +39,7 @@ export function RecentReports({ deviceSlug }: { deviceSlug: string }) {
     <section aria-labelledby="reports-heading" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h2 id="reports-heading" className="text-base font-semibold">
-          Reports
+          OneOS app reports
         </h2>
         <Link
           to="/reports"

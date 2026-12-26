@@ -25,7 +25,7 @@ Repo: {REPO or "<OWNER/REPO>"}{, phone: DEVICE}
    Repos under my own GitHub account are approved at once (the gist sign-in above proves the account). Only an organization's repo prints a verification code: never commit it to the main branch; push it on a throwaway branch instead: git switch --orphan iosonand-verify && printf '%s\n' '<code>' > .iosonand-verify && git add .iosonand-verify && git commit -m 'iOSOnAnd verification' && git push origin iosonand-verify && git switch -, then node cli.mjs repo-verify <claim id>, then delete the branch: git push origin --delete iosonand-verify && git branch -D iosonand-verify
 4. Read the repo (README, issues, recent commits) and record what works on the phone, one area at a time:
    node cli.mjs areas
-   node cli.mjs status-set {DEVICE} <area> works|in-progress|broken --detail "<what I can show>" --source "<public link>"
+   node cli.mjs status-set {DEVICE} <area> works|in-progress|broken --repo {REPO} --detail "<what I can show>" --source "<public link>"
    Only claim what a log, capture or pushed doc shows. Ask me when unsure, and before changing a state set by hand.
 5. Attach proof only after asking me (show me the exact file and caption first, even if updates are set to auto): add --photo <file> (repeatable) to the status-set or feature-add it proves, or node cli.mjs media-upload <file> --device {DEVICE} --area <area> --caption "..."
 6. Check the result: node cli.mjs whoami
@@ -64,8 +64,8 @@ Add iOSOnAnd tracker support and the tracker skill to this repo ({REPO}, phone: 
    Follow the iosonand-tracker skill (.claude/skills/iosonand-tracker/SKILL.md; latest at {SITE}/SKILL.md):
    - CLI: TRACKER_URL={SITE} node ~/.local/share/iosonand/cli.mjs (keep it outside the repo; read and check its sha256 when downloaded or updated)
    - first use: ask the user once how tracker updates and release posts should go (auto, ask or off) and save the answers in ~/.config/iosonand/agent-prefs.json (never committed)
-   - read first: <CLI> status-get --device {DEVICE}; the area slugs: <CLI> areas
-   - record after a phone boot: <CLI> status-set {DEVICE} <area> works|in-progress|broken --detail "<phone model, build, date, log line>" --source "<public commit, doc or issue URL>" --os ios|macos|tvos --version "<e.g. iOS 27.2>"
+   - read first: <CLI> status-get --device {DEVICE} --repo {REPO}; the area slugs: <CLI> areas
+   - record after a phone boot: <CLI> status-set {DEVICE} <area> works|in-progress|broken --repo {REPO} --detail "<phone model, build, date, log line>" --source "<public commit, doc or issue URL>" --os ios|macos|tvos --version "<e.g. iOS 27.2>"
    - release updates (per posts pref): <CLI> update {DEVICE} --text "<release summary and URL>" (post-add is for Reddit links only)
    - images and videos: always ask and show the exact file and caption before any --photo, media-upload or update with files, even when updates are set to auto
    - no personal data, no vendor files, no keys in git; only claim what a log, capture or pushed doc shows; unproven stays unknown
@@ -110,6 +110,24 @@ to claim"). The claim dialog's agent prompt claims the repo and then sets up tra
    repo, one of its members).
 4. **Work.** `whoami` lists your repos under `maintains_repos` and the phones you can edit under `maintains`.
 
+## Compare repo results
+
+The phone page opens on the main repo. Use **Results for** to choose another linked
+repo, or choose **View results** from its card under **Repos**. Copy the page URL
+to share that report. **Back to main** returns to the current default.
+
+Each repo has its own summary, system versions, checklist, history, extra features,
+GPU results and Apple services. A blank checklist means the repo has no recorded
+tests. You can edit your repo’s results even while another repo is main.
+
+```sh
+node cli.mjs device-get <slug> --repo OWNER/REPO
+node cli.mjs status-get --device <slug> --repo OWNER/REPO
+node cli.mjs areas
+node cli.mjs status-set <slug> wifi works --repo OWNER/REPO --detail "Joined WPA2 and loaded a page" --source "<public log URL>"
+node cli.mjs status-get --device <slug> --repo OWNER/REPO --area wifi
+```
+
 ## Change the main repo
 
 Each phone has its own main repo. If you maintain it, open the phone’s **Repos** section or
@@ -124,10 +142,28 @@ to be approved before switching.
 node cli.mjs device-set <slug> --main-repo OWNER/REPO
 ```
 
-Both repos stay linked. The phone keeps its statuses, history and uploads. The new repo’s
+Both repos stay linked and keep their own results and history. The phone page and
+dashboard now show the replacement’s results. The new repo’s
 maintainers can edit the phone. Anyone who had access only through the previous repo loses
 it. Approved device claims still apply. To unlink the main repo, first switch to another
 repo or ask an admin to clear the selection.
+
+## Request a takeover
+
+If the main repo has no listed maintainers, claim your replacement repo and link it
+to the phone. On the phone page, find your repo under **Repos**, choose **Request
+takeover**, and explain why it should become main. Include recent builds or test logs.
+Track or withdraw a pending request under **Profile → Claims**.
+
+```sh
+node cli.mjs takeover-request <slug> OWNER/REPO --note "Recent builds and test logs at <URL>"
+node cli.mjs takeover-list --device <slug>
+node cli.mjs takeover-withdraw <id>
+```
+
+An admin reviews each request. Approval changes the default for this phone only.
+It gives you no ownership of the old repo. An old commit date alone does not
+qualify a repo with listed maintainers.
 
 ## Rename a repo
 
@@ -212,8 +248,8 @@ repo removes that repo again, unless someone maintains it.
 
 After approval you maintain the repo. The tracker checks access separately for each phone.
 
-- **Phones with a main repo** give its maintainers edit access. A secondary repo alone gives
-  no such access. An approved device claim also lets you edit the phone.
+- **Phones with a main repo** give its maintainers edit access. Maintainers of a secondary repo can
+  edit its own report separately. An approved device claim also lets you edit the phone.
 - **Phones without a main repo** give access to maintainers of the phone’s own forks and
   repos with `primary`, `merged` or `ported` support.
 - **A phone you add yourself**: on your profile (Overview tab, My repos, Add a phone), with

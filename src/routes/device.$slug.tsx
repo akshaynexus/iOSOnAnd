@@ -15,6 +15,7 @@ import { DeviceUpdates } from "@/components/DeviceUpdates";
 import { NotableFeatures } from "@/components/NotableFeatures";
 import { GpuAccelSection } from "@/components/GpuAccel";
 import { AppleServicesSection } from "@/components/AppleServices";
+import { RepoResults, EditResult } from "@/components/RepoResults";
 import { RepoNetwork } from "@/components/RepoNetwork";
 import { MediaGallery, UploadButton } from "@/components/Media";
 import { RecentReports } from "@/components/Reports";
@@ -29,8 +30,11 @@ import { cn, formatDate, relativeTime, vtName } from "@/lib/utils";
 import { SITE_URL, absoluteUrl, jsonLd, seo } from "@/lib/seo";
 
 export const Route = createFileRoute("/device/$slug")({
-  loader: async ({ params }) => {
-    const res = await loadDevice({ data: params.slug });
+  validateSearch: (search: Record<string, unknown>): { repo?: string } =>
+    typeof search.repo === "string" && search.repo ? { repo: search.repo } : {},
+  loaderDeps: ({ search }) => ({ repo: search.repo }),
+  loader: async ({ params, deps }) => {
+    const res = await loadDevice({ data: { slug: params.slug, repo: deps.repo } });
     if (!res.device) throw notFound();
     return res as { device: Device; areas: Area[] };
   },
@@ -129,8 +133,14 @@ function DevicePhoto({ device }: { device: Device }) {
 
 function DevicePage() {
   const { device, areas } = Route.useLoaderData();
-  const { canEdit } = useAuth();
-  const editable = canEdit(device.slug);
+  return <DeviceReport key={`${device.slug}-${device.result_fork_id}`} device={device} areas={areas} />;
+}
+
+function DeviceReport({ device, areas }: { device: Device; areas: Area[] }) {
+  const { canEdit, canManageRepo } = useAuth();
+  const phoneEditor = canEdit(device.slug);
+  const secondary = !!device.result_repo && device.result_repo !== device.main_repo;
+  const editable = secondary ? canManageRepo(device.result_repo!) : phoneEditor;
   const [uploads, setUploads] = useState(0);
   // One count per phone and day for the public statistics (no data about the viewer).
   useEffect(() => trackHit("device_view", device.slug), [device.slug]);
@@ -149,7 +159,8 @@ function DevicePage() {
   const forkMap = useMemo(() => new Map(device.forks.map((f) => [f.repo.toLowerCase(), f])), [device.forks]);
   const areaNames = useMemo(() => Object.fromEntries(areas.map((a) => [a.slug, a.name])), [areas]);
   const applicable = applicableAreas(device, areas);
-  const families = familiesOfDevice(device, forkMap);
+  const selected = device.supported_by?.find(s => s.fork_id === device.result_fork_id);
+  const families = selected?.base_project ? [selected.base_project] : secondary ? [] : familiesOfDevice(device, forkMap);
 
   return (
     <div className="flex flex-col gap-10">
@@ -162,6 +173,7 @@ function DevicePage() {
           <ChevronLeft className="size-4" aria-hidden />
           All phones
         </Link>
+        <RepoResults device={device} />
         <div className="grid gap-5 md:gap-8 md:grid-cols-[minmax(0,20rem)_1fr] lg:grid-cols-[minmax(0,22rem)_1fr]">
           <DevicePhoto device={device} />
           <div className="flex min-w-0 flex-col gap-5">
@@ -189,6 +201,7 @@ function DevicePage() {
               {device.best_result ? <p className="max-w-3xl text-base">{device.best_result}</p> : null}
             </div>
 
+            {editable ? <EditResult device={device} /> : null}
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border px-4 py-3 sm:gap-x-8">
               <Fact label="Model">{device.model || <span className="text-muted-foreground">Not recorded</span>}</Fact>
               <Fact label="SoC">{device.soc || <span className="text-muted-foreground">Not recorded</span>}</Fact>
@@ -202,7 +215,7 @@ function DevicePage() {
                   <span className="text-muted-foreground">Not recorded</span>
                 )}
               </Fact>
-              <Fact label="Maintainer">
+              <Fact label="Phone maintainer">
                 <span className="inline-block" style={{ viewTransitionName: vtName("repo", device.slug) }}>
                   {device.maintainer_users?.length ? (
                     device.maintainer_users.map((m, i) => (
@@ -250,10 +263,10 @@ function DevicePage() {
                 <LinkedText text={device.notes} />
               </p>
             ) : null}
-            {editable || maintainers.length === 0 ? (
+            {phoneEditor || maintainers.length === 0 ? (
               <div className="flex flex-wrap items-center gap-2">
                 {maintainers.length === 0 ? <AddRepoToPhone device={{ slug: device.slug, name: device.name }} /> : null}
-                {editable ? <UploadButton
+                {phoneEditor ? <UploadButton
                   deviceSlug={device.slug}
                   deviceName={device.name}
                   areas={applicable}
@@ -267,8 +280,6 @@ function DevicePage() {
       </section>
 
       <ClaimThisPhone device={device} />
-
-      <RepoNetwork device={device} editable={editable} />
 
       <section aria-labelledby="areas-heading" className="flex scroll-mt-20 flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -298,16 +309,18 @@ function DevicePage() {
             </div>
           ) : null}
         </div>
-        <AreaTable deviceSlug={device.slug} rows={rows} editable={editable} os={os} />
+        <AreaTable key={os} forkId={device.result_fork_id} deviceSlug={device.slug} rows={rows} editable={editable} os={os} />
       </section>
 
       <GpuAccelSection device={device} editable={editable} />
 
       <AppleServicesSection device={device} editable={editable} />
 
-      <NotableFeatures deviceSlug={device.slug} features={device.features ?? []} editable={editable} />
+      <NotableFeatures forkId={device.result_fork_id} deviceSlug={device.slug} features={device.features ?? []} editable={editable} />
 
-      <DeviceUpdates key={`updates-${device.slug}`} deviceSlug={device.slug} editable={editable} onPosted={() => setUploads((n) => n + 1)} />
+      <RepoNetwork device={device} editable={phoneEditor} />
+
+      <DeviceUpdates forkId={device.result_fork_id} deviceSlug={device.slug} editable={phoneEditor} onPosted={() => setUploads((n) => n + 1)} />
 
       <RecentReports key={`reports-${device.slug}`} deviceSlug={device.slug} />
 

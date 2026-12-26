@@ -259,14 +259,34 @@ export interface SupportedBy {
   via: string | null;
   note: string;
   is_main: boolean;
+  status: string;
+  best_result: string;
+  maintainer_count: number;
+  works: number;
+  broken: number;
+  in_progress: number;
+  boots: number;
 }
 
 export const SUPPORTED_BY_SQL = `SELECT rd.device_slug, f.id AS fork_id, f.repo, f.kind, COALESCE(f.mode, 'native') AS mode, f.base_project,
             rd.support, v.repo AS via, rd.note,
+            COALESCE(r.status, 'unknown') AS status,
+            COALESCE(r.best_result, CASE WHEN f.device_slug = d.slug THEN f.best_result END, '') AS best_result,
+            (SELECT COUNT(*) FROM repo_maintainers rm WHERE rm.fork_id = f.id) AS maintainer_count,
+            COALESCE(c.works, 0) AS works, COALESCE(c.broken, 0) AS broken,
+            COALESCE(c.in_progress, 0) AS in_progress, COALESCE(c.boots, 0) AS boots,
             CASE WHEN d.main_fork_id = f.id THEN 1 ELSE 0 END AS is_main
        FROM repo_devices rd
        JOIN forks f ON f.id = rd.fork_id
        JOIN devices d ON d.slug = rd.device_slug
+       LEFT JOIN repo_results r ON r.device_slug = rd.device_slug AND r.fork_id = rd.fork_id
+       LEFT JOIN (
+         SELECT s.device_slug, s.fork_id, SUM(s.state = 'works') AS works, SUM(s.state = 'broken') AS broken,
+                SUM(s.state = 'in-progress') AS in_progress, MAX(s.area_slug = 'boot' AND s.state = 'works') AS boots
+           FROM device_status s JOIN areas a ON a.slug = s.area_slug JOIN devices dv ON dv.slug = s.device_slug
+          WHERE s.os = 'ios' AND a.scope <> 'extra' AND (a.scope <> 'oneios' OR dv.base = 'oneios')
+          GROUP BY s.device_slug, s.fork_id
+       ) c ON c.device_slug = rd.device_slug AND c.fork_id = rd.fork_id
        LEFT JOIN forks v ON v.id = rd.via_fork_id`;
 export const SUPPORTED_BY_ORDER = `ORDER BY is_main DESC, CASE f.kind WHEN 'upstream' THEN 0 WHEN 'standalone' THEN 1 ELSE 2 END, ${SUPPORT_ORDER}, f.repo`;
 export type SupportedByRow = Omit<SupportedBy, 'is_main'> & { device_slug: string; is_main: number };

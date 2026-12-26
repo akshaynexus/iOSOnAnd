@@ -29,6 +29,7 @@ import {
 } from "@/lib/client";
 import { ClaimNextStep, ClaimRepoDialog, TrackerSupportBox } from "@/components/RepoClaim";
 import { ForkDialog } from "@/components/ForkDialog";
+import { MyTakeovers } from "@/components/Takeovers";
 import { SetMainRepo } from "@/components/SetMainRepo";
 import { CopyButton, PrimaryAction } from "@/components/common";
 import { CodeLine, Panel, Steps, siteOrigin } from "@/components/ProfileParts";
@@ -689,7 +690,7 @@ function MyReposSection() {
                         const current = mainByPhone.get(slug);
                         return (
                           <span key={slug} className="inline-flex flex-wrap items-center gap-2">
-                            <Link to="/device/$slug" params={{ slug }} className="text-foreground underline-offset-4 hover:underline">
+                            <Link to="/device/$slug" params={{ slug }} search={link ? { repo: f.repo } : {}} className="text-foreground underline-offset-4 hover:underline">
                               {name}
                             </Link>
                             {link?.is_main ? <span className="text-xs">Main repo</span> : link && current ? (
@@ -876,6 +877,7 @@ function ProfilePage() {
           <GithubSection linkError={error} />
         </TabsContent>
         <TabsContent value="claims" className="flex flex-col gap-6 pt-2">
+          <MyTakeovers />
           <RepoClaimsSection />
           <ClaimsSection />
         </TabsContent>

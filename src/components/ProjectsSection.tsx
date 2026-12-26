@@ -34,7 +34,17 @@ interface Stats {
 
 function statsFor(p: Project, devices: Device[], forks: Fork[], areas: Area[]): Stats {
   const key = lc(p.family);
-  const phones = devices.filter((d) => (d.families ?? []).some((f) => lc(f) === key));
+  // Count a phone once per project. Prefer its main repo when it belongs to
+  // this project, otherwise show the linked port with the most working areas.
+  const phones = devices.filter(d => d.families?.some(f => lc(f) === key)).map(d => {
+    const link = d.supported_by?.filter(s => lc(familyOfFork(s)) === key)
+      .sort((a, b) => Number(!!b.is_main) - Number(!!a.is_main) || (b.works ?? 0) - (a.works ?? 0))[0];
+    if (link?.is_main || (!link && !d.main_repo)) return d;
+    const statuses = Object.entries(link?.states ?? {}).map(([area_slug, state]) => ({
+      device_slug: d.slug, area_slug, state, detail: "", source: "", updated: "",
+    }));
+    return { ...d, result_repo: link?.repo ?? null, statuses };
+  });
   const boots = phones.filter((d) => d.statuses?.some((s) => s.area_slug === "boot" && s.state === "works")).length;
   const repos = forks.filter((f) => lc(familyOfFork(f)) === key).length;
   const works = (d: Device) => stateCounts(d, areas).works;
@@ -147,6 +157,7 @@ function PhoneCard({ d, areas }: { d: Device; areas: Area[] }) {
     <Link
       to="/device/$slug"
       params={{ slug: d.slug }}
+      search={d.result_repo ? { repo: d.result_repo } : {}}
       className="flex min-w-0 items-center gap-3 rounded-xl border bg-card p-2.5 outline-none transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:ring-ring"
     >
       <Thumb device={d} className="size-12 shrink-0" />

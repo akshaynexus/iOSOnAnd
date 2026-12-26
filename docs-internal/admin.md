@@ -16,6 +16,20 @@ Locally, `node cli.mjs login --admin` logs the CLI in as `ADMIN_EMAIL` / `ADMIN_
 `.dev.vars`. The sync scripts (`scripts/sync-*.mjs --apply`) need an admin token: `TRACKER_TOKEN`
 or that saved login.
 
+## Review repo takeovers
+
+In **Profile → Admin → Repo takeovers**, open the phone and the proposed report.
+Check development and test evidence in the requester’s note. Approval switches
+this phone’s default report and inherited edit access. The previous repo stays
+linked with its evidence. A 409 calls for a refresh and another eligibility check.
+Reject obsolete requests if a maintainer has joined or the replacement was unlinked.
+
+```sh
+node cli.mjs takeover-list --status pending
+node cli.mjs takeover-approve <id>
+node cli.mjs takeover-reject <id>
+```
+
 ## Secrets and settings
 
 | Name | What |

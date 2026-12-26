@@ -31,7 +31,7 @@ import { LinkedText } from "@/components/SourceLink";
 import { CodeLine } from "@/components/ProfileParts";
 import { Thumb } from "@/components/ProjectsSection";
 import { SegmentBar } from "@/components/DeviceCard";
-import { applicableAreas, stateCounts } from "@/lib/areas";
+import { applicableAreas } from "@/lib/areas";
 import { VerifiedBadge } from "@/components/StatusBadge";
 import { RELATION_LABELS, forkKind, forkMaintainer, type Area, type BasedOn, type Device, type Fork } from "@/lib/client";
 import { cn, formatDate, relativeTime } from "@/lib/utils";
@@ -185,7 +185,12 @@ const nameOf = (repo: string) => (repo.includes("/") ? repo.split("/").slice(1).
 function progressOf(f: Fork, devices: Map<string, Device>, areas: Area[]) {
   const d = f.device_slug ? devices.get(f.device_slug) : undefined;
   if (!d) return null;
-  return { device: d, counts: stateCounts(d, areas), total: applicableAreas(d, areas).length };
+  const link = d.supported_by?.find(s => s.fork_id === f.id);
+  if (!link) return null;
+  const total = applicableAreas(d, areas).length;
+  const { works = 0, broken = 0, in_progress = 0 } = link;
+  const counts = { works, broken, "in-progress": in_progress, unknown: Math.max(0, total - works - broken - in_progress) };
+  return { device: d, counts, total, best: link.best_result };
 }
 
 /** One fork: its phone first (what people look for), then the repo, the result and how far the phone has got. */
@@ -207,6 +212,7 @@ function RepoRow({
   const { fork: f, depth = 0, lineage } = item;
   const [open, setOpen] = useState(false);
   const p = progressOf(f, devices, areas);
+  const best = p?.best ?? f.best_result;
   const maintainer = forkMaintainer(f);
   const branches = forkBranches(f);
   const more = Array.isArray(f.supports) && f.supports.length > 1 ? f.supports.length - 1 : 0;
@@ -219,7 +225,7 @@ function RepoRow({
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex min-w-0 items-center gap-2">
             {p ? (
-              <Link to="/device/$slug" params={{ slug: p.device.slug }} className="truncate font-medium hover:underline">
+              <Link to="/device/$slug" params={{ slug: p.device.slug }} search={{ repo: f.repo }} className="truncate font-medium hover:underline">
                 {p.device.name}
               </Link>
             ) : (
@@ -242,14 +248,14 @@ function RepoRow({
             {branches[0] ? <span className="hidden shrink-0 font-mono sm:inline">@{branches[0]}</span> : null}
             {lineage ? <span className="hidden min-w-0 truncate md:inline">· {lineage}</span> : null}
           </div>
-          {f.best_result ? (
-            <p className="line-clamp-2 text-sm text-muted-foreground sm:line-clamp-1" title={f.best_result}>
-              {f.best_result}
+          {best ? (
+            <p className="line-clamp-2 text-sm text-muted-foreground sm:line-clamp-1" title={best}>
+              {best}
             </p>
           ) : null}
         </div>
         {p ? (
-          <div className="hidden w-32 shrink-0 flex-col gap-1 sm:flex" title={`Areas that work on the ${p.device.name}, from every repo`}>
+          <div className="hidden w-32 shrink-0 flex-col gap-1 sm:flex" title={`Areas that work on the ${p.device.name} with ${f.repo}`}>
             <span className="text-right text-xs text-muted-foreground tabular-nums">
               {p.counts.works} of {p.total} work
             </span>
@@ -368,7 +374,7 @@ function GroupCard({
   const rows = showAll ? g.rows : g.rows.slice(0, GROUP_PAGE);
   const boots = g.rows.filter((r) => {
     const d = r.fork.device_slug ? devices.get(r.fork.device_slug) : undefined;
-    return d?.statuses?.some((s) => s.area_slug === "boot" && s.state === "works");
+    return d?.supported_by?.some(s => s.fork_id === r.fork.id && s.boots);
   }).length;
   const h = g.head;
   const kind = h ? (forkKind(h) === "upstream" ? "Main repo" : "Standalone port") : g.key === "none" || g.key === "other" ? "" : "Not on the tracker";
@@ -496,7 +502,7 @@ export function ReposByBase({
   const groups = useMemo(() => {
     const works = (f: Fork) => {
       const d = f.device_slug ? byDevice.get(f.device_slug) : undefined;
-      return d ? stateCounts(d, areas).works : -1;
+      return d?.supported_by?.find(s => s.fork_id === f.id)?.works ?? -1;
     };
     return groupByBase(shown, all, works);
   }, [shown, all, byDevice, areas]);

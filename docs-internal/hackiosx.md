@@ -62,7 +62,9 @@ Some readings the map makes on purpose:
   checked on GitHub.
 - **States.** The source of every cell is the page section (badge "hackiosx.dev"), and the detail
   quotes the sentence: `hackiosx.dev (UniXNU): missing: Battery driver, sleep and wake`. Of
-  several sentences about one cell, the best state wins.
+  several sentences about one cell, the best state wins within that repo.
+  A project listing several repos contributes results only when it names the phone’s
+  main repo. Each community port contributes to its own report.
 
 ## Which side wins
 

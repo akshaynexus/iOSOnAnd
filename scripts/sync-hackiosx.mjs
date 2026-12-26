@@ -35,7 +35,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RANK, decide } from './import-rules.mjs';
+import { RANK, importReport, reportRepo } from './import-rules.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -139,11 +139,16 @@ if (APPLY) {
   if (!me.is_admin) throw new Error('the sync needs an admin token');
 }
 
-/** device -> area -> {state, detail, source}: the best claim per cell. */
+/** Keep a separate set of cells for each phone and repo. */
 const claims = new Map();
-function claim(slug, area, state, detail, source) {
-  if (!claims.has(slug)) claims.set(slug, new Map());
-  const cells = claims.get(slug);
+function claim(slug, repo, area, state, detail, source) {
+  if (!repo) {
+    report.skipped.push({ device: slug, area, source, why: 'several project repos and no matching main' });
+    return;
+  }
+  const key = slug + ':' + lc(repo);
+  if (!claims.has(key)) claims.set(key, { slug, repo, cells: new Map() });
+  const { cells } = claims.get(key);
   const cur = cells.get(area);
   if (!cur || RANK[state] > RANK[cur.state]) cells.set(area, { state, detail, source });
 }
@@ -173,7 +178,7 @@ for (const [id, proj] of Object.entries(MAP.projects)) {
         report.unmapped.push({ project: proj.name, list: key, text: item });
         continue;
       }
-      for (const [area, state] of known[item]) claim(proj.device, area, state, `${TAG} (${proj.name}): ${verb}: ${item}`, source);
+      for (const [area, state] of known[item]) claim(proj.device, reportRepo(devices.get(proj.device), proj.repos), area, state, `${TAG} (${proj.name}): ${verb}: ${item}`, source);
     }
     for (const item of Object.keys(known)) {
       if (!items.includes(item)) report.gone.push({ project: proj.name, list: key, text: item, why: 'no longer on the page; not written' });
@@ -220,7 +225,7 @@ if (!portsHtml) {
       report.unmapped.push({ table: 'community ports', phone, repo: parsed.repo, text: state, was: entry.state, why: 'state text changed; states not written until the map is checked' });
       continue;
     }
-    for (const [area, st] of entry.areas) claim(entry.device, area, st, `${TAG} (${parsed.repo}): ${state}`, `${pageUrl}#community-ports`);
+    for (const [area, st] of entry.areas) claim(entry.device, parsed.repo, area, st, `${TAG} (${parsed.repo}): ${state}`, `${pageUrl}#community-ports`);
   }
 }
 
@@ -228,12 +233,8 @@ if (!portsHtml) {
 
 for (const d of MAP.new_devices) {
   if (devices.has(d.slug) || !seen.has(d.slug)) continue;
-  const boot = claims.get(d.slug)?.get('boot')?.state ?? 'unknown';
-  const s = seen.get(d.slug);
   const body = {
     slug: d.slug, name: d.name, model: d.model, soc: d.soc, repo_kind: 'fork', base: 'other',
-    status: boot, best_result: s.state ? `${TAG}: ${s.state}` : '', ios_version: d.ios_version ?? '',
-    notes: [d.notes, `Listed on ${pageUrl}`].filter(Boolean).join(' '),
     // the phone's photo, when the map gives one
     ...Object.fromEntries(['image_url', 'image_credit', 'image_license', 'image_source_url'].filter((k) => d[k]).map((k) => [k, d[k]])),
   };
@@ -251,7 +252,6 @@ for (const [slug, s] of seen) {
   if (!have || !s.state) continue;
   const patch = {};
   if (!have.soc && s.chip) patch.soc = s.chip;
-  if (!have.best_result) patch.best_result = `${TAG}: ${s.state}`;
   if (Object.keys(patch).length) {
     report.devices.push({ action: 'update', slug, set: patch });
     if (APPLY) await api('PATCH', `/api/devices/${slug}`, patch);
@@ -305,26 +305,15 @@ for (const w of repoWork) {
 
 // ---------------------------------------------------------------- statuses
 
-for (const [slug, cells] of claims) {
-  if (!devices.has(slug)) continue;
-  const rows = new Map((devices.get(slug)?.statuses ?? []).map((r) => [r.area_slug, r]));
-  for (const [area, cell] of cells) {
-    const cur = rows.get(area);
-    const { write, why } = decide(cur, cell, TAG);
-    const entry = { device: slug, area, state: cell.state, was: cur ? cur.state : null };
-    if (!write) {
-      if (why) report.skipped.push({ ...entry, why });
-      continue;
-    }
-    report.statuses.push({ ...entry, why, detail: cell.detail });
-    if (APPLY) {
-      try {
-        await api('PUT', '/api/status', { device_slug: slug, area_slug: area, ...cell });
-      } catch (e) {
-        report.errors.push({ device: slug, area, error: String(e.message || e) });
-      }
-    }
-  }
+for (const { slug, repo, cells } of claims.values()) {
+  if (!devices.has(slug) || !forkByRepo.has(lc(repo))) continue;
+  const d = MAP.new_devices.find(d => d.slug === slug);
+  const port = repoWork.find(w => w.slug === slug && lc(w.repo) === lc(repo));
+  const summary = {
+    best_result: port?.best_result, status: cells.get('boot')?.state, ios_version: d?.ios_version,
+    notes: d ? [d.notes, `Listed on ${pageUrl}`].filter(Boolean).join(' ') : '',
+  };
+  await importReport({ api, device: devices.get(slug), repo, cells, summary, tag: TAG, apply: APPLY, report });
 }
 
 // ---------------------------------------------------------------- report

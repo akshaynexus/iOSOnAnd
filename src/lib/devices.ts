@@ -148,7 +148,7 @@ function mediaLatestQueries(slugs: string[], all: boolean): BatchQuery[] {
 }
 
 /** Attach related rows to `devices` in 1 D1 batch round-trip (when `all`) or at most 2. Posts only when `withPosts`. */
-export async function withDetails(devices: Device[], withPosts = false, opts?: { all?: boolean }): Promise<DeviceDetail[]> {
+export async function withDetails(devices: Device[], withPosts = false, opts?: { all?: boolean; forkId?: number | null }): Promise<DeviceDetail[]> {
   if (!devices.length) return [];
   const all = Boolean(opts?.all);
   const slugs = devices.map((d) => d.slug);
@@ -162,14 +162,17 @@ export async function withDetails(devices: Device[], withPosts = false, opts?: {
   const bySlugQ = (allSql: string, before: string, after: string): BatchQuery[] =>
     all ? [{ sql: allSql }] : chunkQueries(before, after, slugs);
 
+  // Lists and the dashboard use the main views. A single report pins
+  // every query to the selected fork, even if the main changes mid-read.
+  const resultRows = (table: string, cols: string, order = '', join = '') => {
+    const selected = opts?.forkId !== undefined;
+    const from = `SELECT ${cols} FROM ${selected ? table : 'main_' + table} ds ${join}`;
+    return selected
+      ? [{ sql: `${from} WHERE ds.device_slug = ? AND ds.fork_id IS ? ${order}`, params: [slugs[0], opts.forkId] }]
+      : bySlugQ(`${from} ${order}`, `${from} WHERE ds.device_slug`, order);
+  };
   const rAreas = slice([{ sql: 'SELECT slug, name FROM areas' }]);
-  const rStatuses = slice(
-    bySlugQ(
-      'SELECT ds.*, a.name AS area_name FROM device_status ds JOIN areas a ON a.slug = ds.area_slug ORDER BY ds.area_slug',
-      'SELECT ds.*, a.name AS area_name FROM device_status ds JOIN areas a ON a.slug = ds.area_slug WHERE ds.device_slug',
-      'ORDER BY ds.area_slug',
-    ),
-  );
+  const rStatuses = slice(resultRows('device_status', 'ds.*, a.name AS area_name', 'ORDER BY ds.area_slug', 'JOIN areas a ON a.slug = ds.area_slug'));
   const rForks = slice(
     bySlugQ(`${FORK_SELECT} WHERE f.device_slug IS NOT NULL ORDER BY f.repo`, `${FORK_SELECT} WHERE f.device_slug`, 'ORDER BY f.repo'),
   );
@@ -187,15 +190,9 @@ export async function withDetails(devices: Device[], withPosts = false, opts?: {
       'ORDER BY u.id',
     ),
   );
-  const rFeatures = slice(
-    bySlugQ(
-      `SELECT ${FEATURE_COLS} FROM device_features ORDER BY name COLLATE NOCASE`,
-      `SELECT ${FEATURE_COLS} FROM device_features WHERE device_slug`,
-      'ORDER BY name COLLATE NOCASE',
-    ),
-  );
-  const rAccel = slice(bySlugQ(`SELECT ${GPU_ACCEL_COLS} FROM gpu_accel`, `SELECT ${GPU_ACCEL_COLS} FROM gpu_accel WHERE device_slug`, ''));
-  const rApple = slice(bySlugQ(`SELECT ${APPLE_SERVICES_COLS} FROM apple_services`, `SELECT ${APPLE_SERVICES_COLS} FROM apple_services WHERE device_slug`, ''));
+  const rFeatures = slice(resultRows('device_features', FEATURE_COLS, 'ORDER BY name COLLATE NOCASE'));
+  const rAccel = slice(resultRows('gpu_accel', GPU_ACCEL_COLS));
+  const rApple = slice(resultRows('apple_services', APPLE_SERVICES_COLS));
   const rPorting = slice(
     bySlugQ(
       `SELECT * FROM porting_records WHERE device_slug IS NOT NULL ${PORTING_ORDER}`,
@@ -203,13 +200,7 @@ export async function withDetails(devices: Device[], withPosts = false, opts?: {
       PORTING_ORDER,
     ),
   );
-  const rIssues = slice(
-    bySlugQ(
-      `SELECT ${GPU_ISSUE_COLS} FROM gpu_issues ${GPU_ISSUE_ORDER}`,
-      `SELECT ${GPU_ISSUE_COLS} FROM gpu_issues WHERE device_slug`,
-      GPU_ISSUE_ORDER,
-    ),
-  );
+  const rIssues = slice(resultRows('gpu_issues', GPU_ISSUE_COLS, GPU_ISSUE_ORDER));
 
   // When loading all devices, also fetch fork relations and feature media in the same single batch round-trip.
   const rAllForkSup = slice(all ? [{ sql: `${FORK_SUP_SQL} ${FORK_SUP_ORDER}` }] : []);
@@ -410,6 +401,7 @@ export async function loadDashboardData(feedPage = 50) {
     areasRaw,
     devicesRaw,
     statusesRaw,
+    otherStatesRaw,
     forkRowsRaw,
     forkSupRaw,
     forkLinRaw,
@@ -427,8 +419,12 @@ export async function loadDashboardData(feedPage = 50) {
     standaloneMediaRaw,
   ] = await queryBatch([
     { sql: 'SELECT * FROM areas ORDER BY slug' },
-    { sql: 'SELECT * FROM devices ORDER BY slug' },
-    { sql: 'SELECT device_slug, area_slug, os, os_version, state, detail, source, updated FROM device_status ORDER BY area_slug' },
+    { sql: 'SELECT * FROM main_devices ORDER BY slug' },
+    { sql: 'SELECT device_slug, area_slug, os, os_version, state, detail, source, updated FROM main_device_status ORDER BY area_slug' },
+    // The project cards need only the area and state for secondary reports.
+    { sql: `SELECT s.device_slug, s.fork_id, s.area_slug, s.state FROM device_status s
+            JOIN devices d ON d.slug = s.device_slug
+            WHERE s.os = 'ios' AND s.fork_id IS NOT NULL AND s.fork_id IS NOT d.main_fork_id AND s.state <> 'unknown'` },
     { sql: `${FORK_SELECT} ORDER BY CASE f.kind WHEN 'upstream' THEN 0 WHEN 'standalone' THEN 1 ELSE 2 END, f.repo COLLATE NOCASE` },
     { sql: `${FORK_SUP_SQL} ${FORK_SUP_ORDER}` },
     { sql: `${FORK_LIN_SQL} ${FORK_LIN_ORDER}` },
@@ -437,7 +433,7 @@ export async function loadDashboardData(feedPage = 50) {
     { sql: 'SELECT device_slug, COUNT(*) AS n FROM media WHERE deleted = 0 GROUP BY device_slug' },
     { sql: `${MEDIA_SELECT} WHERE m.id IN (SELECT MAX(id) FROM media WHERE deleted = 0 AND content_type LIKE 'image/%' GROUP BY device_slug)` },
     { sql: `SELECT DISTINCT m.device_slug, u.id AS user_id, u.display_name, u.github_login FROM (${MAINTAINERS_SQL}) m JOIN users u ON u.id = m.uid ORDER BY u.id` },
-    { sql: 'SELECT device_slug, method, fps_low, fps_high FROM gpu_accel' },
+    { sql: 'SELECT device_slug, method, fps_low, fps_high FROM main_gpu_accel' },
     { sql: 'SELECT device_slug, n_device, n_host, n_impl, n_planned FROM porting_records WHERE device_slug IS NOT NULL' },
     { sql: `SELECT * FROM changelog ${PUBLIC_CHANGELOG_WHERE} ORDER BY id DESC LIMIT ?`, params: [feedPage] },
     { sql: `SELECT COUNT(*) AS n FROM changelog ${PUBLIC_CHANGELOG_WHERE}` },
@@ -503,8 +499,18 @@ export async function loadDashboardData(feedPage = 50) {
     });
   }
 
+  const otherStates = new Map<string, Record<string, string>>();
+  for (const row of otherStatesRaw as Array<{ device_slug: string; fork_id: number; area_slug: string; state: string }>) {
+    const key = `${row.device_slug}/${row.fork_id}`;
+    const states = otherStates.get(key) ?? {};
+    states[row.area_slug] = row.state;
+    otherStates.set(key, states);
+  }
   const dashboardDevices = devices.map((d) => {
-    const sup = support.get(d.slug) ?? [];
+    const sup = (support.get(d.slug) ?? []).map(link => {
+      const states = otherStates.get(`${d.slug}/${link.fork_id}`);
+      return states ? { ...link, states } : link;
+    });
     const devForks = fk.get(d.slug) ?? [];
     const families = deviceFamilies(sup, devForks);
     const mainForkId = d.main_fork_id ?? null;

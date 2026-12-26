@@ -5,11 +5,13 @@
 
 import { createFileRoute } from '@tanstack/react-router';
 import { json, readJson } from '@/lib/auth';
+import { resultDevice } from '@/lib/results';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { addGpuIssue, listGpuIssues } from '@/lib/gpuAccel';
 
-async function handleGet({ params }: ApiCtx): Promise<Response> {
-  return json({ issues: await listGpuIssues({ device: params.slug }) });
+async function handleGet({ request, params }: ApiCtx): Promise<Response> {
+  const d = await resultDevice(request, params.slug);
+  return json({ issues: await listGpuIssues({ device: params.slug, forkId: d.result_fork_id }) });
 }
 
 async function handlePost({ request, params }: ApiCtx): Promise<Response> {

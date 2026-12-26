@@ -1,11 +1,12 @@
 // src/lib/gpuAccel.ts — how a phone's GPU acceleration works and how fast
 // (migration 0018, table gpu_accel): the method, the chain of components, the
-// measured frames per second, the repos and the source. One row per phone,
-// written by its maintainers or an admin (requireDeviceEditor); each write
+// measured frames per second, the repos and the source. One row per phone and repo,
+// written by its maintainers or an admin (requireResultEditor); each write
 // adds a changelog line "gpu <device>: <method>, <fps> fps".
 
 import { exec, queryAll, queryFirst, queryInChunks } from '@/lib/db';
-import { HttpError, actorName, nowIso, oneOf, requireDeviceEditor, str, validSlug } from '@/lib/auth';
+import { HttpError, actorName, nowIso, oneOf, str } from '@/lib/auth';
+import { requireResultEditor } from '@/lib/results';
 import { appendChangelog } from '@/lib/changelog';
 
 export const GPU_METHODS = ['native-metal', 'metal-vulkan', 'metal-gl', 'gles', 'virtio-gpu', 'cpu', 'other', 'unknown'] as const;
@@ -55,8 +56,8 @@ export function mapGpuAccel(r: Row): GpuAccel {
 export const GPU_ACCEL_COLS = 'device_slug, method, stack, fps_low, fps_high, fps_note, repos, detail, source, os_version, who, updated';
 export type GpuAccelRow = Row;
 
-export async function getGpuAccel(slug: string): Promise<GpuAccel | null> {
-  const r = await queryFirst<Row>(`SELECT ${GPU_ACCEL_COLS} FROM gpu_accel WHERE device_slug = ?`, [slug]);
+export async function getGpuAccel(slug: string, forkId: number | null): Promise<GpuAccel | null> {
+  const r = await queryFirst<Row>(`SELECT ${GPU_ACCEL_COLS} FROM gpu_accel WHERE device_slug = ? AND fork_id IS ?`, [slug, forkId]);
   return r ? mapGpuAccel(r) : null;
 }
 
@@ -64,7 +65,7 @@ export async function getGpuAccel(slug: string): Promise<GpuAccel | null> {
 export async function gpuAccelBySlug(slugs: string[]): Promise<Map<string, GpuAccel>> {
   const out = new Map<string, GpuAccel>();
   if (!slugs.length) return out;
-  const rows = await queryInChunks<Row>(`SELECT ${GPU_ACCEL_COLS} FROM gpu_accel WHERE device_slug`, '', slugs);
+  const rows = await queryInChunks<Row>(`SELECT ${GPU_ACCEL_COLS} FROM main_gpu_accel WHERE device_slug`, '', slugs);
   for (const r of rows) out.set(r.device_slug, mapGpuAccel(r));
   return out;
 }
@@ -89,11 +90,8 @@ export function parseFps(s: string): [number | null, number | null] {
  * their value. -> the record.
  */
 export async function setGpuAccel(req: Request, slug: string, body: Record<string, any>): Promise<GpuAccel> {
-  if (!validSlug(slug) || !(await queryFirst('SELECT slug FROM devices WHERE slug = ?', [slug]))) {
-    throw new HttpError(404, 'unknown device', 'GET /api/devices?q= to search known devices');
-  }
-  const user = await requireDeviceEditor(req, slug);
-  const cur = await getGpuAccel(slug);
+  const { user, forkId } = await requireResultEditor(req, slug, body);
+  const cur = await getGpuAccel(slug, forkId);
   const has = (k: string) => body[k] !== undefined;
   if (!cur && !has('method')) {
     throw new HttpError(400, 'method required', `send {"method": one of ${GPU_METHODS.join(', ')}} plus stack, fps_low/fps_high (or fps "40-58"), fps_note, repos, detail, source`);
@@ -118,23 +116,24 @@ export async function setGpuAccel(req: Request, slug: string, body: Record<strin
     os_version: has('os_version') || has('version') ? str(body, has('os_version') ? 'os_version' : 'version', 64) : cur?.os_version ?? '',
   };
   await exec(
-    `INSERT INTO gpu_accel (device_slug, method, stack, fps_low, fps_high, fps_note, repos, detail, source, os_version, who, user_id, updated)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(device_slug) DO UPDATE SET method = excluded.method, stack = excluded.stack, fps_low = excluded.fps_low,
+    `INSERT INTO gpu_accel (device_slug, fork_id, method, stack, fps_low, fps_high, fps_note, repos, detail, source, os_version, who, user_id, updated)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT DO UPDATE SET method = excluded.method, stack = excluded.stack, fps_low = excluded.fps_low,
        fps_high = excluded.fps_high, fps_note = excluded.fps_note, repos = excluded.repos, detail = excluded.detail,
        source = excluded.source, os_version = excluded.os_version, who = excluded.who, user_id = excluded.user_id, updated = excluded.updated`,
-    [slug, next.method, next.stack, low, high, next.fps_note, repos.slice(0, 20).join(','), next.detail, next.source, next.os_version, actorName(user), user.id ?? null, nowIso()],
+    [slug, forkId, next.method, next.stack, low, high, next.fps_note, repos.slice(0, 20).join(','), next.detail, next.source, next.os_version, actorName(user), user.id ?? null, nowIso()],
   );
   const fps = low !== null ? `, ${low}${high !== null ? `-${high}` : ''} fps${next.fps_note ? ` (${next.fps_note.slice(0, 60)})` : ''}` : '';
   await appendChangelog(actorName(user), `gpu ${slug}: ${GPU_METHOD_LABELS[next.method]}${fps}`);
-  return (await getGpuAccel(slug))!;
+  return (await getGpuAccel(slug, forkId))!;
 }
 
 /** DELETE the record. */
 export async function deleteGpuAccel(req: Request, slug: string): Promise<void> {
-  await requireDeviceEditor(req, slug);
-  if (!(await getGpuAccel(slug))) throw new HttpError(404, 'no gpu record', `PUT /api/devices/${slug}/gpu to add one`);
-  await exec('DELETE FROM gpu_accel WHERE device_slug = ?', [slug]);
+  const { user, forkId } = await requireResultEditor(req, slug);
+  if (!(await getGpuAccel(slug, forkId))) throw new HttpError(404, 'no gpu record', `PUT /api/devices/${slug}/gpu to add one`);
+  await exec('DELETE FROM gpu_accel WHERE device_slug = ? AND fork_id IS ?', [slug, forkId]);
+  await appendChangelog(actorName(user), `gpu ${slug}: record removed`);
 }
 
 /* ------------------------------------------------------------------ */
@@ -187,54 +186,48 @@ const mapIssue = mapGpuIssue;
 export async function gpuIssuesBySlug(slugs: string[]): Promise<Map<string, GpuIssue[]>> {
   const out = new Map<string, GpuIssue[]>();
   if (!slugs.length) return out;
-  const rows = await queryInChunks<Omit<GpuIssue, 'kind_label'>>(`SELECT ${ISSUE_COLS} FROM gpu_issues WHERE device_slug`, ISSUE_ORDER, slugs);
+  const rows = await queryInChunks<Omit<GpuIssue, 'kind_label'>>(`SELECT ${ISSUE_COLS} FROM main_gpu_issues WHERE device_slug`, ISSUE_ORDER, slugs);
   for (const r of rows) (out.get(r.device_slug) ?? out.set(r.device_slug, []).get(r.device_slug)!).push(mapIssue(r));
   return out;
 }
 
 /** Every phone's issues, filtered (?kind, ?state, ?device, ?q in the title, cause and fix), newest first. */
-export async function listGpuIssues(f: { kind?: string; state?: string; device?: string; q?: string }): Promise<GpuIssue[]> {
+export async function listGpuIssues(f: { kind?: string; state?: string; device?: string; forkId?: number | null; q?: string }): Promise<GpuIssue[]> {
   const where: string[] = [];
   const vals: unknown[] = [];
   if (f.kind) (where.push('kind = ?'), vals.push(oneOf(GPU_ISSUE_KINDS, f.kind, 'kind')));
   if (f.state) (where.push('state = ?'), vals.push(oneOf(GPU_ISSUE_STATES, f.state, 'state')));
   if (f.device) (where.push('device_slug = ?'), vals.push(f.device));
+  if (f.forkId !== undefined) (where.push('fork_id IS ?'), vals.push(f.forkId));
   if (f.q) {
     where.push('(lower(title) LIKE ? OR lower(cause) LIKE ? OR lower(fix) LIKE ? OR lower(detail) LIKE ?)');
     const like = `%${f.q.toLowerCase()}%`;
     vals.push(like, like, like, like);
   }
   const rows = await queryAll<Omit<GpuIssue, 'kind_label'>>(
-    `SELECT ${ISSUE_COLS} FROM gpu_issues ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY updated DESC LIMIT 500`,
+    `SELECT ${ISSUE_COLS} FROM ${f.forkId === undefined ? 'main_gpu_issues' : 'gpu_issues'} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY updated DESC LIMIT 500`,
     vals,
   );
   return rows.map(mapIssue);
 }
 
-async function deviceOk(slug: string): Promise<void> {
-  if (!validSlug(slug) || !(await queryFirst('SELECT slug FROM devices WHERE slug = ?', [slug]))) {
-    throw new HttpError(404, 'unknown device', 'GET /api/devices?q= to search known devices');
-  }
-}
-
-async function ownIssue(slug: string, id: string): Promise<GpuIssue> {
-  const r = await queryFirst<Omit<GpuIssue, 'kind_label'>>(`SELECT ${ISSUE_COLS} FROM gpu_issues WHERE id = ? AND device_slug = ?`, [Number(id) || 0, slug]);
+async function ownIssue(slug: string, id: string, forkId: number | null): Promise<GpuIssue> {
+  const r = await queryFirst<Omit<GpuIssue, 'kind_label'>>(`SELECT ${ISSUE_COLS} FROM gpu_issues WHERE id = ? AND device_slug = ? AND fork_id IS ?`, [Number(id) || 0, slug, forkId]);
   if (!r) throw new HttpError(404, 'unknown gpu issue', `GET /api/devices/${slug}/gpu/issues for its issues`);
   return mapIssue(r);
 }
 
 /** POST {title, kind?, state?, cause?, fix?, detail?, source?, os_version?}. */
 export async function addGpuIssue(req: Request, slug: string, body: Record<string, any>): Promise<GpuIssue> {
-  await deviceOk(slug);
-  const user = await requireDeviceEditor(req, slug);
+  const { user, forkId } = await requireResultEditor(req, slug, body);
   const title = str(body, 'title', 200);
   if (!title) throw new HttpError(400, 'title required', 'send {"title": "<the symptom>", "kind": "white-widgets", "state": "open", "cause": "...", "source": "..."}');
   const now = nowIso();
   const r = await queryFirst<{ id: number }>(
-    `INSERT INTO gpu_issues (device_slug, kind, state, title, cause, fix, detail, source, os_version, who, user_id, created, updated)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    `INSERT INTO gpu_issues (device_slug, fork_id, kind, state, title, cause, fix, detail, source, os_version, who, user_id, created, updated)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     [
-      slug,
+      slug, forkId,
       oneOf(GPU_ISSUE_KINDS, str(body, 'kind', 32) || 'other', 'kind'),
       oneOf(GPU_ISSUE_STATES, str(body, 'state', 16) || 'open', 'state'),
       title,
@@ -249,16 +242,15 @@ export async function addGpuIssue(req: Request, slug: string, body: Record<strin
       now,
     ],
   );
-  const issue = await ownIssue(slug, String(r!.id));
+  const issue = await ownIssue(slug, String(r!.id), forkId);
   await appendChangelog(actorName(user), `gpu issue ${slug} #${issue.id}: ${issue.kind_label} (${issue.state}): ${title.slice(0, 120)}`);
   return issue;
 }
 
 /** PATCH any of the fields; fields not sent keep their value. */
 export async function updateGpuIssue(req: Request, slug: string, id: string, body: Record<string, any>): Promise<GpuIssue> {
-  await deviceOk(slug);
-  const user = await requireDeviceEditor(req, slug);
-  const cur = await ownIssue(slug, id);
+  const { user, forkId } = await requireResultEditor(req, slug, body);
+  const cur = await ownIssue(slug, id, forkId);
   const has = (k: string) => body[k] !== undefined;
   const next = {
     kind: has('kind') ? oneOf(GPU_ISSUE_KINDS, str(body, 'kind', 32), 'kind') : cur.kind,
@@ -275,13 +267,12 @@ export async function updateGpuIssue(req: Request, slug: string, id: string, bod
     [next.kind, next.state, next.title, next.cause, next.fix, next.detail, next.source, next.os_version, actorName(user), user.id ?? null, nowIso(), cur.id],
   );
   if (next.state !== cur.state) await appendChangelog(actorName(user), `gpu issue ${slug} #${cur.id}: ${cur.state} -> ${next.state}${next.fix ? `: ${next.fix.slice(0, 120)}` : ''}`);
-  return ownIssue(slug, id);
+  return ownIssue(slug, id, forkId);
 }
 
 export async function deleteGpuIssue(req: Request, slug: string, id: string): Promise<void> {
-  await deviceOk(slug);
-  const user = await requireDeviceEditor(req, slug);
-  const cur = await ownIssue(slug, id);
+  const { user, forkId } = await requireResultEditor(req, slug);
+  const cur = await ownIssue(slug, id, forkId);
   await exec('DELETE FROM gpu_issues WHERE id = ?', [cur.id]);
   await appendChangelog(actorName(user), `gpu issue ${slug} #${cur.id} removed`);
 }

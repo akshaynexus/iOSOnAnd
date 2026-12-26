@@ -23,10 +23,12 @@ import { formatDate, relativeTime } from "@/lib/utils";
 
 function FeatureForm({
   deviceSlug,
+  forkId,
   feature,
   onDone,
 }: {
   deviceSlug: string;
+  forkId?: number | null;
   feature?: DeviceFeature;
   onDone: () => void;
 }) {
@@ -39,8 +41,8 @@ function FeatureForm({
   const idp = `feature-${feature?.id ?? "new"}`;
   const [save, saving] = useAction(async () => {
     const input = { name: name.trim(), state, os, detail: detail.trim(), source: source.trim() };
-    if (feature) await updateFeature(deviceSlug, feature.id, input);
-    else await addFeature(deviceSlug, input);
+    if (feature) await updateFeature(deviceSlug, feature.id, input, { forkId });
+    else await addFeature(deviceSlug, input, { forkId });
     toast.success(`${input.name}: ${STATE_LABELS[state]}`);
     await router.invalidate();
     onDone();
@@ -92,12 +94,12 @@ function FeatureForm({
   );
 }
 
-export function NotableFeatures({ deviceSlug, features, editable }: { deviceSlug: string; features: DeviceFeature[]; editable: boolean }) {
+export function NotableFeatures({ deviceSlug, features, editable, forkId }: { deviceSlug: string; forkId?: number | null; features: DeviceFeature[]; editable: boolean }) {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
   const [remove] = useAction(async (f: DeviceFeature) => {
-    await deleteFeature(deviceSlug, f.id);
+    await deleteFeature(deviceSlug, f.id, { forkId });
     toast.success(`${f.name} removed`);
     await router.invalidate();
   });
@@ -112,13 +114,13 @@ export function NotableFeatures({ deviceSlug, features, editable }: { deviceSlug
           <PrimaryAction onClick={() => setAdding(true)}>Add a feature</PrimaryAction>
         ) : null}
       </div>
-      {adding ? <FeatureForm deviceSlug={deviceSlug} onDone={() => setAdding(false)} /> : null}
+      {adding ? <FeatureForm forkId={forkId} deviceSlug={deviceSlug} onDone={() => setAdding(false)} /> : null}
       {features.length ? (
         <ul className="flex flex-col divide-y overflow-hidden rounded-[14px] border bg-card text-card-foreground">
           {features.map((f) =>
             editing === f.id ? (
               <li key={f.id} className="p-3">
-                <FeatureForm deviceSlug={deviceSlug} feature={f} onDone={() => setEditing(null)} />
+                <FeatureForm forkId={forkId} deviceSlug={deviceSlug} feature={f} onDone={() => setEditing(null)} />
               </li>
             ) : (
               <li key={f.id} className="flex min-w-0 flex-col gap-1.5 px-4 py-3 sm:flex-row sm:items-start sm:gap-4">

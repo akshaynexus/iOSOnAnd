@@ -934,7 +934,7 @@ export const AREA_SCOPES = ['all', 'oneios', 'extra'] as const;
 export const OSES = ['ios', 'macos', 'tvos'] as const;
 export type Os = (typeof OSES)[number];
 /** The device field that holds each system's version. */
-export const OS_VERSION_FIELD: Record<Os, string> = { ios: 'ios_version', macos: 'macos_version', tvos: 'tvos_version' };
+export const OS_VERSION_FIELD: Record<Os, 'ios_version' | 'macos_version' | 'tvos_version'> = { ios: 'ios_version', macos: 'macos_version', tvos: 'tvos_version' };
 export const OS_LABELS: Record<Os, string> = { ios: 'iOS', macos: 'macOS', tvos: 'tvOS' };
 export const FORK_KINDS = ['upstream', 'fork', 'standalone'] as const;
 export const FORK_MODES = ['native', 'emulator', 'emu-nativeboot'] as const;

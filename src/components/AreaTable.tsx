@@ -24,12 +24,14 @@ export interface AreaRowData {
 
 function AreaEditForm({
   deviceSlug,
+  forkId,
   row,
   os = "ios",
   onDone,
   onSaved,
 }: {
   deviceSlug: string;
+  forkId?: number | null;
   row: AreaRowData;
   /** The system the row is about (the page's iOS / macOS / tvOS switch). */
   os?: Os;
@@ -43,7 +45,7 @@ function AreaEditForm({
   const [source, setSource] = useState(entry?.source ?? "");
   const idp = `area-${area.slug}`;
   const [save, saving] = useAction(async () => {
-    await setStatus(deviceSlug, area.slug, { state, detail: detail.trim(), source: source.trim(), os });
+    await setStatus(deviceSlug, area.slug, { state, detail: detail.trim(), source: source.trim(), os }, { forkId });
     toast.success(`${area.name}${os === "ios" ? "" : ` on ${OS_LABELS[os]}`}: ${STATE_LABELS[state]}`);
     await router.invalidate();
     onDone();
@@ -169,11 +171,13 @@ const COLS_EDIT =
  */
 export function AreaTable({
   deviceSlug,
+  forkId,
   rows,
   editable,
   os = "ios",
 }: {
   deviceSlug: string;
+  forkId?: number | null;
   rows: AreaRowData[];
   editable: boolean;
   /** Which system's rows these are; edits are written for it. */
@@ -264,6 +268,7 @@ export function AreaTable({
                       <p className="mb-2 font-medium">{area.name}</p>
                       <AreaEditForm
                         deviceSlug={deviceSlug}
+                        forkId={forkId}
                         row={r}
                         os={os}
                         onDone={() => setEditing(null)}

@@ -88,7 +88,9 @@ kept.
 
 Without `--claims` it writes no states: the report's `claims_to_review` lists each thread with
 the porter's sentences and the `status-set` line to write a claim with. With `--claims` it reads
-those sentences itself, for threads about one phone:
+those sentences itself for threads about one phone. It writes to the repo the porter
+linked. When the porter names several repos, the current main must be among them.
+Threads without a clear target stay in the report for manual review.
 
 - A sentence counts when it names an area and says plainly how it is: "Wi-Fi works",
   "✅ Bluetooth: Working" or "Working: touch, battery..." is `works`; "Bluetooth is not

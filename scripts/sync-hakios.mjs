@@ -27,7 +27,7 @@
 //       display: implied by boot; touch + buttons -> touch; cellular -> modem;
 //       charging -> battery; gpu, wifi, bluetooth, audio by name
 //       yes -> works, partial -> in-progress, no -> broken, unknown -> skipped
-//     Several ports for one phone: the best state of each area wins.
+//     Combine claims only within one repo on one phone.
 // A state is written by the rule in import-rules.mjs: into an empty or unknown
 // cell, or over an imported row (never a person's) only with more progress
 // (works > in-progress > broken). It never lowers a state: a registry that now
@@ -37,7 +37,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RANK, decide } from './import-rules.mjs';
+import { RANK, importReport, reportRepo } from './import-rules.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -162,16 +162,11 @@ const bootText = (p) => (p.status === 'home' ? 'boots to the Home Screen' : p.st
 
 for (const [slug, list] of portsByDevice) {
   const best = list.find((p) => p.status === 'home') ?? list[0];
-  const pad = /pad/i.test(best.device);
-  const ios = iosVersion(best, pad);
-  const best_result = `${TAG}: ${bootText(best)} (${ios || best.darwin})`;
   const have = devices.get(slug);
   if (!have) {
     const d = newDevices.get(slug);
     const body = {
       slug, name: d.name, model: d.model, soc: d.soc, repo_kind: 'fork', base: 'other',
-      status: bestBoot(list), best_result, ios_version: ios,
-      notes: [d.notes, `Listed on the HakiOS ports registry: ${list.map(portUrl).join(' ')}`].filter(Boolean).join(' '),
     };
     report.devices.push({ action: 'add', slug, name: d.name });
     if (APPLY) devices.set(slug, (await api('POST', '/api/devices', body)).device ?? { slug, statuses: [] });
@@ -181,9 +176,6 @@ for (const [slug, list] of portsByDevice) {
   const patch = {};
   const d = newDevices.get(slug);
   if (!have.soc && (d?.soc || best.soc_model)) patch.soc = d?.soc || best.soc_model;
-  if (!have.ios_version && ios) patch.ios_version = ios;
-  if ((!have.status || have.status === 'unknown') && list.length) patch.status = bestBoot(list);
-  if (!have.best_result) patch.best_result = best_result;
   if (Object.keys(patch).length) {
     report.devices.push({ action: 'update', slug, set: patch });
     if (APPLY) await api('PATCH', `/api/devices/${slug}`, patch);
@@ -277,14 +269,27 @@ for (const f of ghForks) {
 
 // ---------------------------------------------------------------- statuses
 
-for (const [slug, list] of portsByDevice) {
+const reports = new Map();
+for (const [slug, ports] of portsByDevice) {
+  for (const p of ports) {
+    const repo = reportRepo(devices.get(slug), parseRepos(p.repo).map(r => r.repo));
+    if (!repo || !forkByRepo.has(lc(repo))) {
+      report.skipped.push({ device: slug, port: p.slug, why: 'no unambiguous tracked repo for these results' });
+      continue;
+    }
+    const key = slug + ':' + lc(repo);
+    if (!reports.has(key)) reports.set(key, { slug, repo, list: [] });
+    reports.get(key).list.push(p);
+  }
+}
+for (const { slug, repo, list } of reports.values()) {
   const cells = new Map(); // area -> {state, detail, source}
   const offer = (area, state, detail, p) => {
     const cur = cells.get(area);
     if (!cur || RANK[state] > RANK[cur.state]) cells.set(area, { state, detail, source: portUrl(p) });
   };
   for (const p of list) {
-    const who = `${parseRepos(p.repo)[0]?.repo ?? p.author}`;
+    const who = repo;
     offer('boot', p.status === 'home' ? 'works' : 'in-progress', `${TAG}: ${bootText(p)} (${who}, Darwin ${p.darwin})`, p);
     const t = p.features.touch, b = p.features.buttons;
     const tb = [t, b].filter((s) => FEATURE_STATE[s]);
@@ -298,24 +303,15 @@ for (const [slug, list] of portsByDevice) {
       offer(area, FEATURE_STATE[s], `${TAG}: ${feature} ${s} (${who})`, p);
     }
   }
-  const rows = new Map((devices.get(slug)?.statuses ?? []).map((r) => [r.area_slug, r]));
-  for (const [area, cell] of cells) {
-    const cur = rows.get(area);
-    const { write, why } = decide(cur, cell, TAG);
-    const entry = { device: slug, area, state: cell.state, was: cur ? cur.state : null };
-    if (!write) {
-      if (why) report.skipped.push({ ...entry, why });
-      continue;
-    }
-    report.statuses.push({ ...entry, why });
-    if (APPLY) {
-      try {
-        await api('PUT', '/api/status', { device_slug: slug, area_slug: area, ...cell });
-      } catch (e) {
-        report.errors.push({ device: slug, area, error: String(e.message || e) });
-      }
-    }
-  }
+  const best = list.find(p => p.status === 'home') ?? list[0];
+  const ios = iosVersion(best, /pad/i.test(best.device));
+  const d = newDevices.get(slug);
+  const summary = {
+    status: bestBoot(list), ios_version: ios,
+    best_result: `${TAG}: ${bootText(best)} (${ios || best.darwin})`,
+    notes: d ? [d.notes, `Listed on the HakiOS ports registry: ${list.map(portUrl).join(' ')}`].filter(Boolean).join(' ') : '',
+  };
+  await importReport({ api, device: devices.get(slug), repo, cells, summary, tag: TAG, apply: APPLY, report });
 }
 
 // ---------------------------------------------------------------- report

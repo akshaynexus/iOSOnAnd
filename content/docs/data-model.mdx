@@ -28,10 +28,17 @@ One row per phone.
 
 Every device response also carries, computed:
 
-- `main_repo` is the selected repo as `OWNER/REPO`, or null.
+- `main_repo` is the default repo as `OWNER/REPO`, or null. `result_repo` and
+  `result_fork_id` identify the report you are reading. They default to the main
+  repo. Phones without one keep a separate phone-only report.
+- Summary, notes, versions, area states, history, features, GPU details and Apple
+  services belong to a phone and repo together. Changing the main repo selects
+  that repo’s own evidence, including any unknown results. Hardware, the gallery
+  and general updates belong to the phone.
 - `supported_by` lists every repo that supports the phone, main repo first. Both this list
   and the repo’s `supports` list mark that choice with `is_main`. Changing the selection leaves
-  support levels and verification unchanged.
+  support levels and verification unchanged. Each entry in `supported_by` includes
+  its own `status`, `best_result`, iOS counts (`works`, `broken`, `in_progress`) and `maintainer_count`.
 - `families` and `family`: the `base_project` labels of those repos (and of the phone's own
   forks), ordered by the best support level (primary, merged, ported, claimed), then by how many
   repos carry it. `family` is the first one, or empty when the phone has no repo; `unknown` only

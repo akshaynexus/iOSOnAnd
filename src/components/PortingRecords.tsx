@@ -189,7 +189,7 @@ export function RepoPorting({ r, editable }: { r: PortingRecordSummary; editable
         {editable ? (
           <>
             <button type="button" disabled={applying} onClick={() => void apply(false)} className="font-medium underline-offset-4 hover:underline disabled:opacity-50">
-              {applying ? "Applying" : "Apply to this phone"}
+              {applying ? "Applying" : r.repo ? "Apply to this repo" : "Apply to this phone"}
             </button>
             <button type="button" disabled={applying} onClick={() => void apply(true)} className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline disabled:opacity-50">
               Replace existing states

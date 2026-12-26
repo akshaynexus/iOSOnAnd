@@ -6,15 +6,14 @@
 // -> {apple_services}. DELETE removes the record.
 
 import { createFileRoute } from '@tanstack/react-router';
-import { HttpError, json, readJson } from '@/lib/auth';
+import { json, readJson } from '@/lib/auth';
+import { resultDevice } from '@/lib/results';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
-import { queryFirst } from '@/lib/db';
 import { deleteAppleServices, getAppleServices, setAppleServices } from '@/lib/appleServices';
 
-async function handleGet({ params }: ApiCtx): Promise<Response> {
-  const d = await queryFirst<{ slug: string }>('SELECT slug FROM devices WHERE slug = ?', [params.slug]);
-  if (!d) throw new HttpError(404, 'unknown device', 'GET /api/devices?q= to search known devices');
-  return json({ apple_services: await getAppleServices(params.slug) });
+async function handleGet({ request, params }: ApiCtx): Promise<Response> {
+  const d = await resultDevice(request, params.slug);
+  return json({ apple_services: await getAppleServices(params.slug, d.result_fork_id) });
 }
 
 async function handlePut({ request, params }: ApiCtx): Promise<Response> {

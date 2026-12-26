@@ -13,7 +13,7 @@ async function handleGet({ request }: ApiCtx): Promise<Response> {
   const like = `%${likeEscape(q)}%`;
   const L = (cols: string[]) => cols.map((c) => `${c} LIKE ? ESCAPE '\\'`).join(' OR ');
   const [devices, forks, areas, posts] = await Promise.all([
-    queryAll<Device>(`SELECT * FROM devices WHERE ${L(['slug', 'name', 'model', 'soc', 'best_result'])} ORDER BY slug LIMIT 100`, [
+    queryAll<Device>(`SELECT * FROM main_devices WHERE ${L(['slug', 'name', 'model', 'soc', 'best_result'])} ORDER BY slug LIMIT 100`, [
       like, like, like, like, like,
     ]),
     queryAll<ForkRow>(`${FORK_SELECT} WHERE ${L(['f.repo', 'f.branch', 'f.best_result', 'f.fork_only', 'f.base_project'])} ORDER BY f.id LIMIT 100`, [

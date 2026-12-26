@@ -27,7 +27,7 @@ Reads are public. Every write needs a login: a session cookie from `/login`, or
 ## Admin panel
 
 The Admin tab of `/profile` (`/profile?tab=admin`, admins only; the header shows an Admin link, and
-the old `/admin` address redirects there): pending device claims and repo claims with
+the old `/admin` address redirects there): pending takeover requests, device claims and repo claims with
 Approve and Reject, and every account with its GitHub login and what it maintains
 (`GET /api/users`). Admins are set by the people who run the tracker.
 
@@ -114,6 +114,11 @@ There are two ways to maintain a phone.
 To [change the main repo](/docs/maintain-a-repo#change-the-main-repo), you must maintain both
 the current repo and its replacement. The replacement must already be linked to that phone.
 A device claim alone cannot change the selection. An admin can select any tracked repo or clear it.
+
+If the current main has no listed maintainers, a maintainer of a linked replacement
+can [request a takeover](/docs/maintain-a-repo#request-a-takeover). An admin must
+approve it. Only the replacement’s own maintainers and admins may edit that repo’s
+results while it is secondary. The phone’s hardware details stay under device permissions.
 
 Rules on top of the levels:
 

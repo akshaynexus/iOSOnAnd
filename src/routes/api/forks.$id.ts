@@ -96,6 +96,7 @@ async function handleDelete({ request, params }: ApiCtx): Promise<Response> {
   await exec('UPDATE repo_lineage SET base_fork_id = NULL WHERE base_fork_id = ?', [fork.id]);
   await exec('INSERT OR IGNORE INTO lineage_repos (repo, base_project) VALUES (?, ?)', [fork.repo, fork.base_project ?? '']);
   await exec('UPDATE repo_claims SET fork_id = NULL WHERE fork_id = ?', [fork.id]);
+  await exec('UPDATE media SET feature_id = NULL WHERE feature_id IN (SELECT id FROM device_features WHERE fork_id = ?)', [fork.id]);
   await exec('UPDATE media SET fork_id = NULL WHERE fork_id = ?', [fork.id]);
   await exec('DELETE FROM repo_maintainers WHERE fork_id = ?', [fork.id]);
   await exec('DELETE FROM forks WHERE id = ?', [fork.id]);

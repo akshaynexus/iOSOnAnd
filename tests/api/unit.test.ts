@@ -434,6 +434,34 @@ describe('SKILL.md and agent prompts', () => {
 describe('import scripts never make a phone look worse', () => {
   // scripts/import-rules.mjs: the write rule sync-hakios and sync-hackiosx share.
   const load = () => import('../../scripts/import-rules.mjs');
+  test('registry results use only the named report and refuse an ambiguous target', async () => {
+    const { reportRepo, importReport } = await load();
+    const device = { slug: 'phone', main_repo: 'old/port', statuses: [{ area_slug: 'boot', state: 'works' }] };
+    expect(reportRepo(device, ['other/app', 'new/port'])).toBeNull();
+    expect(reportRepo(device, ['old/port', 'other/app'])).toBe('old/port');
+    expect(reportRepo(device, ['new/port'])).toBe('new/port');
+    const calls: Array<[string, string, unknown]> = [];
+    const api = async (method: string, path: string, body: unknown) => {
+      calls.push([method, path, body]);
+      return { device: { result_repo: 'New/Port', statuses: [{ area_slug: 'touch', state: 'broken', detail: 'Manual test' }] } };
+    };
+    const cell = { state: 'in-progress', detail: 'Local build', source: 'fixture' };
+    const input = {
+      api, device, repo: 'new/port', apply: true, tag: 'HakiOS registry',
+      cells: new Map([['boot', cell], ['touch', cell]]), summary: { ios_version: 'iOS 18' },
+      report: { devices: [], statuses: [], errors: [], skipped: [] },
+    };
+    await importReport(input);
+    expect(calls).toEqual([
+      ['GET', '/api/devices/phone?repo=new%2Fport', undefined],
+      ['PATCH', '/api/devices/phone', { repo: 'new/port', ios_version: 'iOS 18' }],
+      ['PUT', '/api/status', { device: 'phone', repo: 'new/port', area: 'boot', ...cell }],
+    ]);
+    expect(input.report.skipped).toHaveLength(1);
+    await importReport({ ...input, repo: 'unlinked/repo' });
+    expect(calls).toHaveLength(4);
+    expect(input.report.errors).toHaveLength(1);
+  });
   test('fills empty and unknown cells', async () => {
     const { decide } = await load();
     expect(decide(undefined, { state: 'broken', detail: 'HakiOS registry: x' }, 'HakiOS registry').write).toBe(true);

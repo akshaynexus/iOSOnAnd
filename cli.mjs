@@ -36,6 +36,7 @@ const RELATIONS = ["fork-of", "derived-from", "ported-from", "uses"];
 const LINEAGE_CATEGORIES = ["kernel", "boot", "gpu", "drivers", "app", "tools", "reference"];
 const WRITE_COMMANDS = new Set([
   "status-set", "device-add", "device-set", "fork-add", "fork-sync", "fork-set", "post-add",
+  "takeover-request", "takeover-withdraw", "takeover-approve", "takeover-reject",
   "claim-add", "claim-approve", "claim-reject", "reddit-fetch", "post-set",
   "repo-claim", "repo-add", "repo-support", "repo-lineage", "media-upload", "update", "repo-maintainer-add", "repo-maintainer-remove",
   "feature-add", "feature-set", "feature-remove", "media-link", "gpu-set", "gpu-issue-add", "gpu-issue-set", "gpu-issue-remove", "apple-set", "apple-remove", "porting-apply",
@@ -242,6 +243,13 @@ function str(flags, name) {
   return typeof v === "string" ? v : "";
 }
 
+function resultPath(path, flags) {
+  if (flags.repo === undefined) return path;
+  const repo = str(flags, "repo").trim();
+  if (!repo) throw usage("--repo needs OWNER/REPO");
+  return path + (path.includes("?") ? "&" : "?") + "repo=" + encodeURIComponent(repo);
+}
+
 function checkState(state) {
   if (!STATES.includes(state)) {
     throw invalid(`invalid state ${JSON.stringify(state)}. Must be one of: ${STATES.join(" | ")}`);
@@ -357,7 +365,8 @@ Login (the token is stored per tracker URL in ~/.config/iosonand/tokens.json):
 
 Reads (no login):
   areas                                      the valid area slugs
-  status-get [--device SLUG] [--area SLUG] [--state STATE] [--os ios|macos|tvos|all]
+  device-get <slug> [--repo OWNER/REPO]
+  status-get [--device SLUG] [--repo OWNER/REPO] [--area SLUG] [--state STATE] [--os ios|macos|tvos|all]
   history <device> [--limit N]                what changed on the phone: each status
                                              change, before and after, who and when
   features <device>                          other notable features: what the
@@ -368,7 +377,9 @@ Reads (no login):
   claim-list [--device SLUG] [--status pending|approved|rejected]
 
 Writes (login required; on 403 or 409 the server's error and hint are printed):
-  status-set <device> <area> <state> --detail TEXT --source REF [--os ios|macos|tvos] [--version V]
+  Results default to the main repo. Use --repo OWNER/REPO on status, feature, GPU,
+  Apple services, history and device result commands to target a linked repo.
+  status-set <device> <area> <state> [--repo OWNER/REPO] --detail TEXT --source REF [--os ios|macos|tvos] [--version V]
                             admin, or a maintainer (approved claim) of <device>.
                             --os: the system it is about (ios, the default, also
                             covers iPadOS); --version: the version it was seen on,
@@ -453,6 +464,9 @@ Repos (a repo you own on GitHub is yours at once; else a proof file):
   catalog <name, codename or model>
                             search every Android phone and tablet (Google Play's
                             list); prints the repo-add line to use for each
+  takeover-request <device> OWNER/REPO --note TEXT
+  takeover-list [--device SLUG] [--status pending|approved|rejected|withdrawn]
+  takeover-withdraw <id>, takeover-approve <id>, takeover-reject <id>
   repo-claims [--status pending|approved|rejected|expired]
                             your claims, and the claims on repos you maintain
   repo-claim-approve <id>, repo-claim-reject <id>
@@ -493,7 +507,7 @@ Media (proof screenshots and clips; images 15 MB, videos 95 MB):
   media-delete <id>         the uploader or an admin
 
 Devices (maintainer or admin):
-  device-set <slug> [--main-repo OWNER/REPO] [--gpu G] [--base oneios|other] [--ios-version V] [--image-url URL]
+  device-set <slug> [--repo OWNER/REPO] [--status STATE] [--main-repo OWNER/REPO] [--gpu G] [--base oneios|other] [--ios-version V] [--image-url URL]
              [--image-credit T] [--image-license L] [--image-source-url URL]
                             --main-repo: switch to another repo linked to this phone.
                             Maintain both repos, or be an admin. Only admins can clear it ("").
@@ -742,7 +756,7 @@ async function cmdStatusSet(positionals, flags) {
   const source = str(flags, "source");
   if (!detail) info("warning: no --detail. Say what was observed.");
   if (!source) info("warning: no --source. Cite the doc, log or commit the claim comes from.");
-  const res = await api(`/api/status/${encodeURIComponent(device)}/${encodeURIComponent(area)}`, {
+  const res = await api(resultPath(`/api/status/${encodeURIComponent(device)}/${encodeURIComponent(area)}`, flags), {
     method: "PUT",
     auth: true,
     body: { state, detail, source, ...(os ? { os } : {}), ...(osVersion ? { os_version: osVersion } : {}) },
@@ -1208,6 +1222,11 @@ async function main() {
       out(r.areas || r);
       return;
     }
+    case "device-get": {
+      if (!positionals[0]) throw usage("usage: device-get <slug> [--repo OWNER/REPO]");
+      out(await api(resultPath(`/api/devices/${encodeURIComponent(positionals[0])}`, flags)));
+      return;
+    }
     case "status-get": {
       const q = new URLSearchParams();
       if (str(flags, "device")) q.set("device", flags.device);
@@ -1217,13 +1236,13 @@ async function main() {
         q.set("state", flags.state);
       }
       if (str(flags, "os")) q.set("os", checkOs(flags.os, true));
-      out(await api(`/api/status${q.toString() ? `?${q}` : ""}`));
+      out(await api(resultPath(`/api/status${q.toString() ? `?${q}` : ""}`, flags)));
       return;
     }
     case "features": {
       const device = positionals[0] || str(flags, "device");
       if (!device) throw usage("usage: features <device>");
-      out(await api(`/api/devices/${encodeURIComponent(device)}/features`));
+      out(await api(resultPath(`/api/devices/${encodeURIComponent(device)}/features`, flags)));
       return;
     }
     case "feature-add": {
@@ -1234,7 +1253,7 @@ async function main() {
       if (!str(flags, "detail")) info("warning: no --detail. Say what was observed.");
       if (!str(flags, "source")) info("warning: no --source. Cite the log, commit or video it comes from.");
       const body = { name, ...(state ? { state } : {}), detail: str(flags, "detail"), source: str(flags, "source"), ...(str(flags, "os") ? { os: checkOs(flags.os) } : {}) };
-      const r = await api(`/api/devices/${encodeURIComponent(device)}/features`, { method: "POST", auth: true, body });
+      const r = await api(resultPath(`/api/devices/${encodeURIComponent(device)}/features`, flags), { method: "POST", auth: true, body });
       const media = photos.length ? await uploadLinked(photos, device, { featureId: r.feature.id, caption: str(flags, "detail") || name }) : undefined;
       out(media ? { ...r, media } : r);
       return;
@@ -1248,7 +1267,7 @@ async function main() {
       for (const k of ["name", "detail", "source"]) if (flags[k] !== undefined) body[k] = str(flags, k);
       if (str(flags, "os")) body.os = checkOs(flags.os);
       const r = Object.keys(body).length
-        ? await api(`/api/devices/${encodeURIComponent(device)}/features/${encodeURIComponent(id)}`, { method: "PATCH", auth: true, body })
+        ? await api(resultPath(`/api/devices/${encodeURIComponent(device)}/features/${encodeURIComponent(id)}`, flags), { method: "PATCH", auth: true, body })
         : null;
       if (!r && !photos.length) throw usage("feature-set: nothing to change (--state, --name, --detail, --source, --os or --photo)");
       const media = photos.length ? await uploadLinked(photos, device, { featureId: id, caption: str(flags, "detail") }) : undefined;
@@ -1288,7 +1307,7 @@ async function main() {
       const q = new URLSearchParams();
       if (positionals[0]) q.set("device", positionals[0]);
       for (const k of ["kind", "state", "q"]) if (str(flags, k)) q.set(k, flags[k]);
-      out(await api(`/api/gpu/issues${q.toString() ? `?${q}` : ""}`));
+      out(await api(resultPath(`/api/gpu/issues${q.toString() ? `?${q}` : ""}`, flags)));
       return;
     }
     case "gpu-issue-add": {
@@ -1299,7 +1318,7 @@ async function main() {
       }
       const b = { ...gpuIssueBody(flags), title };
       if (!b.source) info("warning: no --source. Cite the log, commit or video that shows it.");
-      out(await api(`/api/devices/${encodeURIComponent(device)}/gpu/issues`, { method: "POST", auth: true, body: b }));
+      out(await api(resultPath(`/api/devices/${encodeURIComponent(device)}/gpu/issues`, flags), { method: "POST", auth: true, body: b }));
       return;
     }
     case "gpu-issue-set": {
@@ -1307,19 +1326,19 @@ async function main() {
       if (!device || !id) throw usage('usage: gpu-issue-set <device> <id> [--state fixed --fix "..."] [--kind K] [--title T] [--cause T] [--detail T] [--source R] [--version V]');
       const b = gpuIssueBody(flags);
       if (!Object.keys(b).length) throw usage("gpu-issue-set: give at least one field, e.g. --state fixed --fix \"...\"");
-      out(await api(`/api/devices/${encodeURIComponent(device)}/gpu/issues/${encodeURIComponent(id)}`, { method: "PATCH", auth: true, body: b }));
+      out(await api(resultPath(`/api/devices/${encodeURIComponent(device)}/gpu/issues/${encodeURIComponent(id)}`, flags), { method: "PATCH", auth: true, body: b }));
       return;
     }
     case "gpu-issue-remove": {
       const [device, id] = positionals;
       if (!device || !id) throw usage("usage: gpu-issue-remove <device> <id>");
-      out(await api(`/api/devices/${encodeURIComponent(device)}/gpu/issues/${encodeURIComponent(id)}`, { method: "DELETE", auth: true }));
+      out(await api(resultPath(`/api/devices/${encodeURIComponent(device)}/gpu/issues/${encodeURIComponent(id)}`, flags), { method: "DELETE", auth: true }));
       return;
     }
     case "gpu-get": {
       const device = positionals[0] || str(flags, "device");
       if (!device) throw usage("usage: gpu-get <device>");
-      out(await api(`/api/devices/${encodeURIComponent(device)}/gpu`));
+      out(await api(resultPath(`/api/devices/${encodeURIComponent(device)}/gpu`, flags)));
       return;
     }
     case "gpu-set": {
@@ -1335,13 +1354,13 @@ async function main() {
       if (typeof flags.repos === "string") b.repos = flags.repos.split(",").map((s) => s.trim()).filter(Boolean);
       if (!Object.keys(b).length) throw usage("gpu-set: give at least --method (and --stack, --fps, --fps-note, --repos, --detail, --source)");
       if (!b.source && !str(flags, "source")) info("warning: no --source. Cite the log, commit or video the method and frame rate come from.");
-      out(await api(`/api/devices/${encodeURIComponent(device)}/gpu`, { method: "PUT", auth: true, body: b }));
+      out(await api(resultPath(`/api/devices/${encodeURIComponent(device)}/gpu`, flags), { method: "PUT", auth: true, body: b }));
       return;
     }
     case "apple-get": {
       const device = positionals[0] || str(flags, "device");
       if (!device) throw usage("usage: apple-get <device>");
-      out(await api(`/api/devices/${encodeURIComponent(device)}/apple-services`));
+      out(await api(resultPath(`/api/devices/${encodeURIComponent(device)}/apple-services`, flags)));
       return;
     }
     case "apple-set": {
@@ -1360,19 +1379,19 @@ async function main() {
       if (typeof flags["signed-in"] === "string") b.signed_in = flags["signed-in"].split(",").map((s) => s.trim()).filter(Boolean);
       if (!Object.keys(b).length) throw usage("apple-set: give at least --auth (and --signed-out, --signed-in, --limitations, --detail, --source)");
       if (!b.source && !str(flags, "source")) info("warning: no --source. Cite the log, commit or doc showing Apple services behavior.");
-      out(await api(`/api/devices/${encodeURIComponent(device)}/apple-services`, { method: "PUT", auth: true, body: b }));
+      out(await api(resultPath(`/api/devices/${encodeURIComponent(device)}/apple-services`, flags), { method: "PUT", auth: true, body: b }));
       return;
     }
     case "apple-remove": {
       const device = positionals[0] || str(flags, "device");
       if (!device) throw usage("usage: apple-remove <device>");
-      out(await api(`/api/devices/${encodeURIComponent(device)}/apple-services`, { method: "DELETE", auth: true }));
+      out(await api(resultPath(`/api/devices/${encodeURIComponent(device)}/apple-services`, flags), { method: "DELETE", auth: true }));
       return;
     }
     case "feature-remove": {
       const [device, id] = positionals;
       if (!device || !id) throw usage("usage: feature-remove <device> <id>");
-      out(await api(`/api/devices/${encodeURIComponent(device)}/features/${encodeURIComponent(id)}`, { method: "DELETE", auth: true }));
+      out(await api(resultPath(`/api/devices/${encodeURIComponent(device)}/features/${encodeURIComponent(id)}`, flags), { method: "DELETE", auth: true }));
       return;
     }
     case "history": {
@@ -1380,7 +1399,7 @@ async function main() {
       if (!device) throw usage("usage: history <device> [--limit N] [--os ios|macos|tvos|all]");
       const q = new URLSearchParams({ limit: String(Number(str(flags, "limit")) || 30) });
       if (str(flags, "os")) q.set("os", checkOs(flags.os, true));
-      out(await api(`/api/devices/${encodeURIComponent(device)}/history?${q}`));
+      out(await api(resultPath(`/api/devices/${encodeURIComponent(device)}/history?${q}`, flags)));
       return;
     }
     case "status-set":
@@ -1458,6 +1477,31 @@ async function main() {
     case "reddit-fetch": {
       const sub = positionals[0] || str(flags, "subreddit") || "hackios";
       out(await api("/api/reddit/fetch", { method: "POST", auth: true, body: { subreddit: sub } }));
+      return;
+    }
+    case "takeover-request": {
+      const [device, repo] = positionals;
+      const note = str(flags, "note").trim();
+      if (!device || !repo || !note) throw usage("usage: takeover-request <device> OWNER/REPO --note TEXT");
+      const current = (await api(`/api/devices/${encodeURIComponent(device)}`)).device;
+      if (!current.main_fork_id) throw invalid("this phone has no main repo to replace");
+      out(await api("/api/takeovers", { method: "POST", auth: true, body: { device, repo, current_fork_id: current.main_fork_id, note } }));
+      return;
+    }
+    case "takeover-list": {
+      const q = new URLSearchParams();
+      for (const k of ["device", "status", "limit", "offset"]) if (str(flags, k)) q.set(k, flags[k]);
+      out(await api(`/api/takeovers?${q}`, { auth: true }));
+      return;
+    }
+    case "takeover-withdraw":
+    case "takeover-approve":
+    case "takeover-reject": {
+      const id = positionals[0];
+      if (!id || !/^\d+$/.test(id)) throw usage(`usage: ${cmd} <id>`);
+      const withdraw = cmd === "takeover-withdraw";
+      const path = `/api/takeovers/${id}${withdraw ? "" : "/" + cmd.slice("takeover-".length)}`;
+      out(await api(path, { method: withdraw ? "DELETE" : "POST", auth: true }));
       return;
     }
     case "claim-add": {
@@ -1658,12 +1702,13 @@ async function main() {
     case "device-set": {
       const slug = positionals[0];
       if (!slug) throw usage("usage: device-set <slug> [--main-repo OWNER/REPO] [--gpu G] [--base oneios|other] [--ios-version V] [--image-url URL] [--image-credit T] [--image-license L] [--image-source-url URL]");
-      const map = { main_repo: "main-repo", gpu: "gpu", base: "base", ios_version: "ios-version", image_url: "image-url", image_credit: "image-credit", image_license: "image-license", image_source_url: "image-source-url", best_result: "best-result", notes: "notes" };
+      if (flags.status !== undefined) checkState(flags.status);
+      const map = { status: "status", macos_version: "macos-version", tvos_version: "tvos-version", main_repo: "main-repo", gpu: "gpu", base: "base", ios_version: "ios-version", image_url: "image-url", image_credit: "image-credit", image_license: "image-license", image_source_url: "image-source-url", best_result: "best-result", notes: "notes" };
       const b = {};
       for (const [k, fl] of Object.entries(map)) if (typeof flags[fl] === "string") b[k] = flags[fl];
       if (b.base && !["oneios", "other"].includes(b.base)) throw invalid("--base must be oneios or other");
       if (!Object.keys(b).length) throw usage("device-set: give at least one field, e.g. --main-repo akshaynexus/OneiOS");
-      out(await api(`/api/devices/${encodeURIComponent(slug)}`, { method: "PATCH", auth: true, body: b }));
+      out(await api(resultPath(`/api/devices/${encodeURIComponent(slug)}`, flags), { method: "PATCH", auth: true, body: b }));
       return;
     }
     case "reports": {

@@ -7,6 +7,7 @@
 // delete (media.deleted = 1) plus the R2 delete, so /media/<key> answers 404
 // afterwards. -> {deleted: id}.
 
+import { requireEvidenceEditor } from '@/lib/results';
 import { createFileRoute } from '@tanstack/react-router';
 import { exec } from '@/lib/db';
 import { HttpError, actorName, isAdmin, json, readJson, requireDeviceEditor, requireUser, str } from '@/lib/auth';
@@ -33,11 +34,17 @@ async function handlePatch({ request, params }: ApiCtx): Promise<Response> {
   const feature = has('feature_id') ? body.feature_id : m.feature_id;
   // A new status change brings its area; keeping the old one keeps the upload's area.
   const l = await mediaLinks(m.device_slug, { history, feature, area: has('history_id') && history !== null ? null : m.area_slug });
-  await exec('UPDATE media SET caption = ?, history_id = ?, feature_id = ?, area_slug = ? WHERE id = ?', [
+  const relinking = l.history_id !== m.history_id || l.feature_id !== m.feature_id;
+  if (relinking && (l.history_id || l.feature_id)) {
+    await requireEvidenceEditor(request, m.device_slug, l.fork_id);
+    if (m.fork_id != null && m.fork_id !== l.fork_id) throw new HttpError(400, 'repo mismatch', 'use the repo of the upload');
+  }
+  await exec('UPDATE media SET caption = ?, history_id = ?, feature_id = ?, area_slug = ?, fork_id = ? WHERE id = ?', [
     caption,
     l.history_id,
     l.feature_id,
     l.area,
+    relinking && (l.history_id || l.feature_id) ? l.fork_id : m.fork_id,
     m.id,
   ]);
   const what = [

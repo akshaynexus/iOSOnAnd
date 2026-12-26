@@ -53,8 +53,9 @@ Also public and not imported: `/api/wanted` (phones people vote for), `/api/road
 | charging | Battery reporting |
 | display | not stored: it is implied by the boot state |
 
-`yes` is works, `partial` in progress, `no` broken; `unknown` is not written. When several ports
-cover one phone, the best state of each area wins.
+`yes` is works, `partial` in progress, `no` broken; `unknown` is not written. The best state wins within each phone and repo.
+A port with several source links uses the main repo only if the port names it.
+Ambiguous and missing repos go in the skipped list for review.
 
 ## Which side wins
 

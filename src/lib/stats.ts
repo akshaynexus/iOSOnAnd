@@ -114,11 +114,11 @@ export async function publicStats(range: Range): Promise<PublicStats> {
     { sql: topSql, params: ['profile_view', from, 10] },
     {
       sql: `SELECT (SELECT COUNT(*) FROM devices) AS devices,
-              (SELECT COUNT(DISTINCT device_slug) FROM device_status WHERE state = 'works' AND area_slug = 'boot' AND os = 'ios') AS booting,
+              (SELECT COUNT(DISTINCT device_slug) FROM main_device_status WHERE state = 'works' AND area_slug = 'boot' AND os = 'ios') AS booting,
               (SELECT COUNT(*) FROM forks) AS repos,
               (SELECT COUNT(DISTINCT user_id) FROM repo_maintainers) AS maintainers,
-              (SELECT COUNT(*) FROM device_status WHERE state = 'works' AND os = 'ios') AS working,
-              (SELECT COUNT(DISTINCT device_slug) FROM device_status WHERE state = 'works' AND area_slug IN ('gpu', 'metal', 'gles')) AS gpu`,
+              (SELECT COUNT(*) FROM main_device_status WHERE state = 'works' AND os = 'ios') AS working,
+              (SELECT COUNT(DISTINCT device_slug) FROM main_device_status WHERE state = 'works' AND area_slug IN ('gpu', 'metal', 'gles')) AS gpu`,
     },
     { sql: 'SELECT kind, SUM(n) AS n FROM stats_daily WHERE day >= ? GROUP BY kind', params: [from] },
     {
@@ -150,7 +150,7 @@ export async function publicStats(range: Range): Promise<PublicStats> {
               SUM(CASE WHEN ds.state = 'in-progress' THEN 1 ELSE 0 END) AS in_progress,
               SUM(CASE WHEN ds.state = 'broken' THEN 1 ELSE 0 END) AS broken
          FROM areas a
-         LEFT JOIN device_status ds ON ds.area_slug = a.slug AND ds.os = 'ios'
+         LEFT JOIN main_device_status ds ON ds.area_slug = a.slug AND ds.os = 'ios'
         GROUP BY a.slug, a.name
         HAVING works + in_progress + broken > 0
         ORDER BY works DESC, in_progress DESC, a.slug
@@ -166,7 +166,7 @@ export async function publicStats(range: Range): Promise<PublicStats> {
     },
     {
       sql: `SELECT method, COUNT(*) AS devices
-         FROM gpu_accel
+         FROM main_gpu_accel
         WHERE method IS NOT NULL AND method <> '' AND method <> 'unknown'
         GROUP BY method
         ORDER BY devices DESC, method`,

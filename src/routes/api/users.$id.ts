@@ -45,9 +45,9 @@ async function handleGet({ params }: ApiCtx): Promise<Response> {
   const devices = maintains.length
     ? await queryAll<{ slug: string; name: string; image_url: string; soc: string; ios_version: string; works: number; boots: number }>(
         `SELECT d.slug, d.name, d.image_url, d.soc, d.ios_version,
-                (SELECT COUNT(*) FROM device_status s WHERE s.device_slug = d.slug AND s.os = 'ios' AND s.state = 'works') AS works,
-                (SELECT COUNT(*) FROM device_status s WHERE s.device_slug = d.slug AND s.os = 'ios' AND s.area_slug = 'boot' AND s.state = 'works') AS boots
-           FROM devices d WHERE d.slug IN (${maintains.map(() => '?').join(', ')}) ORDER BY d.name COLLATE NOCASE`,
+                (SELECT COUNT(*) FROM main_device_status s WHERE s.device_slug = d.slug AND s.os = 'ios' AND s.state = 'works') AS works,
+                (SELECT COUNT(*) FROM main_device_status s WHERE s.device_slug = d.slug AND s.os = 'ios' AND s.area_slug = 'boot' AND s.state = 'works') AS boots
+           FROM main_devices d WHERE d.slug IN (${maintains.map(() => '?').join(', ')}) ORDER BY d.name COLLATE NOCASE`,
         maintains,
       )
     : [];

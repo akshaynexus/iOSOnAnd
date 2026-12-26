@@ -58,6 +58,15 @@ export type ForkMode = (typeof FORK_MODES)[number];
 
 /** A repo that supports a device (device.supported_by), main repo first. */
 export interface SupportedBy {
+  /** The dashboard also carries the iOS states of secondary repos for project summaries. */
+  states?: Record<string, AreaState>;
+  status?: AreaState;
+  best_result?: string;
+  maintainer_count?: number;
+  works?: number;
+  broken?: number;
+  in_progress?: number;
+  boots?: number;
   fork_id?: number;
   repo: string;
   kind: RepoKind | string;
@@ -366,6 +375,8 @@ export interface DeviceRow {
 
 /** A device with its nested rows, as /api/devices/:slug returns it. */
 export interface Device extends DeviceRow {
+  result_fork_id?: number | null;
+  result_repo?: string | null;
   main_fork_id?: number | null;
   main_repo?: string | null;
   area_names: Record<string, string>;
@@ -439,11 +450,14 @@ export class ApiRequestError extends Error {
 }
 
 export interface CallOptions {
+  /** Pin the report being viewed, including when its repo stops being main. */
+  forkId?: number | null;
   /** Tracker token for CLI-style calls. Sent as `Authorization: Bearer`. */
   token?: string;
 }
 
 async function req<T>(path: string, init?: RequestInit, opts?: CallOptions): Promise<T> {
+  if (opts?.forkId) path += `${path.includes("?") ? "&" : "?"}fork_id=${opts.forkId}`;
   const headers = new Headers(init?.headers);
   // Cookie-authenticated writes must be JSON (the API's CSRF check), body or not.
   const method = (init?.method ?? "GET").toUpperCase();
@@ -534,12 +548,12 @@ export const loadDashboard = createServerFn({ method: "GET" }).handler(async ():
 });
 
 export const loadDevice = createServerFn({ method: "GET" })
-  .validator((slug: unknown) => String(slug))
-  .handler(async ({ data: slug }): Promise<{ device: Device | null; areas: Area[] }> => {
+  .validator((input: { slug: string; repo?: string }) => ({ slug: String(input.slug), repo: input.repo ? String(input.repo) : undefined }))
+  .handler(async ({ data: { slug, repo } }): Promise<{ device: Device | null; areas: Area[] }> => {
     const [res, areas] = await Promise.all([
       serverGet<{ device: Device }>(
         import("@/routes/api/devices.$slug"),
-        `/api/devices/${encodeURIComponent(slug)}`,
+        `/api/devices/${encodeURIComponent(slug)}${repo ? "?repo=" + encodeURIComponent(repo) : ""}`,
         { slug },
       ),
       serverGet<{ areas: Area[] }>(import("@/routes/api/areas"), "/api/areas"),
@@ -562,6 +576,38 @@ export function listClaims(
   if (filters?.status) q.set("status", filters.status);
   const s = q.toString();
   return req(`/api/claims${s ? `?${s}` : ""}`, undefined, opts);
+}
+
+export interface Takeover {
+  id: number;
+  device_slug: string;
+  current_repo: string;
+  replacement_repo: string;
+  user_id: number;
+  display_name: string;
+  github_login: string | null;
+  status: ClaimStatus | "withdrawn";
+  note: string;
+  created: string;
+  updated: string;
+}
+
+export function listTakeovers(filter: "pending" | "mine"): Promise<{ takeovers: Takeover[] }> {
+  return req(`/api/takeovers?${filter === "pending" ? "status=pending" : "user=me"}`);
+}
+
+export function requestTakeover(device: string, repo: string, current_fork_id: number, note: string): Promise<{ takeover: Takeover }> {
+  return req("/api/takeovers", { method: "POST", body: JSON.stringify({ device, repo, current_fork_id, note }) });
+}
+
+export function decideTakeover(id: number, decision: "approve" | "reject" | "withdraw"): Promise<{ takeover: Takeover }> {
+  return decision === "withdraw"
+    ? req(`/api/takeovers/${id}`, { method: "DELETE" })
+    : req(`/api/takeovers/${id}/${decision}`, { method: "POST" });
+}
+
+export function setResultSummary(slug: string, input: Partial<Pick<Device, "status" | "best_result" | "notes" | "ios_version" | "macos_version" | "tvos_version">>, opts: CallOptions) {
+  return req(`/api/devices/${encodeURIComponent(slug)}`, { method: "PATCH", body: JSON.stringify(input) }, opts);
 }
 
 /* Writes */

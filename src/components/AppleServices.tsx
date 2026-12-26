@@ -48,10 +48,12 @@ const CHIP: Record<string, string> = {
 
 function AppleServicesForm({
   deviceSlug,
+  forkId,
   record,
   onDone,
 }: {
   deviceSlug: string;
+  forkId?: number | null;
   record: AppleServices | null;
   onDone: () => void;
 }) {
@@ -70,7 +72,7 @@ function AppleServicesForm({
       limitations: limitations.trim(),
       detail: detail.trim(),
       source: source.trim(),
-    });
+    }, { forkId });
     toast.success("Apple services saved");
     await router.invalidate();
     onDone();
@@ -188,7 +190,7 @@ export function AppleServicesSection({ device, editable }: { device: Device; edi
           <PrimaryAction onClick={() => setEditing(true)}>{a ? "Change" : "Record it"}</PrimaryAction>
         ) : null}
       </div>
-      {editing ? <AppleServicesForm deviceSlug={device.slug} record={a} onDone={() => setEditing(false)} /> : null}
+      {editing ? <AppleServicesForm deviceSlug={device.slug} forkId={device.result_fork_id} record={a} onDone={() => setEditing(false)} /> : null}
 
       <div className="flex flex-col gap-4 rounded-[14px] border bg-card p-4 text-card-foreground">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">

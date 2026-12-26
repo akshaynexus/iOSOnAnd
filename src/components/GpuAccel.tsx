@@ -36,7 +36,7 @@ export function fpsText(a: Pick<GpuAccel, "fps_low" | "fps_high">): string {
   return String(a.fps_low ?? a.fps_high);
 }
 
-function AccelForm({ deviceSlug, accel, onDone }: { deviceSlug: string; accel: GpuAccel | null; onDone: () => void }) {
+function AccelForm({ deviceSlug, forkId, accel, onDone }: { deviceSlug: string; forkId?: number | null; accel: GpuAccel | null; onDone: () => void }) {
   const router = useRouter();
   const [method, setMethod] = useState<GpuAccel["method"]>(accel?.method ?? "metal-vulkan");
   const [stack, setStack] = useState(accel?.stack ?? "");
@@ -52,7 +52,7 @@ function AccelForm({ deviceSlug, accel, onDone }: { deviceSlug: string; accel: G
       fps_note: fpsNote.trim(),
       repos: repos.split(",").map((s) => s.trim()).filter(Boolean),
       source: source.trim(),
-    });
+    }, { forkId });
     toast.success("GPU acceleration saved");
     await router.invalidate();
     onDone();
@@ -162,7 +162,7 @@ export function GpuAccelSection({ device, editable }: { device: Device; editable
           <PrimaryAction onClick={() => setEditing(true)}>{a ? "Change" : "Record it"}</PrimaryAction>
         ) : null}
       </div>
-      {editing ? <AccelForm deviceSlug={device.slug} accel={a} onDone={() => setEditing(false)} /> : null}
+      {editing ? <AccelForm deviceSlug={device.slug} forkId={device.result_fork_id} accel={a} onDone={() => setEditing(false)} /> : null}
 
       <div className="flex flex-col gap-4 rounded-[14px] border bg-card p-4 text-card-foreground">
         {/* The headline: frame rate, method, and the APIs with their state. */}

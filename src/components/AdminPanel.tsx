@@ -14,6 +14,9 @@ import { ListRows, Loading, Skeleton } from "@/components/Shimmer";
 import { Panel } from "@/components/ProfileParts";
 import { useAction } from "@/components/useAction";
 import {
+  listTakeovers,
+  decideTakeover,
+  type Takeover,
   listClaims,
   listDeviceNames,
   listRepoClaims,
@@ -136,7 +139,7 @@ function Empty({ children }: { children: ReactNode }) {
 
 function Stats({ items }: { items: Array<{ label: string; value: number | null }> }) {
   return (
-    <dl className={cn(CARD, "grid grid-cols-2 gap-px overflow-hidden bg-border sm:grid-cols-4")}>
+    <dl className={cn(CARD, "grid grid-cols-2 gap-px overflow-hidden bg-border sm:grid-cols-5")}>
       {items.map((s) => (
         <div key={s.label} className="flex min-w-0 flex-col gap-1 bg-card px-4 py-3">
           <dt className="truncate text-xs text-muted-foreground">{s.label}</dt>
@@ -243,17 +246,22 @@ function Accounts({ users, phoneName }: { users: AdminUser[] | null; phoneName: 
 export function AdminPanel() {
   const router = useRouter();
   const { refresh } = useAuth();
+  const [takeovers, setTakeovers] = useState<Takeover[] | null>(null);
+  const [takeoversFailed, setTakeoversFailed] = useState(false);
   const [device, setDevice] = useState<Claim[] | null>(null);
   const [repo, setRepo] = useState<RepoClaim[] | null>(null);
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [phones, setPhones] = useState<Map<string, string>>(new Map());
 
   const reload = useCallback(async () => {
-    const [d, r, u] = await Promise.all([
+    const [d, r, u, t] = await Promise.all([
       listClaims({ status: "pending" }).catch(() => ({ claims: [] as Claim[] })),
       listRepoClaims("pending").catch(() => ({ claims: [] as RepoClaim[] })),
       listUsers().catch(() => ({ users: [] as AdminUser[] })),
+      listTakeovers("pending").catch(() => null),
     ]);
+    setTakeoversFailed(t === null);
+    setTakeovers(t?.takeovers ?? []);
     setDevice(d.claims);
     setRepo(r.claims.filter((c) => c.status === "pending"));
     setUsers(u.users);
@@ -297,6 +305,15 @@ export function AdminPanel() {
     await after();
   });
 
+  const [review, reviewing] = useAction(async (t: Takeover, d: Decision) => {
+    try {
+      await decideTakeover(t.id, d);
+      toast.success(d === "approve" ? "Main repo changed" : "Takeover rejected", { description: phoneName(t.device_slug) });
+    } finally {
+      await after();
+    }
+  });
+
   const maintainers = users ? users.filter((u) => u.maintains.length || u.maintains_repos.length).length : null;
 
   return (
@@ -305,6 +322,7 @@ export function AdminPanel() {
         items={[
           { label: "Device claims", value: device?.length ?? null },
           { label: "Repo claims", value: repo?.length ?? null },
+          { label: "Takeovers", value: takeoversFailed ? null : takeovers?.length ?? null },
           { label: "Accounts", value: users?.length ?? null },
           { label: "Maintainers", value: maintainers },
         ]}
@@ -319,6 +337,31 @@ export function AdminPanel() {
             Open device profiles
           </Link>
         </div>
+      </Panel>
+
+      <Panel title="Repo takeovers">
+        {takeoversFailed ? (
+          <Button variant="outline" onClick={() => void reload()}>Retry loading requests</Button>
+        ) : !takeovers ? (
+          <Loading label="Loading takeover requests"><ListRows avatar rows={2} /></Loading>
+        ) : !takeovers.length ? <Empty>Nothing waiting.</Empty> : (
+          <ul className="divide-y rounded-lg border">
+            {takeovers.map(t => (
+              <ClaimRow key={t.id} person={{ name: t.display_name, login: t.github_login }}
+                label={`${t.replacement_repo} for ${phoneName(t.device_slug)}`} busy={reviewing}
+                onDecide={d => void review(t, d)} note={t.note}
+                what={<>
+                  <strong>{t.github_login ? "@" + t.github_login : t.display_name}</strong> wants to switch{" "}
+                  <Link to="/device/$slug" params={{ slug: t.device_slug }} className={TEXT_LINK}>{phoneName(t.device_slug)}</Link>
+                  {" "}from <span className="break-all">{t.current_repo}</span> to{" "}
+                  <Link to="/device/$slug" params={{ slug: t.device_slug }} search={{ repo: t.replacement_repo }}
+                    className={cn(TEXT_LINK, "break-all underline")}>{t.replacement_repo}</Link>
+                </>}
+                meta={<><When iso={t.created} /><span>Approval makes the replacement’s results public by default and grants its maintainers phone access.</span></>}
+              />
+            ))}
+          </ul>
+        )}
       </Panel>
 
       <Panel title="Device claims" description="Approving makes them the phone's maintainer: they can set its statuses and post updates.">

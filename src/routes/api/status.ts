@@ -8,6 +8,7 @@
 
 import { createFileRoute } from '@tanstack/react-router';
 import { HttpError, STATES, json, oneOf, paged, pageParams, readJson, str } from '@/lib/auth';
+import { resultDevice, resultSelector } from '@/lib/results';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { osOf, upsertStatus } from '@/lib/status';
 import type { DeviceStatus } from '@/lib/types';
@@ -19,7 +20,14 @@ async function handleGet({ request }: ApiCtx): Promise<Response> {
   const state = q.get('state')?.trim() || null;
   if (state) oneOf(STATES, state, 'state');
   const where: string[] = [];
-  const vals: string[] = [];
+  const vals: unknown[] = [];
+  const selected = resultSelector(request);
+  if (selected) {
+    if (!device) throw new HttpError(400, 'device required', 'select a device with the repo');
+    where.push('ds.fork_id IS ?');
+    vals.push((await resultDevice(request, device)).result_fork_id);
+  }
+  const table = selected ? 'device_status' : 'main_device_status';
   if (device) {
     where.push('ds.device_slug = ?');
     vals.push(device);
@@ -40,8 +48,8 @@ async function handleGet({ request }: ApiCtx): Promise<Response> {
   const page = pageParams(q, 2000, 5000);
   const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const { rows, page: info } = await paged<DeviceStatus & { area_name: string }>(
-    `SELECT ds.*, a.name AS area_name FROM device_status ds JOIN areas a ON a.slug = ds.area_slug ${w} ORDER BY ds.device_slug, ds.area_slug, ds.os`,
-    `SELECT COUNT(*) AS n FROM device_status ds JOIN areas a ON a.slug = ds.area_slug ${w}`,
+    `SELECT ds.*, a.name AS area_name FROM ${table} ds JOIN areas a ON a.slug = ds.area_slug ${w} ORDER BY ds.device_slug, ds.area_slug, ds.os`,
+    `SELECT COUNT(*) AS n FROM ${table} ds JOIN areas a ON a.slug = ds.area_slug ${w}`,
     vals,
     page,
   );

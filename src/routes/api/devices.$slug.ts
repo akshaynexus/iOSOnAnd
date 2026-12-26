@@ -5,7 +5,8 @@
 
 import { viewsOf } from '@/lib/stats';
 import { createFileRoute } from '@tanstack/react-router';
-import { queryAll, queryFirst, exec } from '@/lib/db';
+import { RESULT_FIELDS, requireResultEditor, resultDevice, resultSelector, summaryWrite, type ResultField } from '@/lib/results';
+import { queryAll, queryFirst, exec, execBatch } from '@/lib/db';
 import { mediaBucket } from '@/lib/media';
 import {
   HttpError,
@@ -18,7 +19,7 @@ import {
   oneOf,
   readJson,
   requireAdmin,
-  requireDeviceEditor,
+  requireUser,
   str,
 } from '@/lib/auth';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
@@ -33,10 +34,10 @@ async function loadDevice(slug: string): Promise<Device> {
   return device;
 }
 
-async function handleGet({ params }: ApiCtx): Promise<Response> {
-  const row = await loadDevice(params.slug);
+async function handleGet({ request, params }: ApiCtx): Promise<Response> {
+  const row = await resultDevice(request, params.slug);
   const [[device], views] = await Promise.all([
-    withDetails([row], true),
+    withDetails([row], true, { forkId: row.result_fork_id }),
     // Page views (migration 0021): the last 7 and 30 days and all time.
     viewsOf('device_view', row.slug),
   ]);
@@ -55,8 +56,10 @@ const PATCHABLE: Record<string, number> = {
 
 async function handlePatch({ request, params }: ApiCtx): Promise<Response> {
   const slug = params.slug;
-  const user = await requireDeviceEditor(request, slug);
+  await requireUser(request);
   const body = await readJson(request);
+  const { user, forkId, main: viewingMain, device } = await requireResultEditor(request, slug, body);
+  const summary: Partial<Record<ResultField, string>> = {};
   const sets: string[] = [];
   const vals: unknown[] = [];
   for (const [f, max] of Object.entries(PATCHABLE)) {
@@ -65,16 +68,31 @@ async function handlePatch({ request, params }: ApiCtx): Promise<Response> {
     if (f === 'status') oneOf(STATES, v, 'status');
     if (f === 'repo_kind') oneOf(REPO_KINDS, v, 'repo_kind');
     if (f === 'name' && !v) throw new HttpError(400, 'name required', 'device name cannot be empty');
-    sets.push(`${f} = ?`);
-    vals.push(v);
+    if (RESULT_FIELDS.includes(f as ResultField)) summary[f as ResultField] = v;
+    else {
+      sets.push(`${f} = ?`);
+      vals.push(v);
+    }
   }
   for (const f of Object.keys(DEVICE_TEXT)) {
     if (body[f] === undefined) continue;
     if (DEVICE_ADMIN_FIELDS.includes(f) && !isAdmin(user)) {
       throw new HttpError(403, 'admin required', `only an admin sets ${f}; maintainers may set ios_version and the other fields`);
     }
-    sets.push(`${f} = ?`);
-    vals.push(deviceField(body, f));
+    const v = deviceField(body, f);
+    if (RESULT_FIELDS.includes(f as ResultField)) summary[f as ResultField] = v;
+    else {
+      sets.push(`${f} = ?`);
+      vals.push(v);
+    }
+  }
+  const count = Object.keys(summary).length;
+  const switching = body.main_repo !== undefined || body.main_fork_id !== undefined;
+  if (!viewingMain && (sets.length || switching)) {
+    throw new HttpError(403, 'device fields require device access', 'edit only the selected repo’s results');
+  }
+  if (switching && (count || resultSelector(request, body))) {
+    throw new HttpError(400, 'switch the main repo separately', 'specify the target repo when editing results');
   }
   let main: ForkRow | null | undefined;
   if (body.main_repo !== undefined || body.main_fork_id !== undefined) {
@@ -91,11 +109,12 @@ async function handlePatch({ request, params }: ApiCtx): Promise<Response> {
     sets.push('main_fork_id = ?');
     vals.push(main?.id ?? null);
   }
-  if (!sets.length) {
+  if (!sets.length && !count) {
     throw new HttpError(400, 'nothing to update', `send any of: ${[...Object.keys(PATCHABLE), ...Object.keys(DEVICE_TEXT), 'main_repo', 'main_fork_id'].join(', ')}`);
   }
   sets.push('updated = ?');
-  vals.push(nowIso(), slug);
+  const now = nowIso();
+  vals.push(now, slug);
   let where = 'slug = ?';
   if (main && !isAdmin(user)) {
     // Switching changes who inherits edit rights. Check both memberships and
@@ -105,16 +124,21 @@ async function handlePatch({ request, params }: ApiCtx): Promise<Response> {
                            WHERE rd.device_slug = devices.slug AND rm.fork_id = ? AND rm.user_id = ?)`;
     vals.push(user.id, main.id, user.id);
   }
-  const updated = await queryFirst<Device>(`UPDATE devices SET ${sets.join(', ')} WHERE ${where} RETURNING *`, vals);
-  if (!updated) {
-    throw new HttpError(403, 'cannot change main repo', 'you must maintain both the current main repo and its replacement. Add the replacement to this phone first.');
+  const sql = `UPDATE devices SET ${sets.join(', ')} WHERE ${where}`;
+  if (count) {
+    const writes = [summaryWrite(slug, forkId, summary, now)];
+    if (sets.length > 1) writes.push({ sql, params: vals });
+    await execBatch(writes);
+  } else if (!(await queryFirst(`${sql} RETURNING slug`, vals))) {
+    throw new HttpError(403, 'cannot change main repo', 'you must maintain both the current main repo and its replacement. If the current repo has no maintainers, request a takeover on the device page.');
   }
   if (main && isAdmin(user)) {
     const existing = await queryFirst('SELECT 1 AS ok FROM repo_devices WHERE fork_id = ? AND device_slug = ?', [main.id, slug]);
     if (!existing) await setSupport(main.id, slug, 'primary', null, 'set as main repo');
   }
-  const [row] = await withDetails([updated], false);
-  const change = main === undefined ? `${sets.length - 1} field(s)` : main ? `main repo set to ${main.repo}` : 'main repo cleared';
+  const updated = await resultDevice(request, slug, body);
+  const [row] = await withDetails([updated], false, { forkId: updated.result_fork_id });
+  const change = main === undefined ? `${sets.length - 1 + count} field(s)${count && device.result_repo ? ' for ' + device.result_repo : ''}` : main ? `main repo set to ${main.repo}` : 'main repo cleared';
   await appendChangelog(actorName(user), `device ${slug} updated (${change})`);
   return json({ device: row });
 }
@@ -140,6 +164,7 @@ async function handleDelete({ request, params }: ApiCtx): Promise<Response> {
   await exec('UPDATE media SET update_id = NULL WHERE device_slug = ?', [slug]);
   await exec('DELETE FROM device_updates WHERE device_slug = ?', [slug]);
   await exec('DELETE FROM media WHERE device_slug = ?', [slug]);
+  await exec('DELETE FROM device_features WHERE device_slug = ?', [slug]);
   await exec('DELETE FROM gpu_accel WHERE device_slug = ?', [slug]);
   await exec('DELETE FROM gpu_issues WHERE device_slug = ?', [slug]);
   await exec('DELETE FROM apple_services WHERE device_slug = ?', [slug]);

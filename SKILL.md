@@ -54,7 +54,7 @@ The login token is saved per tracker URL in `~/.config/iosonand/tokens.json` (mo
 
 Claiming a repo and adding a phone:
 
-- **Your GitHub login is `OWNER`:** approved at once; you maintain the repo and its phone(s).
+- **Your GitHub login is `OWNER`:** approved at once. You maintain the repo and its own reports.
 - **`OWNER` is a GitHub organization you belong to** (public member or contributor): `repo-claim` prints a verification code. Never commit it to the main branch: put it alone in `.iosonand-verify` on a throwaway `iosonand-verify` branch (`git switch --orphan iosonand-verify`, commit, `git push origin iosonand-verify`, `git switch -`), run `repo-verify <claim id>`, then delete the branch (`git push origin --delete iosonand-verify && git branch -D iosonand-verify`). 422 = file missing or wrong; the claim lasts 24 h.
 - **Someone else's repo you have commits in:** pending claim a maintainer of it (or an admin) approves; a maintainer can also add you with `repo-maintainer-add OWNER/REPO --github LOGIN`.
 - **Another person's repo with no commits, or no GitHub account linked:** 403.
@@ -63,16 +63,26 @@ Claiming a repo and adding a phone:
 - **Phone the tracker does not list yet:** look it up with `catalog "<name or codename>"` (Google Play's device list), then `repo-add OWNER/REPO --new-device "Phone name" --model <codename> --soc "<chip>"` (your own repo only; prints the new slug).
 - **Without a repo:** `claim-add SLUG --note "..."` (an admin approves it).
 
+## Select your repo
+
+Read `device-get SLUG` to check the main repo and linked repos. Pass `--repo OWNER/REPO`
+on each report read and write for this port, including queued commands, history,
+summary, features, GPU and Apple services. Omitting it targets the current main.
+Keep phone hardware changes separate. A linked repo’s maintainers can edit its own
+results. If the main repo has no listed maintainers, the user can ask for admin review
+with `takeover-request SLUG OWNER/REPO --note "build and test evidence"`. Check
+`takeover-list --device SLUG` for the decision.
+
 ## The commands
 
 ```sh
 # Statuses, history and areas
 $CLI areas                                            # valid area slugs and scope
-$CLI status-get --device SLUG [--os ios|macos|tvos|all]
+$CLI status-get --device SLUG --repo OWNER/REPO [--os ios|macos|tvos|all]
 $CLI history SLUG                                     # each change: before, after, who, when
-$CLI status-set SLUG AREA works|in-progress|broken|unknown \
+$CLI status-set SLUG AREA works|in-progress|broken|unknown --repo OWNER/REPO \
     --detail "..." --source URL [--os ios|macos|tvos] [--version "iOS 27.2.1"]
-$CLI status-get --device SLUG --area AREA             # read back after writing
+$CLI status-get --device SLUG --repo OWNER/REPO --area AREA             # read back after writing
 
 # Notable features (uncommon hardware or things outside the checklist)
 $CLI features SLUG                                    # list notable features and their IDs
@@ -183,7 +193,7 @@ A bad one: `"Works great now!"` (no phone model, no build, no date, no evidence)
 ## When the tracker is unreachable, and errors
 
 ```sh
-$CLI queue status-set SLUG AREA STATE --detail "..." --source URL
+$CLI queue status-set SLUG AREA STATE --repo OWNER/REPO --detail "..." --source URL
 $CLI flush                                            # later; sends in order, keeps failed lines
 ```
 

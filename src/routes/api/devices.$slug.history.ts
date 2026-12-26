@@ -7,8 +7,8 @@
 // -> {history, total, limit, offset, next}
 
 import { createFileRoute } from '@tanstack/react-router';
-import { queryFirst } from '@/lib/db';
-import { HttpError, json, paged, pageParams } from '@/lib/auth';
+import { resultDevice } from '@/lib/results';
+import { json, paged, pageParams } from '@/lib/auth';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { osOf } from '@/lib/status';
 import { mediaByLink, type Media } from '@/lib/media';
@@ -31,20 +31,18 @@ export interface StatusChange {
 
 async function handleGet({ request, params }: ApiCtx): Promise<Response> {
   const slug = params.slug;
-  if (!(await queryFirst('SELECT slug FROM devices WHERE slug = ?', [slug]))) {
-    throw new HttpError(404, 'unknown device', 'GET /api/devices?q= to search known devices');
-  }
+  const { result_fork_id } = await resultDevice(request, slug);
   const sp = new URL(request.url).searchParams;
   const osParam = sp.get('os')?.trim().toLowerCase() || 'all';
-  const where = ['h.device_slug = ?'];
-  const vals: string[] = [slug];
+  const where = ['h.device_slug = ?', 'h.fork_id IS ?'];
+  const vals: unknown[] = [slug, result_fork_id];
   if (osParam !== 'all') {
     where.push('h.os = ?');
     vals.push(osOf(osParam));
   }
   const w = `WHERE ${where.join(' AND ')}`;
   const { rows, page } = await paged<StatusChange>(
-    `SELECT h.id, h.device_slug, h.area_slug, a.name AS area_name, h.os, h.os_version, h.old_state, h.state, h.detail, h.source, h.who, h.created
+    `SELECT h.id, h.device_slug, h.fork_id, h.area_slug, a.name AS area_name, h.os, h.os_version, h.old_state, h.state, h.detail, h.source, h.who, h.created
        FROM status_history h LEFT JOIN areas a ON a.slug = h.area_slug ${w} ORDER BY h.id DESC`,
     `SELECT COUNT(*) AS n FROM status_history h ${w}`,
     vals,

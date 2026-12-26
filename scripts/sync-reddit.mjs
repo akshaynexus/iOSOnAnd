@@ -55,6 +55,7 @@
 // GITHUB_TOKEN, when set, raises GitHub's rate limit for the repo checks.
 
 import fs from 'node:fs';
+import { readReport, reportRepo } from './import-rules.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -609,9 +610,11 @@ for (const t of threads) {
             fork = { repo: gh.repo, device_slug: slug, supports: [] };
           }
           forkByRepo.set(lc(gh.repo), fork);
+          forkByRepo.set(lc(repo), fork);
           continue;
         }
       }
+      forkByRepo.set(lc(repo), fork);
       if (!slug) continue;
       const supported = fork.device_slug === slug || (fork.supports ?? []).some((s) => s.device_slug === slug);
       if (!supported) {
@@ -637,7 +640,7 @@ for (const t of threads) {
     date: day(t.p.created_utc),
     title: t.p.title,
     author_words: words.join('\n---\n').slice(0, 2000),
-    write_with: `node cli.mjs status-set ${t.phones[0]} <area> <state> --detail "${TAG} (${day(t.p.created_utc)}): ..." --source "${t.url}"`,
+    write_with: `node cli.mjs status-set ${t.phones[0]} <area> <state> --repo OWNER/REPO --detail "${TAG} (${day(t.p.created_utc)}): ..." --source "${t.url}"`,
   });
 }
 
@@ -724,24 +727,43 @@ function claimsOf(t) {
 
 if (CLAIMS) {
   // Newest thread last, so a later thread's word on an area wins.
-  const latest = new Map(); // device|area -> claim
+  const latest = new Map();
   for (const t of threads) {
     if (t.phones.length !== 1) continue;
     const slug = t.phones[0];
-    for (const c of claimsOf(t)) latest.set(`${slug}|${c.area}`, { ...c, slug, date: day(t.p.created_utc), source: t.url, t });
+    const claims = claimsOf(t);
+    if (!claims.length) continue;
+    const linked = t.repos.filter(r => !r.phone && !NOT_A_PORT.has(lc(r.repo)))
+      .map(r => forkByRepo.get(lc(r.repo))?.repo ?? r.repo);
+    const repo = reportRepo(deviceBySlug.get(slug), linked);
+    if (!repo || !forkByRepo.has(lc(repo))) {
+      report.skipped.push({ device: slug, thread: t.url, why: 'no unambiguous repo linked by the porter, review manually' });
+      continue;
+    }
+    for (const c of claims) latest.set(`${slug}|${lc(repo)}|${c.area}`, { ...c, slug, repo, date: day(t.p.created_utc), source: t.url, t });
   }
-  const rows = new Map();
-  for (const d of devices) for (const s of d.statuses ?? []) rows.set(`${d.slug}|${s.area_slug}`, s);
-  // macOS claims are the macOS boot row (os macos, migration 0012).
-  for (const d of devices) for (const s of d.os_statuses?.macos ?? []) if (s.area_slug === 'boot') rows.set(`${d.slug}|macos`, s);
+  const reports = new Map();
   // reddit-map.json reject_claims: rows a person read and found the sentence does not say (about another phone, code merged but not run, ...).
   const rejected = new Set((REDDIT_MAP.reject_claims ?? []).map((r) => `${r.device}|${r.area}`));
-  for (const [key, c] of latest) {
-    if (rejected.has(key)) {
+  for (const c of latest.values()) {
+    if (rejected.has(`${c.slug}|${c.area}`)) {
       report.skipped.push({ device: c.slug, area: c.area, why: 'reject_claims in reddit-map.json' });
       continue;
     }
-    const cur = rows.get(key);
+    const key = `${c.slug}|${lc(c.repo)}`;
+    if (!reports.has(key)) {
+      try {
+        await ensureDevice(c.slug, c.t);
+        reports.set(key, await readReport(api, deviceBySlug.get(c.slug) ?? { slug: c.slug }, c.repo, APPLY));
+      } catch (e) {
+        report.errors.push({ device: c.slug, repo: c.repo, error: String(e.message || e) });
+        reports.set(key, null);
+      }
+    }
+    const port = reports.get(key);
+    if (!port) continue;
+    const cur = c.area === 'macos' ? port.os_statuses?.macos?.find(s => s.area_slug === 'boot')
+      : port.statuses.find(s => s.area_slug === c.area);
     const ours = !cur || cur.state === 'unknown' || /^reddit claim/i.test(cur.detail || '');
     if (!ours) {
       report.skipped.push({ device: c.slug, area: c.area, why: `kept the existing row (${cur.state}: ${String(cur.detail || '').slice(0, 80)})` });
@@ -749,12 +771,11 @@ if (CLAIMS) {
     }
     if (cur && cur.state !== 'unknown' && RANK[c.state] <= RANK[cur.state]) continue;
     const detail = `${TAG} (${c.date}): "${c.sentence}"`.slice(0, 2000);
-    report.states.push({ device: c.slug, area: c.area, state: c.state, was: cur?.state ?? null, detail, source: c.source });
+    report.states.push({ device: c.slug, repo: c.repo, area: c.area, state: c.state, was: cur?.state ?? null, detail, source: c.source });
     if (APPLY) {
       try {
-        await ensureDevice(c.slug, c.t);
         const target = c.area === 'macos' ? { area: 'boot', os: 'macos' } : { area: c.area, os: 'ios' };
-        await api('PUT', `/api/status/${encodeURIComponent(c.slug)}/${encodeURIComponent(target.area)}`, { state: c.state, detail, source: c.source, os: target.os });
+        await api('PUT', `/api/status/${encodeURIComponent(c.slug)}/${encodeURIComponent(target.area)}`, { repo: c.repo, state: c.state, detail, source: c.source, os: target.os });
       } catch (e) {
         report.errors.push({ device: c.slug, area: c.area, error: String(e.message || e) });
       }

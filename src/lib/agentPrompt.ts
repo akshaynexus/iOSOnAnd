@@ -53,8 +53,10 @@ export function agentPrompt({ site, repo, device, newDevice }: AgentPromptInput)
       : `3. Claim the repo: node cli.mjs repo-claim ${REPO} --device ${DEVICE}`,
     `   Repos under my own GitHub account are approved at once (the gist sign-in above proves the account). Only an organization's repo prints a verification code: never commit it to the main branch; push it on a throwaway branch instead: git switch --orphan iosonand-verify && printf '%s\n' '<code>' > .iosonand-verify && git add .iosonand-verify && git commit -m 'iOSOnAnd verification' && git push origin iosonand-verify && git switch -, then node cli.mjs repo-verify <claim id>, then delete the branch: git push origin --delete iosonand-verify && git branch -D iosonand-verify`,
     `4. Read the repo (README, issues, recent commits) and record what works on the phone, one area at a time:`,
+    `   Use --repo ${REPO} for every report command, including queued changes, features, GPU and Apple services.`,
+    `   node cli.mjs status-get --device ${DEVICE} --repo ${REPO}`,
     `   node cli.mjs areas`,
-    `   node cli.mjs status-set ${DEVICE} <area> works|in-progress|broken --detail "<what I can show>" --source "<public link>"`,
+    `   node cli.mjs status-set ${DEVICE} <area> works|in-progress|broken --repo ${REPO} --detail "<what I can show>" --source "<public link>"`,
     `   Say which system it is on: --os ios (the default; iPadOS too), --os macos or --os tvos, with --version "<e.g. iOS 27.2>".`,
     `   Only claim what a log, capture or pushed doc shows. Ask me when unsure, and before changing a state set by hand.`,
     `   Something the areas don't cover, or uncommon hardware that works (an IR blaster, a stylus, a second screen): node cli.mjs feature-add ${DEVICE} "<name>" works --detail "..." --source "<link>"`,
@@ -101,8 +103,9 @@ export function trackerSupportPrompt({ site, repo, device }: AgentPromptInput): 
     `   Follow the iosonand-tracker skill (.claude/skills/iosonand-tracker/SKILL.md; latest at ${SITE}/SKILL.md):`,
     `   - CLI: ${CLI} (keep it outside the repo; read and check its sha256 when downloaded or updated)`,
     `   - first use: ask the user once how tracker updates and release posts should go (auto, ask or off) and save the answers in ~/.config/iosonand/agent-prefs.json (never committed)`,
-    `   - read first: <CLI> status-get --device ${DEVICE}; the area slugs: <CLI> areas`,
-    `   - record after a phone boot: <CLI> status-set ${DEVICE} <area> works|in-progress|broken --detail "<phone model, build, date, log line>" --source "<public commit, doc or issue URL>" --os ios|macos|tvos --version "<e.g. iOS 27.2>"`,
+    `   - use --repo ${REPO} on all report commands, including queued changes, features, GPU and Apple services`,
+    `   - read first: <CLI> status-get --device ${DEVICE} --repo ${REPO}; the area slugs: <CLI> areas`,
+    `   - record after a phone boot: <CLI> status-set ${DEVICE} <area> works|in-progress|broken --repo ${REPO} --detail "<phone model, build, date, log line>" --source "<public commit, doc or issue URL>" --os ios|macos|tvos --version "<e.g. iOS 27.2>"`,
     `   - Verify the GPU path with ${SITE}/docs/gpu-drivers before <CLI> gpu-set ${DEVICE}. Use <CLI> gpu-issue-add ${DEVICE} for issues and <CLI> feature-add ${DEVICE} for notable extra hardware.`,
     `   - release updates (per posts pref): <CLI> update ${DEVICE} --text "<release summary and URL>" (post-add is for Reddit links only)`,
     `   - images and videos: always ask and show the exact file and caption before any --photo, media-upload or update with files, even when updates are set to auto`,
@@ -231,7 +234,7 @@ export function portPrompt({ site, device, deviceName, model, soc, gpu, base }: 
     `   - sign in with my GitHub account (gh logged in): ${CLI} login`,
     `   - add the repo and the device: ${addRepo}. My GitHub login owns the repo, so the claim is approved at once and I maintain the device.`,
     `   - record the base: ${CLI} repo-lineage OWNER/REPO --base <base OWNER/REPO> --relation fork-of (ported-from when it brings code from another port), and each repo it borrows parts from with --relation uses`,
-    `   - mark the areas the plan starts on as in-progress: ${CLI} status-set ${DEV} <area> in-progress --detail "<the plan step>" --source "<repo link>"`,
+    `   - mark the areas the plan starts on as in-progress: ${CLI} status-set ${DEV} <area> in-progress --repo OWNER/REPO --detail "<the plan step>" --source "<repo link>"`,
     `9. In the same first commit, install the tracker skill and set up tracker support in the repo so every later session keeps the page current:`,
     `   - skill: mkdir -p .claude/skills/iosonand-tracker && curl -fsSLo .claude/skills/iosonand-tracker/SKILL.md ${SITE}/SKILL.md`,
     `   - .gitignore: .env, .env.*, cli.mjs, TRACKER_QUEUE.md (the key stays in TRACKER_TOKEN or the CLI's saved login, never in a tracked file)`,
@@ -260,13 +263,14 @@ export interface ContinuePromptInput extends PortPromptInput {
 export function continuePrompt({ site, device, deviceName, repo, soc, gpu, base }: ContinuePromptInput): string {
   const SITE = site.replace(/\/+$/, "");
   const REPO = repo?.trim() || "<the port's repo>";
+  const report = repo?.trim() ? ` --repo ${REPO}` : "";
   const CLI = "node ~/.local/share/iosonand/cli.mjs";
   const hw = [soc, gpu].filter(Boolean).join(", ");
   const hosted = base?.toLowerCase() === "oneios" || /\/oneios(?:$|[-_])/i.test(REPO);
   const galaxy = hosted || /\b(?:Samsung|Galaxy|SM-[A-Z]\d{3})/i.test(deviceName);
   const upstream = galaxy && !hosted ? "<chosen-upstream>" : REPO;
   return [
-    `I have a ${deviceName}${hw ? ` (${hw})` : ""} and want to run the iOS port that exists for it, then help improve it. The port is ${REPO}; the iOSOnAnd tracker at ${SITE}/device/${device} lists what works on it, with sources.`,
+    `I have a ${deviceName}${hw ? ` (${hw})` : ""} and want to run the iOS port that exists for it, then help improve it. The port is ${REPO}; the iOSOnAnd tracker at ${SITE}/device/${device}${report ? "?repo=" + encodeURIComponent(REPO) : ""} lists what works on it, with sources.`,
     ``,
     `Tools`,
     `1. Read the tracker skill (${SITE}/SKILL.md) and get the tracker CLI outside the repo (Node 18+, no install; reading needs no login; read cli.mjs and note its sha256 before running):`,
@@ -274,7 +278,7 @@ export function continuePrompt({ site, device, deviceName, repo, soc, gpu, base 
     `   The HTTP API is described at ${SITE}/api/openapi.json; every GET is public JSON.`,
     ``,
     `Know where the port stands`,
-    `2. Read the phone's page: ${CLI} status-get --device ${device} (every area: works, in progress, broken, unknown, with detail and source), ${CLI} history ${device} (what changed lately), ${CLI} gpu-get ${device} (how GPU acceleration works, the frame rate, known GPU issues), ${CLI} porting ${device} (porting records per repo: verified on device, implemented, planned, with build steps), ${CLI} features ${device}.`,
+    `2. Read the phone's page: ${CLI} status-get --device ${device}${report} (every area: works, in progress, broken, unknown, with detail and source), ${CLI} history ${device}${report} (what changed lately), ${CLI} gpu-get ${device}${report} (how GPU acceleration works, the frame rate, known GPU issues), ${CLI} porting ${device} (porting records per repo: verified on device, implemented, planned, with build steps), ${CLI} features ${device}${report}.`,
     `   Then read ${REPO}: its README, docs, open issues and recent commits. Check the exact model: the port may need a specific variant, firmware or bootloader state.`,
     ...(galaxy ? [`   ${oneiosChoice} If the listed port requires an unlock this model lacks, skip its boot steps and propose the OneiOS fork plan before changing repos.`] : []),
     `3. Tell me what works, what does not, what is risky (unlocking, erasing data, flashing) and what I need (a PC or Mac, tools, files), before changing anything.`,
@@ -287,7 +291,7 @@ export function continuePrompt({ site, device, deviceName, repo, soc, gpu, base 
     ...(galaxy ? [`   For OneiOS, follow the hosted port guide. ${oneiosPort(SITE)}`] : []),
     ...(galaxy && !hosted ? [`   Use ${REPO} for <chosen-upstream> when continuing this port, or akshaynexus/OneiOS if we decide to start a hosted fork.`] : []),
     `6. Fork it under my account and keep the original as upstream: gh repo fork ${upstream} --clone && git remote -v. Sync with upstream before each piece of work.`,
-    `7. Put the fork on the tracker for this phone with ${CLI} repo-add <MY_FORK> --device ${device}, then ${CLI} repo-lineage <MY_FORK> --base ${upstream} --relation fork-of. My GitHub login owns the fork, so the claim is approved at once. Never commit a verification code to the main branch.`,
+    `7. Put the fork on the tracker for this phone with ${CLI} repo-add <MY_FORK> --device ${device}, then ${CLI} repo-lineage <MY_FORK> --base ${upstream} --relation fork-of. My GitHub login owns the fork, so the claim is approved at once. Use --repo <MY_FORK> for its report reads and writes. Never commit a verification code to the main branch.`,
     `8. In the first commit, install the tracker skill and set up tracker support in the fork: mkdir -p .claude/skills/iosonand-tracker && curl -fsSLo .claude/skills/iosonand-tracker/SKILL.md ${SITE}/SKILL.md; .gitignore (.env, .env.*, cli.mjs, TRACKER_QUEUE.md); and an "## iOSOnAnd tracker" section in AGENTS.md (and CLAUDE.md / .cursorrules if I use those) pointing to ${SITE}/device/${device} and the iosonand-tracker skill (.claude/skills/iosonand-tracker/SKILL.md; latest at ${SITE}/SKILL.md) — ask once how tracker updates and release posts should go (auto, ask, off in ~/.config/iosonand/agent-prefs.json), update after a phone boot or release as chosen, always ask before uploading any image or video, and only claim what a log, capture or pushed doc shows. Full version: ${SITE}/docs/maintain-a-repo.`,
     `9. Pick what to improve from the tracker. Check broken, in-progress or unknown areas, open GPU issues (${CLI} gpu-issues --device ${device}) and planned work. Find working code with ${CLI} references --area <area> and ${CLI} components <words>. Reuse what fits, keep licenses and credit it.`,
     ...gpuResearch(SITE, CLI, { soc, gpu }, hosted),

@@ -12,6 +12,7 @@
 // multipart, 400 device missing, 404/403 device, 415 wrong file type (magic
 // bytes), 413 file over its limit (images 15 MB, videos 95 MB). -> 201 {media}.
 
+import { requireEvidenceEditor } from '@/lib/results';
 import { createFileRoute } from '@tanstack/react-router';
 import { queryFirst } from '@/lib/db';
 import { HttpError, actorName, json, nowIso, paged, pageParams, randomTokenString, requireDeviceEditor, requireUser } from '@/lib/auth';
@@ -100,7 +101,6 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
         if (!device) {
           throw new HttpError(400, 'device required', 'send the device field before the file part (or ?device=<slug>)');
         }
-        await requireDeviceEditor(request, device);
         const areaRaw = fields.area || fields.area_slug || query.get('area')?.trim() || '';
         if (areaRaw) {
           if (!(await queryFirst('SELECT slug FROM areas WHERE slug = ?', [areaRaw]))) {
@@ -121,6 +121,13 @@ async function handlePost({ request }: ApiCtx): Promise<Response> {
             throw new HttpError(404, 'unknown fork', 'fork_id must be a tracked fork (GET /api/forks)');
           }
           forkId = Number(forkRaw);
+        }
+        if (l.history_id || l.feature_id) {
+          if (forkId !== null && forkId !== l.fork_id) throw new HttpError(400, 'repo mismatch', 'use the repo of the linked evidence');
+          await requireEvidenceEditor(request, device, l.fork_id);
+          forkId = l.fork_id;
+        } else {
+          await requireDeviceEditor(request, device);
         }
         if ((fields.caption ?? '').length > 500) throw new HttpError(400, 'caption too long', 'captions are limited to 500 characters');
         const stamp = nowIso().slice(0, 10);

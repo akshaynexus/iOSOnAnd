@@ -102,7 +102,7 @@ export async function loadMedia(id: string): Promise<MediaRow> {
 export async function mediaLinks(
   device: string,
   raw: { history?: string | number | null; feature?: string | number | null; area?: string | null },
-): Promise<{ history_id: number | null; feature_id: number | null; area: string | null }> {
+): Promise<{ history_id: number | null; feature_id: number | null; area: string | null; fork_id: number | null }> {
   const id = (v: unknown, what: string) => {
     if (v === null || v === undefined || v === '') return null;
     const s = String(v).trim();
@@ -110,23 +110,29 @@ export async function mediaLinks(
     return Number(s);
   };
   let area = raw.area || null;
+  let fork_id: number | null = null;
   const history_id = id(raw.history, 'history_id');
   const feature_id = id(raw.feature, 'feature_id');
   if (history_id !== null) {
-    const h = await queryFirst<{ device_slug: string; area_slug: string }>('SELECT device_slug, area_slug FROM status_history WHERE id = ?', [history_id]);
+    const h = await queryFirst<{ device_slug: string; area_slug: string; fork_id: number | null }>('SELECT device_slug, area_slug, fork_id FROM status_history WHERE id = ?', [history_id]);
     if (!h || h.device_slug !== device) {
       throw new HttpError(404, 'unknown status change', `history_id must be a status change of ${device} (GET /api/devices/${device}/history)`);
     }
     if (area && area !== h.area_slug) throw new HttpError(400, 'area mismatch', `status change #${history_id} is for ${h.area_slug}, not ${area}`);
     area = h.area_slug;
+    fork_id = h.fork_id;
   }
   if (feature_id !== null) {
-    const ft = await queryFirst<{ device_slug: string }>('SELECT device_slug FROM device_features WHERE id = ?', [feature_id]);
+    const ft = await queryFirst<{ device_slug: string; fork_id: number | null }>('SELECT device_slug, fork_id FROM device_features WHERE id = ?', [feature_id]);
     if (!ft || ft.device_slug !== device) {
       throw new HttpError(404, 'unknown feature', `feature_id must be a feature of ${device} (GET /api/devices/${device}/features)`);
     }
+    if (history_id !== null && fork_id !== ft.fork_id) {
+      throw new HttpError(400, 'repo mismatch', 'choose evidence from one report');
+    }
+    fork_id = ft.fork_id;
   }
-  return { history_id, feature_id, area };
+  return { history_id, feature_id, area, fork_id };
 }
 
 /** The uploads linked to these status changes or features, by id. */

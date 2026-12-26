@@ -2,10 +2,15 @@
 
 A status tracker for running iOS on Android phones (OneiOS and every other
 port it knows of). It lists devices, the state of 28 checklist areas per
-device, the repos that support each phone and what they are based on, proof
+phone and repo, the repos that support each phone and what they are based on, proof
 uploads (on R2), posts and a changelog of every write. Most writes come from AI
 coding agents through `cli.mjs`. Built with TanStack Start and shadcn on
 Cloudflare Workers with a D1 (SQLite) database.
+
+The phone page and dashboard default to the main repo. Pick another repo under
+**Results for** or add `--repo OWNER/REPO` to a CLI report command. If the main
+repo has no listed maintainers, a maintainer of a linked port can request an
+[admin-reviewed takeover](content/docs/maintain-a-repo.mdx#request-a-takeover).
 
 The documentation is part of the app: run it and open `/docs`. The API
 reference, with requests you can send, is at `/api-reference`. The pages'

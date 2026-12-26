@@ -406,7 +406,7 @@ export function MediaUpdateCard({
  * write: the site, the CLI, agents and syncs) and its maintainers' posted
  * updates with photos and clips, with the composer for those who can post.
  */
-export function DeviceUpdates({ deviceSlug, editable, onPosted }: { deviceSlug: string; editable: boolean; onPosted?: () => void }) {
+export function DeviceUpdates({ deviceSlug, forkId, editable, onPosted }: { deviceSlug: string; forkId?: number | null; editable: boolean; onPosted?: () => void }) {
   const { user, isAdmin } = useAuth();
   const [updates, setUpdates] = useState<DeviceUpdate[] | null>(null);
   const [history, setHistory] = useState<StatusChange[] | null>(null);
@@ -428,14 +428,14 @@ export function DeviceUpdates({ deviceSlug, editable, onPosted }: { deviceSlug: 
   const loadHistory = useCallback(
     async (offset = 0) => {
       try {
-        const res = await listStatusHistory(deviceSlug, offset, 40);
+        const res = await listStatusHistory(deviceSlug, offset, 40, { forkId });
         setHistory((cur) => (offset ? [...(cur ?? []), ...res.history] : res.history));
         setNextHistory(res.next);
       } catch {
         setHistory((cur) => cur ?? []);
       }
     },
-    [deviceSlug],
+    [deviceSlug, forkId],
   );
   useEffect(() => {
     void loadUpdates();

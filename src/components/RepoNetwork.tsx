@@ -17,7 +17,7 @@ import { ForkDialog } from "@/components/ForkDialog";
 import { RepoPorting } from "@/components/PortingRecords";
 import { AddRepoToPhone, ContinuePortButton, ThisIsMine } from "@/components/RepoClaim";
 import { isDependency, isUnclaimed } from "@/components/ClaimCallout";
-import { VerifiedBadge } from "@/components/StatusBadge";
+import { STATE_LABELS, VerifiedBadge } from "@/components/StatusBadge";
 import { forkBranches, branchHref, forkHref } from "@/components/ReposTable";
 import { MODE_LABELS, familyName, supportPhrase, supportersOf } from "@/components/repoInfo";
 import { FORK_MODES, RELATION_LABELS, getLineage, updateFork, type Device, type Fork, type ForkMode, type Lineage, type SupportedBy } from "@/lib/client";
@@ -78,6 +78,7 @@ function PhoneRepoRow({ node, device, editable }: { node: Node; device: Device; 
   const s = node.here!;
   const f = node.fork;
   const people = maintainerOf(f);
+  const best = s.best_result ?? f?.best_result;
   const branches = f ? forkBranches(f) : [];
   const uses = (f?.based_on ?? []).filter((b) => b.relation === "uses" || (!node.parent && s.kind === "upstream"));
   const kind = s.kind === "upstream" ? "Upstream" : s.kind === "standalone" ? "Standalone" : "Fork";
@@ -125,6 +126,13 @@ function PhoneRepoRow({ node, device, editable }: { node: Node; device: Device; 
               ))}
             </select>
           ) : null}
+          {s.fork_id && s.fork_id !== device.result_fork_id ? (
+            <Link to="/device/$slug" params={{ slug: device.slug }} search={isMain ? {} : { repo: s.repo }}
+              className="inline-flex min-h-8 items-center px-1 text-xs font-medium underline underline-offset-4 pointer-coarse:min-h-11"
+              aria-label={`View results for ${s.repo}`}>
+              View results
+            </Link>
+          ) : s.fork_id ? <span className="text-xs">Viewing results</span> : null}
           {!isMain ? <SetMainRepo device={device} repo={s.repo} current={device.main_repo} /> : null}
           {f && isUnclaimed(f) && !isDependency(f) ? (
             <ThisIsMine repo={s.repo} device={device.slug} devices={[{ slug: device.slug, name: device.name }]} label="Claim" />
@@ -142,6 +150,10 @@ function PhoneRepoRow({ node, device, editable }: { node: Node; device: Device; 
             kind
           )}
         </span>
+        {s.fork_id ? <span className="tabular-nums">
+          {s.status ? STATE_LABELS[s.status] + " · " : ""}
+          {s.works || s.in_progress || s.broken ? `${s.works} working · ${s.in_progress} in progress · ${s.broken} broken` : "No areas tested"}
+        </span> : null}
         {f?.base_project ? <span>{familyName(f.base_project)}</span> : null}
         {people ? (
           <span>
@@ -170,8 +182,8 @@ function PhoneRepoRow({ node, device, editable }: { node: Node; device: Device; 
           </span>
         ) : null}
       </div>
-      {f?.best_result ? <p className="line-clamp-2 text-sm break-words">{f.best_result}</p> : s.note ? <p className="text-sm break-words text-muted-foreground">{s.note}</p> : null}
-      {record ? <RepoPorting r={record} editable={editable} /> : null}
+      {best ? <p className="line-clamp-2 text-sm break-words">{best}</p> : s.note ? <p className="text-sm break-words text-muted-foreground">{s.note}</p> : null}
+      {record ? <RepoPorting r={record} editable={isMain ? editable : canManageRepo(s.repo)} /> : null}
       <UsesGroups uses={uses} />
     </div>
   );
@@ -313,7 +325,7 @@ export function RepoNetwork({ device, editable }: { device: Device; editable: bo
             <ContinuePortButton
               device={device.slug}
               deviceName={device.name}
-              repo={device.main_repo ?? (supporters.find((s) => s.support === "primary") ?? supporters[0])?.repo}
+              repo={device.result_repo ?? device.main_repo ?? (supporters.find((s) => s.support === "primary") ?? supporters[0])?.repo}
               soc={device.soc}
               gpu={device.gpu}
               base={device.family || device.base}
@@ -333,7 +345,7 @@ export function RepoNetwork({ device, editable }: { device: Device; editable: bo
               {loose.map((r) => (
                 <div key={r.key} className="flex min-w-0 flex-col gap-1">
                   <span className="font-mono text-xs text-muted-foreground">{r.repo || r.record}</span>
-                  <RepoPorting r={r} editable={editable} />
+                  <RepoPorting r={r} editable={editable && !r.repo} />
                 </div>
               ))}
             </div>

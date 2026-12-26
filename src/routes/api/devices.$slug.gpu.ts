@@ -6,16 +6,15 @@
 // {accel}. DELETE removes the record.
 
 import { createFileRoute } from '@tanstack/react-router';
-import { HttpError, json, readJson } from '@/lib/auth';
+import { json, readJson } from '@/lib/auth';
+import { resultDevice } from '@/lib/results';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
-import { queryFirst } from '@/lib/db';
 import { deleteGpuAccel, getGpuAccel, listGpuIssues, setGpuAccel } from '@/lib/gpuAccel';
 import { gpuInfo } from '@/lib/gpu';
 
-async function handleGet({ params }: ApiCtx): Promise<Response> {
-  const d = await queryFirst<{ gpu: string; soc: string }>('SELECT gpu, soc FROM devices WHERE slug = ?', [params.slug]);
-  if (!d) throw new HttpError(404, 'unknown device', 'GET /api/devices?q= to search known devices');
-  const [accel, issues] = await Promise.all([getGpuAccel(params.slug), listGpuIssues({ device: params.slug })]);
+async function handleGet({ request, params }: ApiCtx): Promise<Response> {
+  const d = await resultDevice(request, params.slug);
+  const [accel, issues] = await Promise.all([getGpuAccel(params.slug, d.result_fork_id), listGpuIssues({ device: params.slug, forkId: d.result_fork_id })]);
   return json({ gpu: { ...gpuInfo(d), accel, issues } });
 }
 

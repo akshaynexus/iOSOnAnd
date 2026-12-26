@@ -160,6 +160,7 @@ export function SupportChips({ fork }: { fork: Fork }) {
             <Link
               to="/device/$slug"
               params={{ slug: s.device_slug }}
+              search={{ repo: fork.repo }}
               title={title}
               aria-label={`${s.device_name || s.device_slug}: ${title}`}
               className={cn(CHIP, "max-w-56 gap-1.5 bg-background hover:bg-muted")}
@@ -567,6 +568,7 @@ export function ForkTable({
                         <Link
                           to="/device/$slug"
                           params={{ slug: f.device_slug }}
+                          search={f.supports?.some(s => s.device_slug === f.device_slug) ? { repo: f.repo } : {}}
                           className="hover:underline max-md:truncate pointer-coarse:inline-flex pointer-coarse:min-h-8 pointer-coarse:items-center max-md:inline-flex max-md:min-h-8 max-md:items-center"
                         >
                           {deviceName(f)}

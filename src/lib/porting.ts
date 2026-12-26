@@ -8,6 +8,7 @@
 // that use it. Read by everyone; written only by an admin import.
 
 import { exec, queryAll, queryFirst, queryInChunks } from '@/lib/db';
+import { requireResultEditor, summaryWrite } from '@/lib/results';
 import { HttpError, nowIso } from '@/lib/auth';
 
 export const AREA_STATUSES = ['device-verified', 'host-verified', 'implemented', 'planned', 'not-applicable'] as const;
@@ -351,8 +352,10 @@ export async function applyPorting(
   const rec = await getPorting(key);
   if (!rec.device_slug) throw new HttpError(409, 'record has no phone', 'this porting record is not tied to a phone on the tracker');
   const device = rec.device_slug;
+  const target = rec.repo ? { repo: rec.repo } : {};
+  const { device: report, forkId } = await requireResultEditor(req, device, target);
   const current = new Map(
-    (await queryAll<{ area_slug: string; state: string }>("SELECT area_slug, state FROM device_status WHERE device_slug = ? AND os = 'ios'", [device])).map((r) => [r.area_slug, r.state]),
+    (await queryAll<{ area_slug: string; state: string }>("SELECT area_slug, state FROM device_status WHERE device_slug = ? AND fork_id IS ? AND os = 'ios'", [device, forkId])).map((r) => [r.area_slug, r.state]),
   );
   const version = osProfileVersion(rec.os_profile);
   const best = new Map<string, { state: string; detail: string }>();
@@ -373,16 +376,13 @@ export async function applyPorting(
       kept.push(area);
       continue;
     }
-    await upsert(req, device, area, { state: v.state, detail: v.detail.slice(0, 2000), source: rec.page_url || rec.source_url, ...(version ? { os_version: version } : {}) });
+    await upsert(req, device, area, { ...target, state: v.state, detail: v.detail.slice(0, 2000), source: rec.page_url || rec.source_url, ...(version ? { os_version: version } : {}) });
     applied.push({ area, state: v.state });
   }
-  let ios_version = '';
-  if (version && /^(iOS|iPadOS)/.test(version)) {
-    const d = await queryFirst<{ ios_version: string }>('SELECT ios_version FROM devices WHERE slug = ?', [device]);
-    if (d && !d.ios_version) {
-      await exec('UPDATE devices SET ios_version = ? WHERE slug = ?', [version, device]);
-      ios_version = version;
-    }
+  const ios_version = version && /^(iOS|iPadOS)/.test(version) && !report.ios_version ? version : '';
+  if (ios_version && !applied.length) {
+    const write = summaryWrite(device, forkId, { ios_version }, nowIso());
+    await exec(write.sql, write.params);
   }
   return { device, applied, kept, ios_version };
 }

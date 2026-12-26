@@ -5,14 +5,18 @@
 // -> {issues}, newest first (at most 500).
 
 import { createFileRoute } from '@tanstack/react-router';
-import { json } from '@/lib/auth';
+import { resultDevice, resultSelector } from '@/lib/results';
+import { HttpError, json } from '@/lib/auth';
 import { apiHandlers, type ApiCtx } from '@/lib/api';
 import { listGpuIssues } from '@/lib/gpuAccel';
 
 async function handleGet({ request }: ApiCtx): Promise<Response> {
   const sp = new URL(request.url).searchParams;
   const g = (k: string) => sp.get(k)?.trim().slice(0, 100) || undefined;
-  return json({ issues: await listGpuIssues({ kind: g('kind'), state: g('state'), device: g('device'), q: g('q') }) });
+  const device = g('device');
+  if (resultSelector(request) && !device) throw new HttpError(400, 'device required', 'select a device with the repo');
+  const forkId = device ? (await resultDevice(request, device)).result_fork_id : undefined;
+  return json({ issues: await listGpuIssues({ forkId, kind: g('kind'), state: g('state'), device, q: g('q') }) });
 }
 
 export const Route = createFileRoute('/api/gpu/issues')({

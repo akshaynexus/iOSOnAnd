@@ -238,6 +238,11 @@ describe('devices, areas and the not-applicable rule', () => {
     expect(comps.body.components[0].used_by[0]).toMatchObject({ repo: `test-owner/rec-${RUN}`, area: 'gpu', status: 'device-verified' });
     expect((await call('GET', `/api/devices/${DEV}`)).body.device.porting.map((p: any) => p.record)).toContain(`rec-${RUN}`);
     expect((await call('GET', '/api/porting/nope-nope')).status).toBe(404);
+    // A record naming an unlinked repo cannot overwrite this phone's default results.
+    expect((await call('POST', `/api/porting/testfw:rec-${RUN}/apply`, { who: admin, body: {} })).status).toBe(404);
+    const link = await call('POST', '/api/forks', { who: admin, body: { repo: rec.repo, device: DEV } });
+    expect(link.status).toBe(201);
+    made.forks.push(link.body.fork.id);
     // Apply it to the phone: gpu (device-verified) -> works; network (planned) is skipped; bob may not.
     expect((await call('POST', `/api/porting/testfw:rec-${RUN}/apply`, { who: bob.who, body: {} })).status).toBe(403);
     const applied = await call('POST', `/api/porting/testfw:rec-${RUN}/apply`, { who: admin, body: { overwrite: true } });
@@ -247,6 +252,8 @@ describe('devices, areas and the not-applicable rule', () => {
     expect(gpuRow).toMatchObject({ state: 'works', os_version: 'iPadOS 27.0.1 (24A446)' });
     // A second apply without overwrite keeps the row.
     expect((await call('POST', `/api/porting/testfw:rec-${RUN}/apply`, { who: admin, body: {} })).body.kept).toContain('gpu');
+    expect((await call('DELETE', `/api/forks/${link.body.fork.id}`, { who: admin })).status).toBe(200);
+    made.forks.pop();
     if (LOCAL) localSql(`DELETE FROM porting_records WHERE framework = 'TestFW'; DELETE FROM porting_components WHERE framework = 'TestFW';`);
   });
 

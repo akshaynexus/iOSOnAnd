@@ -25,7 +25,7 @@ function day(iso: string | null | undefined): string | null {
 
 async function build(): Promise<string> {
   const devices = await queryAll<{ slug: string; updated: string | null; status_updated: string | null }>(
-    `SELECT d.slug, d.updated, (SELECT MAX(s.updated) FROM device_status s WHERE s.device_slug = d.slug) AS status_updated
+    `SELECT d.slug, d.updated, (SELECT MAX(s.updated) FROM main_device_status s WHERE s.device_slug = d.slug) AS status_updated
        FROM devices d ORDER BY d.slug`,
   );
   const newest = devices.reduce<string | null>((m, d) => {

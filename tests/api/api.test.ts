@@ -408,7 +408,7 @@ describe('routing', () => {
     expect(r.status).toBe(200);
     const levels = Object.keys(r.body.auth_levels);
     for (const e of r.body.endpoints) expect(levels).toContain(e.auth);
-    const st = r.body.endpoints.find((e: any) => e.path === '/api/status/:device/:area' && e.method.includes('PUT'));
+    const st = r.body.endpoints.find((e: any) => e.path === '/api/status/:device/:area?repo=&fork_id=' && e.method.includes('PUT'));
     expect(st.auth).toBe('maintainer');
     expect(r.body.endpoints.find((e: any) => e.path === '/api/posts' && e.method === 'POST').auth).toBe('poster');
   });

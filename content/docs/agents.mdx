@@ -36,7 +36,7 @@ Repo: {REPO or "<OWNER/REPO>"}{, phone: DEVICE}
    Repos under my own GitHub account are approved at once. Only an organization's repo prints a verification code: push it alone in .iosonand-verify on a throwaway iosonand-verify branch (never the main branch), run node cli.mjs repo-verify <claim id>, then delete the branch.
 4. Read the repo (README, issues, recent commits) and record what works on the phone, one area at a time:
    node cli.mjs areas
-   node cli.mjs status-set {DEVICE} <area> works|in-progress|broken --detail "<what I can show>" --source "<public link>"
+   node cli.mjs status-set {DEVICE} <area> works|in-progress|broken --repo {REPO} --detail "<what I can show>" --source "<public link>"
    Only claim what a log, capture or pushed doc shows. Ask me when unsure, and before changing a state set by hand.
 5. Attach proof only after asking me (show me the exact file and caption first, even if updates are set to auto): add --photo <file> (repeatable) to the status-set or feature-add it proves, or node cli.mjs media-upload <file> --device {DEVICE} --area <area> --caption "..."
 6. Check the result: node cli.mjs whoami
@@ -54,8 +54,8 @@ requests itself. `node cli.mjs --help` lists every command; these are the ones a
 | sign in | `login` (gist proof), `login --email ADDR` |
 | who am I, what may I write | `whoami`: `is_admin`, `maintains` (devices), `maintains_repos`, `token_scopes` |
 | own a repo | `repo-claim OWNER/REPO [--device D]`, `repo-verify ID`, `repo-add OWNER/REPO --device D` |
-| read | `areas`, `status-get --device D [--area A]`, `fork-list`, `media-list`, `lineage` |
-| write a status | `status-set D AREA STATE --detail "..." --source "..." [--photo FILE ...]` (the photos are linked to this change) |
+| read | `areas`, `device-get D [--repo OWNER/REPO]`, `status-get --device D [--repo OWNER/REPO] [--area A]`, `fork-list`, `media-list`, `lineage` |
+| write a status | `status-set D AREA STATE --repo OWNER/REPO --detail "..." --source "..." [--photo FILE ...]` (the photos are linked to this change) |
 | GPU acceleration | `gpu-get D`, then `gpu-set D --method M --stack "..." [--fps N --fps-note "scene"] --repos R --detail "..." --source "..."` |
 | GPU issues | `gpu-issue-add D "<symptom>" --kind white-widgets --cause "..." --source "..."`, `gpu-issue-set D ID --state fixed --fix "..."`, `gpu-issues --kind black-ui` (every phone) |
 | notable features | `features D`, `feature-add D "NAME" STATE --detail "..." --source "..." [--photo FILE ...]`, `feature-set D ID [--photo FILE ...]` |
@@ -114,7 +114,7 @@ The tracker has these public commands for finding related work.
 | `references --gpu "Adreno 619"` | the phones on that GPU or GPU family (`"Adreno 6xx"`, `"Mali Valhall"`), GPU work first: their `metal`, `gles` and `gpu` states with sources, the open driver to read, and their repos |
 | `references --device <slug>` | a tracked phone, plus the phones on its chip and on its GPU family |
 | `references --area gpu` | where an area works (gpu, wifi, audio ...), with the repo, branch and source to read |
-| `porting-apply <record> [--overwrite]` | a phone's maintainers: fill its statuses from a porting record (verified on device -> works, host-tested or implemented -> in progress); rows with a state stay unless `--overwrite`. The same is "Apply to this phone" on the record in the phone's Repos section |
+| `porting-apply <record> [--overwrite]` | apply to the linked repo named by the record, or the main report if none is named. Requires edit access to that report. Verified on device maps to works, host-tested or implemented to in progress. Existing states stay unless `--overwrite`. |
 | `porting --codename <codename>`, `porting-get <record>`, `components <words>` | UniXNU's porting records (as on unixnu.com/devices): per port repo and area, verified on the device, host-tested, implemented or planned, with the components, limits, next step and build commands; and its drivers with the boards that run them |
 | `catalog "<name or codename>"` | the phone in Google Play's device list: codenames and model numbers |
 
@@ -132,6 +132,9 @@ GitHub, the agent puts it on the tracker.
 1. `login`, then `repo-add OWNER/REPO --device <slug>`, or `--new-device "<phone name>" --model
    <codename> --soc "<chip>"` when the tracker doesn't list the phone yet. The porter's GitHub login
    owns the repo, so the repo claim is approved at once. Check `whoami` for phone access.
+   Pin result reads and writes to the port with `--repo OWNER/REPO`, including queued
+   commands. Without it the CLI uses the current main. If the main has no maintainers,
+   the user can [request a takeover](/docs/maintain-a-repo#request-a-takeover).
    If they maintain both the existing main repo and this replacement, they can
    [switch the main repo](/docs/maintain-a-repo#change-the-main-repo) with
    `device-set <slug> --main-repo OWNER/REPO`.

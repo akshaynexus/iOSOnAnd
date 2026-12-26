@@ -2,11 +2,12 @@
 // auth/verification (migration 0030, table apple_services): whether auth runs
 // fully on device, needs a one-off script/token import, requires a Mac, uses
 // an external server/relay, or only supports signed-out browsing, plus what
-// works signed out vs signed in and exact limitations. One row per phone,
-// written by its maintainers or an admin (requireDeviceEditor).
+// works signed out vs signed in and exact limitations. One row per phone and repo,
+// written by its maintainers or an admin (requireResultEditor).
 
 import { exec, queryFirst, queryInChunks } from '@/lib/db';
-import { HttpError, actorName, nowIso, oneOf, requireDeviceEditor, str, validSlug } from '@/lib/auth';
+import { HttpError, actorName, nowIso, oneOf, str } from '@/lib/auth';
+import { requireResultEditor } from '@/lib/results';
 import { appendChangelog } from '@/lib/changelog';
 
 export const APPLE_AUTH_METHODS = [
@@ -80,8 +81,8 @@ export const APPLE_SERVICES_COLS =
   'device_slug, auth_method, signed_out, signed_in, limitations, detail, source, os_version, who, updated';
 export type AppleServicesRow = Row;
 
-export async function getAppleServices(slug: string): Promise<AppleServices | null> {
-  const r = await queryFirst<Row>(`SELECT ${APPLE_SERVICES_COLS} FROM apple_services WHERE device_slug = ?`, [slug]);
+export async function getAppleServices(slug: string, forkId: number | null): Promise<AppleServices | null> {
+  const r = await queryFirst<Row>(`SELECT ${APPLE_SERVICES_COLS} FROM apple_services WHERE device_slug = ? AND fork_id IS ?`, [slug, forkId]);
   return r ? mapAppleServices(r) : null;
 }
 
@@ -89,7 +90,7 @@ export async function getAppleServices(slug: string): Promise<AppleServices | nu
 export async function appleServicesBySlug(slugs: string[]): Promise<Map<string, AppleServices>> {
   const out = new Map<string, AppleServices>();
   if (!slugs.length) return out;
-  const rows = await queryInChunks<Row>(`SELECT ${APPLE_SERVICES_COLS} FROM apple_services WHERE device_slug`, '', slugs);
+  const rows = await queryInChunks<Row>(`SELECT ${APPLE_SERVICES_COLS} FROM main_apple_services WHERE device_slug`, '', slugs);
   for (const r of rows) out.set(r.device_slug, mapAppleServices(r));
   return out;
 }
@@ -100,11 +101,8 @@ export async function appleServicesBySlug(slugs: string[]): Promise<Map<string, 
  * current values.
  */
 export async function setAppleServices(req: Request, slug: string, body: Record<string, any>): Promise<AppleServices> {
-  if (!validSlug(slug) || !(await queryFirst('SELECT slug FROM devices WHERE slug = ?', [slug]))) {
-    throw new HttpError(404, 'unknown device', 'GET /api/devices?q= to search known devices');
-  }
-  const user = await requireDeviceEditor(req, slug);
-  const cur = await getAppleServices(slug);
+  const { user, forkId } = await requireResultEditor(req, slug, body);
+  const cur = await getAppleServices(slug, forkId);
   const has = (k: string) => body[k] !== undefined;
   if (!cur && !has('auth_method')) {
     throw new HttpError(
@@ -123,9 +121,9 @@ export async function setAppleServices(req: Request, slug: string, body: Record<
     os_version: has('os_version') || has('version') ? str(body, has('os_version') ? 'os_version' : 'version', 64) : cur?.os_version ?? '',
   };
   await exec(
-    `INSERT INTO apple_services (device_slug, auth_method, signed_out, signed_in, limitations, detail, source, os_version, who, user_id, updated)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(device_slug) DO UPDATE SET
+    `INSERT INTO apple_services (device_slug, fork_id, auth_method, signed_out, signed_in, limitations, detail, source, os_version, who, user_id, updated)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT DO UPDATE SET
        auth_method = excluded.auth_method,
        signed_out = excluded.signed_out,
        signed_in = excluded.signed_in,
@@ -137,7 +135,7 @@ export async function setAppleServices(req: Request, slug: string, body: Record<
        user_id = excluded.user_id,
        updated = excluded.updated`,
     [
-      slug,
+      slug, forkId,
       next.auth_method,
       signedOut.join(', '),
       signedIn.join(', '),
@@ -151,15 +149,15 @@ export async function setAppleServices(req: Request, slug: string, body: Record<
     ],
   );
   await appendChangelog(actorName(user), `apple services ${slug}: ${APPLE_AUTH_LABELS[next.auth_method]}`);
-  return (await getAppleServices(slug))!;
+  return (await getAppleServices(slug, forkId))!;
 }
 
 /** DELETE the Apple services record. */
 export async function deleteAppleServices(req: Request, slug: string): Promise<void> {
-  const user = await requireDeviceEditor(req, slug);
-  if (!(await getAppleServices(slug))) {
+  const { user, forkId } = await requireResultEditor(req, slug);
+  if (!(await getAppleServices(slug, forkId))) {
     throw new HttpError(404, 'no apple services record', `PUT /api/devices/${slug}/apple-services to add one`);
   }
-  await exec('DELETE FROM apple_services WHERE device_slug = ?', [slug]);
+  await exec('DELETE FROM apple_services WHERE device_slug = ? AND fork_id IS ?', [slug, forkId]);
   await appendChangelog(actorName(user), `apple services ${slug}: record removed`);
 }
